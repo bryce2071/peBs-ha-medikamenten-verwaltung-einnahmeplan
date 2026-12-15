@@ -61,6 +61,7 @@ class Medikamente:
         self._takt_laeuft = False
         self._letzte_pruefung: datetime | None = None
         self._zaehler: dict[str, Any] | None = None
+        self.dexcom: Any = None  # Dexcom-Teil (dexcom/teil.py), setzt __init__.async_setup_entry
 
     # ------------------------------------------------------------ Start, Stopp, Speichern
 
@@ -931,9 +932,18 @@ class Medikamente:
             "notify_dienste": [x for x in dienste if x not in ("send_message", "persistent_notification")],
             "assistent": self.hass.services.has_service(ASSISTENT_DOMAIN, "frage"),
             "nachschlagen_text": L.NACHSCHLAGEN_TEXT,
+            "dexcom": self._dexcom_stand(),
             "rezepte_offen": self._rezepte_offen(),
             "zaehler": self.zaehler(jetzt, artikel),
         }
+
+    def _dexcom_stand(self) -> dict[str, Any]:
+        """Für die Karte: Reiter „Sensoren“ zeigen (Dexcom-Teil aktiv oder frühere Integration noch da)?"""
+        t = self.dexcom
+        if t is None:
+            return {"status": "aus", "zeigen": False}
+        return {"status": t.status, "zeigen": t.status != "aus", "alt": t.alt_da,
+                "seite": t.optionen.get("link") or "/dexcom-bestand"}
 
     def zaehler_aktuell(self) -> dict[str, Any]:
         """Für die Sensoren: einmal je Änderung berechnen."""

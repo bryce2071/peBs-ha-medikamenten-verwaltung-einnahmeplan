@@ -9,14 +9,23 @@ from conftest import PAKET
 import yaml
 
 KARTE = PAKET / "frontend" / "pebs-medikamente-karte.js"
+DEXCOM_KARTE = PAKET / "frontend" / "pebs-medikamente-dexcom.js"
 REPO = PAKET.parents[1]
+
+
+def dexcom_dienste() -> set[str]:
+    """pebs_medikamente.dexcom_<name> aus const.DEXCOM_DIENSTE"""
+    const = (PAKET / "const.py").read_text()
+    block = re.search(r"^DEXCOM_DIENSTE = \(([^)]*)\)", const, re.M | re.S).group(1)
+    return set(re.findall(r'"(dexcom_\w+)"', block))
 
 
 def test_versionen_gleich():
     manifest = json.loads((PAKET / "manifest.json").read_text())["version"]
     const = re.search(r'^VERSION = "([^"]+)"', (PAKET / "const.py").read_text(), re.M).group(1)
     js = re.search(r'const VERSION = "([^"]+)"', KARTE.read_text()).group(1)
-    assert manifest == const == js
+    dexcom = re.search(r'const DXK_VERSION = "([^"]+)"', DEXCOM_KARTE.read_text()).group(1)
+    assert manifest == const == js == dexcom
     # Die Action „Release“ liest jede Versionsnummer in frontend/*.js – der Code-Leser hat keine eigene
     assert not re.search(r"\b[A-Z_]*VERSION\s*=\s*[\"']\d", (PAKET / "frontend" / "pebs-medikamente-dm.js").read_text())
 
@@ -25,7 +34,8 @@ def test_dienste_angemeldet_und_uebersetzt():
     dienste = yaml.safe_load((PAKET / "services.yaml").read_text())
     const = (PAKET / "const.py").read_text()
     angemeldet = set(re.findall(r'^DIENST_\w+ = "(\w+)"', const, re.M))
-    assert angemeldet == set(dienste)
+    assert angemeldet | dexcom_dienste() == set(dienste)
+    assert len(dexcom_dienste()) == 17
     for sprache in ("de", "en"):
         t = json.loads((PAKET / "translations" / f"{sprache}.json").read_text())
         for name, inhalt in dienste.items():
@@ -41,8 +51,15 @@ def test_dienste_angemeldet_und_uebersetzt():
 
 def test_dienste_in_der_kern_klasse():
     kern = (PAKET / "kern.py").read_text()
+    dexcom = (PAKET / "dexcom" / "kern.py").read_text()
+    dexcom_const = (PAKET / "dexcom" / "const.py").read_text()
     for name in yaml.safe_load((PAKET / "services.yaml").read_text()):
-        assert f"async def _dienst_{name}(" in kern, name
+        if name.startswith("dexcom_"):
+            kurz = name.removeprefix("dexcom_")
+            assert f"async def _dienst_{kurz}(" in dexcom, name
+            assert f'"{kurz}"' in dexcom_const, name  # in dexcom.const.DIENSTE
+        else:
+            assert f"async def _dienst_{name}(" in kern, name
 
 
 def test_uebersetzungen_gleiche_schluessel():
@@ -60,19 +77,21 @@ def test_uebersetzungen_gleiche_schluessel():
 
 
 def test_keine_platzhalter():
-    """hassfest liest {…} als Platzhalter – hier gibt es keine."""
+    """Home Assistant liest {…} als Platzhalter – nur {hinweis} im Dexcom-Schritt (config_flow setzt ihn)."""
 
-    def texte(x):
+    def texte(x, pfad=""):
         if isinstance(x, dict):
-            for v in x.values():
-                yield from texte(v)
+            for k, v in x.items():
+                yield from texte(v, f"{pfad}.{k}")
         elif isinstance(x, str):
-            yield x
+            yield pfad, x
 
     for sprache in ("de", "en"):
         t = json.loads((PAKET / "translations" / f"{sprache}.json").read_text())
-        for text in texte(t):
-            assert not re.search(r"\{[^}]*\}", text), (sprache, text)
+        for pfad, text in texte(t):
+            erlaubt = {"{hinweis}"} if pfad == ".options.step.dexcom.description" else set()
+            assert set(re.findall(r"\{[^}]*\}", text)) <= erlaubt, (sprache, pfad, text)
+    assert 'description_placeholders={"hinweis":' in (PAKET / "config_flow.py").read_text()
 
 
 def test_karte_und_seite_werden_angemeldet():
@@ -85,6 +104,14 @@ def test_karte_und_seite_werden_angemeldet():
     dienste = set(yaml.safe_load((PAKET / "services.yaml").read_text()))
     aufgerufen = set(re.findall(r'_dienst\("(\w+)"', js)) | set(re.findall(r'_mitKnopf\(el, "(\w+)"', js))
     assert aufgerufen <= dienste, aufgerufen - dienste
+    # Dexcom-Karte und -Seite wie bei der früheren Integration; ihre Dienste gibt es als pebs_medikamente.dexcom_*
+    dx = DEXCOM_KARTE.read_text()
+    assert 'customElements.define("dexcom-karte"' in dx and 'customElements.define("dexcom-panel"' in dx
+    dx_aufgerufen = set(re.findall(r'_dienst\("(dexcom_\w+)"', dx))
+    assert dx_aufgerufen and dx_aufgerufen <= dexcom_dienste(), dx_aufgerufen - dexcom_dienste()
+    assert "./pebs-medikamente-dm.js" in dx and "dexcom-dm.js" not in dx
+    dx_const = (PAKET / "dexcom" / "const.py").read_text()
+    assert 'PANEL_ELEMENT = "dexcom-panel"' in dx_const and 'PANEL_PFAD = "dexcom-bestand"' in dx_const
 
 
 def test_gemeinsame_bausteine_vollstaendig():

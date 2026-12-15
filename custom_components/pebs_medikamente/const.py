@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"
@@ -17,6 +17,8 @@ KARTE_URL = f"{STATIC_URL}/{KARTE_DATEI}?v={VERSION}"
 PANEL_PFAD = "pebs-medikamente"
 PANEL_ELEMENT = "pebs-medikamente-panel"
 STANDARD_TITEL = "Medikamente"
+# Dexcom-Teil (früher Integration peBs Dexcom Sensorbestand): eigene Karte custom:dexcom-karte und Seite <dexcom-panel>
+DEXCOM_KARTE_URL = f"{STATIC_URL}/pebs-medikamente-dexcom.js?v={VERSION}"
 
 # Optionen (Einrichtung → Konfigurieren)
 OPT_SEITENLEISTE = "seitenleiste"
@@ -43,6 +45,12 @@ DIENST_LISTE = "liste"
 DIENSTE = (DIENST_ARTIKEL, DIENST_BUCHEN, DIENST_EINNAHME, DIENST_WECHSEL, DIENST_BESTELLT, DIENST_REZEPT,
            DIENST_PRUEFEN, DIENST_SCAN, DIENST_RUECKGAENGIG, DIENST_EINSTELLUNGEN, DIENST_TEST_PUSH, DIENST_LISTE)
 NUR_ANTWORT = (DIENST_SCAN, DIENST_LISTE)
+# Dienste des Dexcom-Teils: pebs_medikamente.dexcom_<name> (Felder und Antworten wie früher dexcom_bestand.<name>)
+DEXCOM_DIENSTE = ("dexcom_liste", "dexcom_sensor", "dexcom_foto", "dexcom_reklamation", "dexcom_vorzeitig",
+                  "dexcom_fall", "dexcom_lieferung", "dexcom_loeschen", "dexcom_inventur", "dexcom_transmitter",
+                  "dexcom_rezept", "dexcom_einstellungen", "dexcom_gmail", "dexcom_pruefen", "dexcom_test_push",
+                  "dexcom_mails", "dexcom_mails_uebernehmen")
+DEXCOM_NUR_ANTWORT = ("dexcom_liste", "dexcom_mails")
 # Darf auch ohne Benutzer (Automationen, andere Integrationen wie peBs Assistent) aufgerufen werden – alle Dienste;
 # mit Benutzer gilt „nur für Administratoren“ aus den Einstellungen.
 

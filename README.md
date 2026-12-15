@@ -7,15 +7,16 @@ Reservoirs, Pen-Nadeln, Lanzetten … – **je Person getrennt**, mit **Einnahme
 Insulin kann direkt aus einem Sensor kommen (z. B. Insulin pro Tag aus der Pumpen-App), Sensoren und Infusionssets
 werden alle paar Tage gewechselt, Teststreifen fest pro Tag verbraucht. **Eingelöste Rezepte** aus dem peBs Assistenten
 buchen sich selbst in den Bestand, und eine **Packung** lässt sich über den Code auf der Schachtel erfassen (PZN,
-Verfall, Charge – dieselbe Packung nur einmal).
+Verfall, Charge – dieselbe Packung nur einmal). Ab 1.1.0 gehört auch die **Dexcom-Sensorverwaltung** dazu (früher
+die eigene Integration peBs Dexcom Sensorbestand): Sensoren, Lieferungen aus den Mails, Transmitter und Reklamationen.
 
 *English: Stock of medication and diabetes supplies (tablets, insulin, test strips, CGM sensors, infusion sets,
 pen needles …) per person – the same item for two people is two separate stocks, never added up. Intake schedule with
 push reminders (Taken / Not taken / Later; “not taken” puts the dose back into stock), fixed daily use, changes every
 few days, consumption from a Home Assistant sensor (e.g. insulin per day) or as needed. Shows how long the stock lasts
 and when to reorder, with push notifications. Redeemed German e-prescriptions from peBs Assistent are booked into stock
-automatically; packs can be scanned (securPharm Data Matrix: PZN, expiry, batch, serial number). German user
-interface.*
+automatically; packs can be scanned (securPharm Data Matrix: PZN, expiry, batch, serial number). Since 1.1.0 it also
+contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbestand. German user interface.*
 
 ## Funktionen
 
@@ -59,11 +60,18 @@ interface.*
 - **Claude nachschlagen** (mit peBs Assistent): Claude sucht Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet;
   „Angaben übernehmen“ trägt sie beim Artikel ein. Unter jedem Artikel außerdem der Baustein „Weitergeben“ (Kopieren,
   Teilen, Als Aufgabe, Claude fragen) wie in allen peBs-Karten.
-- **Bestand aus Sensor**: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die CGM-Sensoren
-  aus peBs Dexcom Sensorbestand (`sensor.dexcom_bestand`). Dann zeigt die Karte ihn nur an.
+- **Bestand aus Sensor**: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die
+  Dexcom-Sensoren (`sensor.dexcom_bestand`). Dann zeigt die Karte ihn nur an; gebucht wird dort.
+- **Dexcom-Sensoren** (ab 1.1.0, früher die Integration
+  [peBs Dexcom Sensorbestand](https://github.com/bryce2071/peBs-dexcom_auto_inventory_management_via_mailaccount)):
+  Bestand je Modell, aktueller Sensor mit Restzeit, Sensorwechsel per Etikett-Foto oder aus der CGM-Integration,
+  Lieferungen, Versand und DHL aus den Mails (eigenes Postfach oder über den peBs Assistenten), G6-Transmitter,
+  Reklamationen und vorzeitig beendete Sensoren. Reiter **Sensoren** in der Karte, dazu wie bisher die Karte
+  `custom:dexcom-karte`, die Seite **Dexcom** in der Seitenleiste und die Sensoren `sensor.dexcom_bestand`,
+  `sensor.dexcom_sensor_ende` und `sensor.dexcom_lieferung`. Siehe [Umzug von peBs Dexcom Sensorbestand](#umzug-von-pebs-dexcom-sensorbestand).
 - **Karte** `custom:pebs-medikamente-karte` (wird automatisch geladen) und eigene Seite **Medikamente** in der
-  Seitenleiste. Reiter Heute, Bestand, Nachbestellen, Verlauf, Einstellungen – jeweils mit zugeklappter Erklärung
-  „So funktioniert's“.
+  Seitenleiste. Reiter Heute, Bestand, Sensoren (mit Dexcom), Nachbestellen, Verlauf, Einstellungen – jeweils mit
+  zugeklappter Erklärung „So funktioniert's“.
 
 ## Voraussetzungen
 
@@ -78,6 +86,19 @@ interface.*
 2. Einstellungen → Geräte & Dienste → Integration hinzufügen → **peBs Medikamente** (Seitenleiste ja/nein).
 3. In der Karte unter **Einstellungen** das Handy für Erinnerungen wählen und „Test-Push senden“.
 4. Artikel anlegen („+ Artikel“), Person, Kategorie, Bestand und Verbrauch eintragen.
+5. Optional Dexcom: Einstellungen → Geräte & Dienste → peBs Medikamente → Konfigurieren → **Dexcom** – einschalten,
+   Postfach (oder „Über den peBs Assistenten“), Sensorende der CGM-Integration, Handy und Seite „Dexcom“ wählen.
+
+## Umzug von peBs Dexcom Sensorbestand
+
+1. peBs Medikamente ab 1.1.0 installieren und Home Assistant neu starten. Solange peBs Dexcom Sensorbestand
+   eingerichtet ist, **übernimmt** peBs Medikamente nur dessen Einstellungen (Postfach, Sensorende, Transmitter,
+   Seitenleiste, Link) und **wartet** – nichts läuft doppelt.
+2. Unter Einstellungen → Geräte & Dienste den Eintrag **peBs Dexcom Sensorbestand** entfernen. Die Daten im Ordner
+   `/config/dexcom/` bleiben dabei liegen. peBs Medikamente lädt sich sofort neu und übernimmt mit denselben Daten,
+   denselben Sensor-IDs (`sensor.dexcom_bestand` …), derselben Karte `custom:dexcom-karte` und der Seite „Dexcom“.
+3. Die Seite im Browser bzw. in der App einmal neu laden. Danach kann das alte Repository im Marketplace entfernt
+   werden. Automationen rufen statt `dexcom_bestand.<dienst>` jetzt `pebs_medikamente.dexcom_<dienst>` auf.
 
 ## Karte
 
@@ -88,8 +109,14 @@ person: person.max  # optional: nur diese Person
 titel: Medikamente  # optional
 ```
 
-Ein Link mit `?pebs_med=heute` (bzw. `bestand`, `nachbestellen`, …) öffnet den Reiter – so öffnet ein Tipp auf eine
-Push-Nachricht gleich die passende Stelle.
+Ein Link mit `?pebs_med=heute` (bzw. `bestand`, `sensoren`, `nachbestellen`, …) öffnet den Reiter – so öffnet ein Tipp
+auf eine Push-Nachricht gleich die passende Stelle; `?dexcom_frage=<Sensor>` (Link der Dexcom-Meldung zu einem
+vorzeitig beendeten Sensor) öffnet den Reiter Sensoren mit der Frage.
+
+```yaml
+type: custom:dexcom-karte  # die Dexcom-Karte allein, wie früher
+tab: sensoren              # optional: sensoren | lieferungen | reklamationen
+```
 
 ## Sensoren
 
@@ -98,6 +125,11 @@ Push-Nachricht gleich die passende Stelle.
 | `sensor.pebs_medikamente_nachbestellen` | Artikel mit nachbestellen, knapp oder leer | `knapp`, `artikel` (Name, Person, Stand, reicht bis, bestellt) |
 | `sensor.pebs_medikamente_naechste_einnahme` | Zeitpunkt der nächsten Einnahme | `unbestaetigt`, `heute` (Uhrzeit, Name, Person, Status) |
 | `sensor.pebs_medikamente_zu_pruefen` | eingelöste Rezepte zum Zuordnen | – |
+| `sensor.dexcom_bestand` | Dexcom-Sensoren im Haus | `je_modell`, `reicht_bis`, `lieferung`, `offene_reklamationen`, `transmitter` …; `version` zählt jede Änderung |
+| `sensor.dexcom_sensor_ende` | Ende des aktuellen Sensors (Zeitstempel) | `modell`, `gesetzt`, `status`, `tag` |
+| `sensor.dexcom_lieferung` | nächste Lieferung (–, angekündigt, überfällig, versendet, unterwegs, kommt heute …) | `text` |
+
+Die drei Dexcom-Sensoren gibt es nur, wenn der Dexcom-Teil läuft.
 
 ## Dienste
 
@@ -115,6 +147,7 @@ Push-Nachricht gleich die passende Stelle.
 | `einstellungen` | notify, push_einnahme, push_nachbestellen, push_wechsel, ruhe_von, ruhe_bis, vorlauf, knapp, spaeter_min, link, nur_admins |
 | `test_push` | Test-Nachricht an die gewählten Handys |
 | `liste` | alle Artikel mit Bestand, Reichweite und Stand (für Automationen) |
+| `dexcom_*` | nur, wenn der Dexcom-Teil läuft – die Dienste der früheren Integration peBs Dexcom Sensorbestand mit gleichen Feldern und Antworten: `dexcom_liste`, `dexcom_sensor`, `dexcom_foto`, `dexcom_reklamation`, `dexcom_vorzeitig`, `dexcom_fall`, `dexcom_lieferung`, `dexcom_loeschen`, `dexcom_inventur`, `dexcom_transmitter`, `dexcom_rezept`, `dexcom_einstellungen`, `dexcom_gmail`, `dexcom_pruefen`, `dexcom_test_push`, `dexcom_mails`, `dexcom_mails_uebernehmen` (für den peBs Assistenten) |
 
 Verbrauch im Dienst `artikel` (Feld `verbrauch`):
 
@@ -128,7 +161,8 @@ verbrauch: {art: bedarf}
 
 ## Datenschutz
 
-- Alles bleibt in Home Assistant (`.storage/pebs_medikamente`); nichts geht an fremde Dienste. Nur „Claude
+- Alles bleibt in Home Assistant (`.storage/pebs_medikamente`, Dexcom in `/config/dexcom/`); nichts geht an fremde
+  Dienste. Das Postfach wird nur gelesen (nichts als gelesen markiert, verschoben oder gelöscht). Nur „Claude
   nachschlagen“ schickt Name, Kategorie, Einheit, Packungsgröße, PZN, Wirkstoff und Stärke des Artikels an den
   peBs Assistenten (ohne Person).
 - Namen von Medikamenten stehen in den Sensoren nur in Attributen, die nicht in den Verlauf geschrieben werden.

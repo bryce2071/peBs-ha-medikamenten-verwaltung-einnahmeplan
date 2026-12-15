@@ -22,6 +22,13 @@
     "step": {
       "init": {
         "title": "peBs Medikamente",
+        "menu_options": {
+          "allgemein": "General (sidebar)",
+          "dexcom": "Dexcom (mailbox, sensor end, transmitter, phone, page “Dexcom”)"
+        }
+      },
+      "allgemein": {
+        "title": "General",
         "description": "Everything else is in the card under “Einstellungen”.",
         "data": {
           "seitenleiste": "Sidebar entry",
@@ -31,7 +38,54 @@
           "seitenleiste": "Own page “Medikamente” in the sidebar.",
           "titel": "Name of the sidebar entry."
         }
+      },
+      "dexcom": {
+        "title": "Dexcom sensors",
+        "description": "{hinweis}",
+        "data": {
+          "mail": "Mailbox",
+          "mails_ab": "Consider mails from",
+          "sensorende": "Sensor end (CGM integration)",
+          "transmitter_ende": "Transmitter end (G6, optional)",
+          "transmitter_id": "Transmitter ID (optional)",
+          "notify": "Phone for notifications",
+          "seitenleiste": "Sidebar entry",
+          "titel": "Sidebar title",
+          "link": "Page opened by notifications",
+          "an": "Manage Dexcom sensors"
+        },
+        "data_description": {
+          "transmitter_ende": "Timestamp sensor with the end of the running G6 transmitter (e.g. from YourLoops/DBLG1). When it changes, a new transmitter is recorded automatically. Empty = enter it in the card.",
+          "transmitter_id": "Entity holding the transmitter serial number (attribute transmitter_id or its state).",
+          "mail": "Via peBs Assistent (recommended if it has a mailbox – it passes Dexcom mails on right away), an existing IMAP integration, own credentials or no mailbox.",
+          "an": "Stock, sensor changes, deliveries from mails, transmitter and complaints – formerly the peBs Dexcom Sensorbestand integration. Data in /config/dexcom.",
+          "link": "Path opened by tapping a Dexcom notification, e.g. /dexcom-bestand (page “Dexcom”) or /pebs-medikamente?pebs_med=sensoren.",
+          "notify": "Notify service of the phone (mobile_app_…). Empty = no push notifications.",
+          "sensorende": "Timestamp sensor with the end of the current sensor session (e.g. from Sugar Sense). Empty = no automatic detection."
+        }
+      },
+      "dexcom_zugang": {
+        "title": "Mailbox credentials",
+        "description": "Leave the password empty to keep the stored one.",
+        "data": {
+          "server": "IMAP server",
+          "port": "Port",
+          "benutzer": "User (e-mail address)",
+          "passwort": "Password / app password",
+          "ordner": "Folder (optional)"
+        },
+        "data_description": {
+          "ordner": "Leave empty: “All Mail” for Gmail, otherwise the inbox."
+        }
       }
+    },
+    "error": {
+      "anmeldung": "Login failed.",
+      "verbindung": "Server not reachable or folder missing.",
+      "assistent": "peBs Assistent (1.20.0 or newer) is not set up – choose a mailbox there first or pick another source here."
+    },
+    "abort": {
+      "dexcom_alt": "While peBs Dexcom Sensorbestand is set up, configure Dexcom there. Remove that integration and peBs Medikamente takes over its settings and data."
     }
   },
   "entity": {
@@ -440,6 +494,440 @@
       "name": "List",
       "description": "All items with stock, coverage and state (for automations).",
       "fields": {}
+    },
+    "dexcom_liste": {
+      "name": "Dexcom: Liste",
+      "description": "Liefert Sensoren, Lieferungen, Reklamationen, Bestand und Einstellungen (für die Karte)."
+    },
+    "dexcom_sensor": {
+      "name": "Dexcom: Sensor eintragen oder ändern",
+      "description": "Neuer Sensor (ohne ID) – z. B. mit den Daten vom Etikett – oder Änderung (mit ID). Ohne ID wird ein automatisch erkannter Eintrag (±12 h, ohne LOT) ergänzt statt doppelt angelegt. Ohne Setzzeit gilt jetzt.",
+      "fields": {
+        "id": {
+          "name": "ID",
+          "description": "Sensor-ID (nur zum Ändern)."
+        },
+        "modell": {
+          "name": "Modell",
+          "description": "G6, G7, G7 15 Tage oder ONE+."
+        },
+        "ref": {
+          "name": "REF / PN",
+          "description": "REF- bzw. PN-Nummer vom Etikett."
+        },
+        "lot": {
+          "name": "LOT",
+          "description": "Charge."
+        },
+        "hergestellt": {
+          "name": "Hergestellt",
+          "description": "Herstellungsdatum (Fabrik-Symbol), JJJJ-MM-TT."
+        },
+        "verwendbar_bis": {
+          "name": "Verwendbar bis",
+          "description": "Sanduhr-Symbol, JJJJ-MM-TT."
+        },
+        "gtin": {
+          "name": "GTIN",
+          "description": "Aus dem Barcode, (01)…"
+        },
+        "code": {
+          "name": "Sensor-Code",
+          "description": "4-stellig."
+        },
+        "sn": {
+          "name": "Seriennummer",
+          "description": "Transmitter-SN (G6) bzw. Seriennummer (G7)."
+        },
+        "gesetzt": {
+          "name": "Gesetzt am",
+          "description": "Z. B. 2026-03-01 20:30 oder 01.03.26 20:30."
+        },
+        "entfernt": {
+          "name": "Entfernt am",
+          "description": "Nur bei Ausfall oder Nachtrag."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freitext."
+        },
+        "quelle": {
+          "name": "Quelle",
+          "description": "foto, hand, automatisch oder verlauf."
+        },
+        "aus_bestand": {
+          "name": "Aus dem Bestand",
+          "description": "Aus dem eigenen Bestand genommen (Standard ja)."
+        },
+        "foto": {
+          "name": "Foto",
+          "description": "Foto-ID aus dem Dienst „Etikett-Foto“ (hochladen)."
+        }
+      }
+    },
+    "dexcom_foto": {
+      "name": "Dexcom: Etikett-Foto",
+      "description": "Foto hochladen (Base64-JPEG, liefert eine Foto-ID), holen (liefert Base64) oder löschen. Fotos werden nach der eingestellten Zeit (Standard 7 Tage) gelöscht.",
+      "fields": {
+        "aktion": {
+          "name": "Aktion",
+          "description": "hochladen, holen oder loeschen."
+        },
+        "daten": {
+          "name": "Bild",
+          "description": "Bild als Base64 (bei hochladen)."
+        },
+        "foto_id": {
+          "name": "Foto-ID",
+          "description": "Bei holen und loeschen."
+        },
+        "sensor_id": {
+          "name": "Sensor",
+          "description": "Bei loeschen: alle Fotos dieses Sensors."
+        }
+      }
+    },
+    "dexcom_reklamation": {
+      "name": "Dexcom: Reklamation",
+      "description": "Sensor oder Transmitter als reklamiert markieren, ändern, Ersatz erhalten, abschließen oder aufheben.",
+      "fields": {
+        "sensor_id": {
+          "name": "Sensor oder Transmitter",
+          "description": "ID des Sensors (s…) oder Transmitters (t…)."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "setzen, aufheben, ersatz_erhalten, ersatz_offen, erledigt, wieder_offen."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Reklamiert am bzw. Ersatz erhalten am (Standard jetzt)."
+        },
+        "ausfall_am": {
+          "name": "Ausgefallen am",
+          "description": "Wann der Sensor ausgefallen ist."
+        },
+        "fall": {
+          "name": "Fallnummer",
+          "description": "Dexcom case number (e.g. 1-01234567)."
+        },
+        "grund": {
+          "name": "Grund",
+          "description": "Z. B. Sensorfehler, Pflaster gelöst, Signalverlust."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freitext."
+        },
+        "grund_merken": {
+          "name": "Remember reason",
+          "description": "Add a new reason to the early-end reason list (sensors only)."
+        }
+      }
+    },
+    "dexcom_vorzeitig": {
+      "name": "Dexcom: Early sensor end",
+      "description": "Record why a sensor was replaced or removed before its planned end, and whether it was reported to Dexcom (yes creates the complaint).",
+      "fields": {
+        "sensor_id": {
+          "name": "Sensor",
+          "description": "Sensor ID (s…)."
+        },
+        "aktion": {
+          "name": "Action",
+          "description": "speichern (save, default) or zuruecksetzen (clear the answer)."
+        },
+        "grund": {
+          "name": "Reason",
+          "description": "E.g. adhesive came off, sensor error, signal loss."
+        },
+        "reklamiert": {
+          "name": "Reported",
+          "description": "Whether the sensor was reported to Dexcom – required unless a complaint is already recorded."
+        },
+        "am": {
+          "name": "Reported on",
+          "description": "Only when reported: date of the complaint (default now)."
+        },
+        "fall": {
+          "name": "Case number",
+          "description": "Only when reported: Dexcom case reference (optional, otherwise read from the mail)."
+        },
+        "entfernt": {
+          "name": "Ended at",
+          "description": "When the sensor was actually removed or failed (optional, otherwise the next sensor counts)."
+        },
+        "merken": {
+          "name": "Remember reason",
+          "description": "Add a new reason to the reason list."
+        }
+      }
+    },
+    "dexcom_fall": {
+      "name": "Dexcom: Support-Fall",
+      "description": "Fall aus den Mails einem Sensor zuordnen, Dexcom-Antwort korrigieren, Ersatz als erhalten markieren, abschließen oder wieder öffnen.",
+      "fields": {
+        "fall_id": {
+          "name": "Fall",
+          "description": "Dexcom case number."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "zuordnen, ersatz_erhalten, erledigt, offen, notiz, antwort."
+        },
+        "sensor_id": {
+          "name": "Sensor",
+          "description": "Sensor oder Transmitter (bei zuordnen; leer = Zuordnung lösen)."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Datum, z. B. Ersatz erhalten am."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freitext."
+        },
+        "antwort": {
+          "name": "Dexcom-Antwort",
+          "description": "Bei antwort: mail (wie aus der Mail), keine, ersatz, kulanz, abgelehnt oder info."
+        }
+      }
+    },
+    "dexcom_lieferung": {
+      "name": "Dexcom: Lieferung",
+      "description": "Lieferung aus den Mails korrigieren (Art, Anzahl, Modell, Versand, Versorgungszeitraum, Sendungsnummer, zugestellt) oder von Hand eintragen (ohne ID); für die angekündigte nächste Lieferung: erledigt, wieder anzeigen oder eigene Frist.",
+      "fields": {
+        "id": {
+          "name": "ID",
+          "description": "Lieferung (leer = neue von Hand)."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "speichern, neu, zugestellt, nicht_zugestellt, ausblenden, einblenden, zuruecksetzen, loeschen, ankuendigung_erledigt, ankuendigung_offen, ankuendigung_frist."
+        },
+        "art": {
+          "name": "Art",
+          "description": "quartal, ersatz, shop, unbekannt oder sonstige."
+        },
+        "anzahl": {
+          "name": "Anzahl",
+          "description": "Sensoren im Paket."
+        },
+        "modell": {
+          "name": "Modell",
+          "description": "G6, G7, G7 15 Tage oder ONE+."
+        },
+        "zugestellt_am": {
+          "name": "Zugestellt am",
+          "description": "Datum und Uhrzeit."
+        },
+        "versendet": {
+          "name": "Versendet am",
+          "description": "Datum und Uhrzeit."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Bei zugestellt: wann; bei ankuendigung_frist: Zustellung bis (leer = wie aus der Mail)."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freitext."
+        },
+        "zeitraum_von": {
+          "name": "Versorgungszeitraum ab",
+          "description": "Datum; leer = wie aus der Mail."
+        },
+        "zeitraum_bis": {
+          "name": "Versorgungszeitraum bis",
+          "description": "Datum; leer = wie aus der Mail."
+        },
+        "sendungsnr": {
+          "name": "Sendungsnummer",
+          "description": "DHL-Sendungsnummer; leer = wie aus der Mail."
+        },
+        "transmitter": {
+          "name": "Transmitter",
+          "description": "G6-Transmitter im Paket; leer = Standard (1 je G6-Quartalslieferung)."
+        }
+      }
+    },
+    "dexcom_loeschen": {
+      "name": "Dexcom: Sensor löschen",
+      "description": "Verschiebt einen Sensor-Eintrag in den Papierkorb (oder holt ihn zurück).",
+      "fields": {
+        "sensor_id": {
+          "name": "Sensor",
+          "description": "Sensor-ID."
+        },
+        "wiederherstellen": {
+          "name": "Wiederherstellen",
+          "description": "Aus dem Papierkorb zurückholen."
+        }
+      }
+    },
+    "dexcom_inventur": {
+      "name": "Dexcom: Inventur",
+      "description": "Setzt den Bestand zu einem Zeitpunkt (Standard jetzt). Danach zählen Lieferungen (+) und gesetzte Sensoren (−) automatisch. Mit „Transmitter“ wird auch der Vorrat an G6-Transmittern gezählt.",
+      "fields": {
+        "bestand": {
+          "name": "Bestand",
+          "description": "Je Modell als Objekt, z. B. G6: 0 und G7: 9."
+        },
+        "modell": {
+          "name": "Modell",
+          "description": "Alternativ ein Modell …"
+        },
+        "anzahl": {
+          "name": "Anzahl",
+          "description": "… mit seiner Anzahl."
+        },
+        "zeit": {
+          "name": "Zeitpunkt",
+          "description": "Zeitpunkt der Zählung."
+        },
+        "transmitter": {
+          "name": "Transmitter",
+          "description": "Unbenutzte G6-Transmitter im Vorrat; leer = Transmitter-Zählung unverändert."
+        }
+      }
+    },
+    "dexcom_rezept": {
+      "name": "Dexcom: Folgerezept",
+      "description": "Folgerezept als verschickt markieren (stoppt die Erinnerung), wieder öffnen oder den Termin von Hand setzen.",
+      "fields": {
+        "aktion": {
+          "name": "Aktion",
+          "description": "verschickt, offen oder termin."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Verschickt am (Standard jetzt)."
+        },
+        "bis": {
+          "name": "Im Original bis",
+          "description": "Bei termin: Datum; leer = wieder aus den Mails."
+        }
+      }
+    },
+    "dexcom_einstellungen": {
+      "name": "Dexcom: Einstellungen",
+      "description": "Laufzeiten je Modell, Modell neuer Lieferungen, Anzahl je Quartal, Meldungen, Handy, Mail-Zeitraum, Fotos.",
+      "fields": {
+        "einstellungen": {
+          "name": "Einstellungen",
+          "description": "Geänderte Einstellungen als Objekt."
+        }
+      }
+    },
+    "dexcom_gmail": {
+      "name": "Dexcom: Postfach prüfen",
+      "description": "Liest neue Dexcom-, Support- und DHL-Mails (mit „neu“ alle noch einmal).",
+      "fields": {
+        "neu": {
+          "name": "Alle neu einlesen",
+          "description": "Auch schon bekannte Mails neu lesen."
+        }
+      }
+    },
+    "dexcom_pruefen": {
+      "name": "Dexcom: Meldungen prüfen",
+      "description": "Zeigt (Probelauf) oder sendet die jetzt fälligen Push-Meldungen.",
+      "fields": {
+        "probelauf": {
+          "name": "Probelauf",
+          "description": "Nur anzeigen, nichts senden."
+        }
+      }
+    },
+    "dexcom_test_push": {
+      "name": "Dexcom: Test-Benachrichtigung",
+      "description": "Schickt eine Test-Benachrichtigung an das eingestellte Handy."
+    },
+    "dexcom_mails": {
+      "name": "Dexcom: Mails erkunden",
+      "description": "Zeigt passende Mails aus dem Postfach (nur lesen); mit „erkennen“ das Ergebnis der Erkennung.",
+      "fields": {
+        "suche": {
+          "name": "Suche",
+          "description": "Gmail: Suchsyntax; andere Anbieter: zusätzlicher Suchbegriff. Leer = Standardsuche."
+        },
+        "max_n": {
+          "name": "Höchstens",
+          "description": "Anzahl Mails."
+        },
+        "text_len": {
+          "name": "Textlänge",
+          "description": "Zeichen Mailtext je Mail (0 = nur Absender, Betreff, Datum)."
+        },
+        "uids": {
+          "name": "Nur diese Mails",
+          "description": "UIDs, durch Komma getrennt."
+        },
+        "erkennen": {
+          "name": "Erkennen",
+          "description": "Statt Text die erkannten Felder zeigen."
+        }
+      }
+    },
+    "dexcom_transmitter": {
+      "name": "Dexcom: Transmitter",
+      "description": "G6-Transmitter eintragen oder ändern (speichern; ohne ID = neuer), löschen (Papierkorb) oder den Vorrat zählen (zaehlen). Reklamieren über „Reklamation“ mit der Transmitter-ID.",
+      "fields": {
+        "aktion": {
+          "name": "Aktion",
+          "description": "speichern, loeschen oder zaehlen."
+        },
+        "id": {
+          "name": "ID",
+          "description": "Transmitter-ID (t…); leer = neuer Transmitter."
+        },
+        "sn": {
+          "name": "Seriennummer",
+          "description": "Steht auf Transmitter und Verpackung."
+        },
+        "gestartet": {
+          "name": "In Betrieb seit",
+          "description": "Datum und Uhrzeit (Standard jetzt)."
+        },
+        "entfernt": {
+          "name": "Nicht mehr benutzt seit",
+          "description": "Nur bei Ausfall – sonst gilt der nächste Transmitter."
+        },
+        "lot": {
+          "name": "LOT",
+          "description": "Charge von der Verpackung."
+        },
+        "verwendbar_bis": {
+          "name": "Verwendbar bis",
+          "description": "Datum von der Verpackung."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freitext."
+        },
+        "aus_bestand": {
+          "name": "Aus dem Vorrat",
+          "description": "Aus = zählt nicht gegen den Bestand."
+        },
+        "anzahl": {
+          "name": "Anzahl",
+          "description": "Bei zaehlen: unbenutzte Transmitter im Vorrat."
+        },
+        "zeit": {
+          "name": "Zeitpunkt",
+          "description": "Bei zaehlen: Zeitpunkt der Zählung (Standard jetzt)."
+        }
+      }
+    },
+    "dexcom_mails_uebernehmen": {
+      "name": "Dexcom: Take over mails from peBs Assistent",
+      "description": "For peBs Assistent: recognise and store mails from its mailbox (field mails: list with uid, datum, von, betreff, text). Response per UID: typ (\"andere\" = not relevant) and a short text.",
+      "fields": {
+        "mails": {
+          "name": "Mails",
+          "description": "List with uid, datum, von, betreff, text."
+        }
+      }
     }
   }
 }

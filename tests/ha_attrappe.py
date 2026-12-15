@@ -197,6 +197,39 @@ class Zustaende:
     def async_all(self, domain: str | None = None) -> list[State]:
         return [s for e, s in self._werte.items() if domain is None or e.startswith(domain + ".")]
 
+    def async_remove(self, entity_id: str) -> bool:
+        return self._werte.pop(entity_id, None) is not None
+
+
+@dataclass
+class Event:
+    """Ereignis (z. B. aus async_track_state_change_event)."""
+
+    data: dict[str, Any] = field(default_factory=dict)
+    event_type: str = ""
+
+
+@dataclass
+class RegistryEintrag:
+    entity_id: str
+    unique_id: str
+    platform: str
+    disabled_by: Any = None
+
+
+class EntityRegistry:
+    """Nur was gebraucht wird: async_get(entity_id) und entities."""
+
+    def __init__(self) -> None:
+        self.entities: dict[str, RegistryEintrag] = {}
+
+    def async_get(self, entity_id: str) -> RegistryEintrag | None:
+        return self.entities.get(entity_id)
+
+
+def er_async_get(hass: Any) -> EntityRegistry:
+    return hass.registry
+
 
 @dataclass
 class Kontext:
@@ -227,6 +260,9 @@ class Dienste:
     def async_register(self, domain: str, dienst: str, handler: Callable[..., Any], schema: Any = None,
                        supports_response: Any = None) -> None:
         self.registriert[(domain, dienst)] = (handler, supports_response)
+
+    def async_remove(self, domain: str, dienst: str) -> None:
+        self.registriert.pop((domain, dienst), None)
 
     async def async_call(self, domain: str, dienst: str, daten: dict[str, Any], blocking: bool = False,
                          return_response: bool = False, user_id: str | None = None) -> Any:
@@ -267,6 +303,15 @@ class ConfigEntryState(Enum):
     NOT_LOADED = "not_loaded"
 
 
+class ConfigEntryChange(StrEnum):
+    ADDED = "added"
+    REMOVED = "removed"
+    UPDATED = "updated"
+
+
+SIGNAL_CONFIG_ENTRY_CHANGED = "config_entry_changed"
+
+
 class ConfigEntry:
     def __init__(self, hass: FakeHass, options: dict[str, Any], *, domain: str = "pebs_medikamente",
                  entry_id: str = "eintrag1", data: dict[str, Any] | None = None, title: str = "") -> None:
@@ -302,6 +347,7 @@ class Eintraege:
         self._hass = hass
         self.liste: list[ConfigEntry] = []
         self.aktualisiert: list[dict[str, Any]] = []
+        self.neu_laden: list[str] = []
 
     def async_entries(self, domain: str | None = None) -> list[ConfigEntry]:
         return [e for e in self.liste if domain is None or e.domain == domain]
@@ -329,6 +375,14 @@ class Eintraege:
 
     async def async_reload(self, entry_id: str) -> None:
         pass
+
+    def async_schedule_reload(self, entry_id: str) -> None:
+        self.neu_laden.append(entry_id)
+
+    def entfernen(self, entry: ConfigEntry) -> None:
+        """Wie Home Assistant beim Entfernen: Eintrag weg, dann das Signal REMOVED."""
+        self.liste.remove(entry)
+        async_dispatcher_send(self._hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.REMOVED, entry)
 
 
 class Http:
@@ -375,6 +429,10 @@ class FakeHass:
         self.panels: dict[str, Any] = {}
         self.ws_befehle: list[Any] = []
         self.speicher: dict[str, Any] = {}
+        self.registry = EntityRegistry()
+        self.zeitplaene: list[tuple[Callable[..., Any], dict[str, Any]]] = []  # async_track_time_change
+        self.zustandshoerer: list[tuple[list[str], Callable[..., Any]]] = []  # async_track_state_change_event
+        self.beim_start: list[Callable[..., Any]] = []  # async_at_started
 
     async def async_add_executor_job(self, funktion: Callable[..., Any], *args: Any) -> Any:
         return funktion(*args)
@@ -399,6 +457,30 @@ def async_track_time_interval(hass: FakeHass, aktion: Callable[..., Any], interv
     return lambda: hass.intervalle.remove(aktion) if aktion in hass.intervalle else None
 
 
+def async_track_time_change(hass: FakeHass, aktion: Callable[..., Any], **zeit: Any) -> Callable[[], None]:
+    eintrag = (aktion, zeit)
+    hass.zeitplaene.append(eintrag)
+    return lambda: hass.zeitplaene.remove(eintrag) if eintrag in hass.zeitplaene else None
+
+
+def async_track_state_change_event(hass: FakeHass, entity_ids: Any, aktion: Callable[..., Any]) -> Callable[[], None]:
+    eintrag = ([entity_ids] if isinstance(entity_ids, str) else list(entity_ids), aktion)
+    hass.zustandshoerer.append(eintrag)
+    return lambda: hass.zustandshoerer.remove(eintrag) if eintrag in hass.zustandshoerer else None
+
+
+def async_at_started(hass: FakeHass, aktion: Callable[..., Any]) -> Callable[[], None]:
+    hass.beim_start.append(aktion)
+    return lambda: hass.beim_start.remove(aktion) if aktion in hass.beim_start else None
+
+
+def parse_datetime(text: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+
+
 def async_call_later(hass: FakeHass, verzoegerung: float, aktion: Callable[..., Any]) -> Callable[[], None]:
     eintrag = (verzoegerung, aktion)
     hass.spaeter.append(eintrag)
@@ -410,14 +492,14 @@ def async_call_later(hass: FakeHass, verzoegerung: float, aktion: Callable[..., 
     return abbrechen
 
 
-def async_dispatcher_send(hass: FakeHass, signal: str) -> None:
+def async_dispatcher_send(hass: FakeHass, signal: str, *args: Any) -> None:
     for rueckruf in list(hass.signale.get(signal, [])):
-        rueckruf()
+        rueckruf(*args)
 
 
-def async_dispatcher_connect(hass: FakeHass, signal: str, rueckruf: Callable[[], None]) -> Callable[[], None]:
+def async_dispatcher_connect(hass: FakeHass, signal: str, rueckruf: Callable[..., None]) -> Callable[[], None]:
     hass.signale.setdefault(signal, []).append(rueckruf)
-    return lambda: hass.signale[signal].remove(rueckruf)
+    return lambda: hass.signale[signal].remove(rueckruf) if rueckruf in hass.signale.get(signal, []) else None
 
 
 def async_get_clientsession(hass: FakeHass, verify_ssl: bool = True) -> Sitzung:
@@ -595,6 +677,13 @@ class _Selektor:
 
 class TextSelectorType(StrEnum):
     PASSWORD = "password"
+    TEXT = "text"
+    EMAIL = "email"
+
+
+class NumberSelectorMode(StrEnum):
+    BOX = "box"
+    SLIDER = "slider"
 
 
 class SelectSelectorMode(StrEnum):
@@ -621,11 +710,12 @@ def installieren() -> None:
     _modul("homeassistant")
     _modul("homeassistant.const", Platform=Platform)
     _modul("homeassistant.core", callback=callback, HomeAssistant=FakeHass, ServiceCall=ServiceCall,
-           ServiceResponse=dict, SupportsResponse=SupportsResponse, State=State)
+           ServiceResponse=dict, SupportsResponse=SupportsResponse, State=State, Event=Event)
     _modul("homeassistant.exceptions", HomeAssistantError=HomeAssistantError,
            ServiceValidationError=ServiceValidationError, Unauthorized=Unauthorized)
     _modul("homeassistant.config_entries", ConfigEntry=ConfigEntry, ConfigEntryState=ConfigEntryState,
-           ConfigFlow=ConfigFlow, ConfigFlowResult=dict, OptionsFlow=OptionsFlow)
+           ConfigFlow=ConfigFlow, ConfigFlowResult=dict, OptionsFlow=OptionsFlow, ConfigEntryChange=ConfigEntryChange,
+           SIGNAL_CONFIG_ENTRY_CHANGED=SIGNAL_CONFIG_ENTRY_CHANGED)
     _modul("homeassistant.components")
     _modul("homeassistant.components.frontend", add_extra_js_url=add_extra_js_url,
            remove_extra_js_url=remove_extra_js_url, async_remove_panel=async_remove_panel)
@@ -645,12 +735,18 @@ def installieren() -> None:
     _modul("homeassistant.helpers.dispatcher", async_dispatcher_send=async_dispatcher_send,
            async_dispatcher_connect=async_dispatcher_connect)
     _modul("homeassistant.helpers.event", async_call_later=async_call_later,
-           async_track_time_interval=async_track_time_interval)
+           async_track_time_interval=async_track_time_interval, async_track_time_change=async_track_time_change,
+           async_track_state_change_event=async_track_state_change_event)
+    _modul("homeassistant.helpers.start", async_at_started=async_at_started)
+    _modul("homeassistant.helpers.entity_registry", async_get=er_async_get)
     _modul("homeassistant.helpers.storage", Store=Store)
     _modul("homeassistant.helpers.device_registry", DeviceInfo=DeviceInfo, DeviceEntryType=DeviceEntryType)
     _modul("homeassistant.helpers.entity_platform", AddEntitiesCallback=Callable)
     _modul("homeassistant.helpers.selector", BooleanSelector=_Selektor, TextSelector=_Selektor,
            TextSelectorConfig=_konfig, TextSelectorType=TextSelectorType, SelectSelector=_Selektor,
-           SelectSelectorConfig=_konfig, SelectOptionDict=_konfig, SelectSelectorMode=SelectSelectorMode)
+           SelectSelectorConfig=_konfig, SelectOptionDict=_konfig, SelectSelectorMode=SelectSelectorMode,
+           DateSelector=_Selektor, EntitySelector=_Selektor, EntitySelectorConfig=_konfig, NumberSelector=_Selektor,
+           NumberSelectorConfig=_konfig, NumberSelectorMode=NumberSelectorMode)
     _modul("homeassistant.util")
-    _modul("homeassistant.util.dt", utcnow=UHR.utcnow, now=UHR.now)
+    _modul("homeassistant.util.dt", utcnow=UHR.utcnow, now=UHR.now, parse_datetime=parse_datetime,
+           DEFAULT_TIME_ZONE=ZEITZONE, get_default_time_zone=lambda: ZEITZONE)

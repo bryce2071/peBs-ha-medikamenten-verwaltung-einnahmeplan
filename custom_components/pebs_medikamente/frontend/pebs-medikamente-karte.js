@@ -8,18 +8,21 @@
  * nachschlagen lassen (über den peBs Assistenten) und der Baustein „Weitergeben“.
  * „Nachbestellen“: was jetzt bzw. demnächst nachbestellt werden sollte, offene Rezepte aus dem peBs Assistenten.
  * „Verlauf“: alle Buchungen. „Einstellungen“: Handys, Push-Arten, Ruhezeit, Vorlauf, Zugriff, Test-Push.
+ * „Sensoren“ (ab 1.1.0, nur mit Dexcom-Teil oder der früheren Integration peBs Dexcom Sensorbestand): die Dexcom-Karte
+ * (custom:dexcom-karte) – ein Element, das beim Neuzeichnen erhalten bleibt (_dexcomEinsetzen).
  * Packung scannen: Foto des Codes (securPharm-Data-Matrix: PZN, Verfall, Charge, Seriennummer) – gelesen im Gerät
  * (BarcodeDetector über https, sonst eigener Leser pebs-medikamente-dm.js), ausgewertet vom Dienst scan.
  * Daten über den Websocket-Befehl pebs_medikamente/daten, Änderungen über die Dienste der Integration.
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
   ["heute", "Heute", "mdi:calendar-today"],
   ["bestand", "Bestand", "mdi:pill"],
+  ["sensoren", "Sensoren", "mdi:access-point"],
   ["nachbestellen", "Nachbestellen", "mdi:cart-outline"],
   ["verlauf", "Verlauf", "mdi:history"],
   ["einstellungen", "Einstellungen", "mdi:cog-outline"],
@@ -1956,6 +1959,7 @@ class PebsMedikamenteKarte extends HTMLElement {
   set hass(hass) {
     const erst = !this._hass;
     this._hass = hass;
+    if (this._dexcomEl) this._dexcomEl.hass = hass;
     const dunkel = !!hass.themes?.darkMode;
     if (dunkel !== this._dunkel) { this._dunkel = dunkel; if (this._d) this._render(); }
     if (erst) { this._ortLesen(false); this._laden(); this._abonnieren(); }
@@ -1978,7 +1982,8 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   /* Adresse mit ?pebs_med=… (Tipp auf eine Nachricht): diesen Reiter öffnen. */
   _ortLesen(zeichnen) {
-    const t = new URLSearchParams(location.search).get(PARAM);
+    const q = new URLSearchParams(location.search);
+    const t = q.get(PARAM) || (q.get("dexcom_frage") ? "sensoren" : "");
     if (!t || !TABS.some((x) => x[0] === t) || location.search === this._ortSuche) return;
     this._ortSuche = location.search;
     this._tab = t;
@@ -2084,18 +2089,46 @@ class PebsMedikamenteKarte extends HTMLElement {
     const d = this._d;
     const titel = this._config.titel || "Medikamente";
     let inhalt;
+    let unten = "";
+    if (d && this._tab === "sensoren" && !d.dexcom?.zeigen) this._tab = "bestand"; // ohne Dexcom-Teil kein Reiter
     if (!d) {
-      inhalt = this._fehler ? `<div class="meldung fehler">${esc(this._fehler)}</div>` : `<div class="leer"><ha-icon icon="mdi:timer-sand"></ha-icon><div>Wird geladen …</div></div>`;
+      inhalt = `<div class="kopf"><div class="titel"><ha-icon icon="mdi:pill"></ha-icon><span>${esc(titel)}</span></div></div>`
+        + (this._fehler ? `<div class="meldung fehler">${esc(this._fehler)}</div>` : `<div class="leer"><ha-icon icon="mdi:timer-sand"></ha-icon><div>Wird geladen …</div></div>`);
     } else {
-      inhalt = this._kopfHtml() + this._meldungHtml() + this._scanHtml() + (this._edit ? this._editHtml() : "")
-        + this._tabsHtml() + `<div class="inhalt">${this._tabHtml()}</div>`;
+      inhalt = this._kopfHtml() + this._meldungHtml() + this._scanHtml() + (this._edit ? this._editHtml() : "") + this._tabsHtml();
+      if (this._sensorenSichtbar()) {
+        // Reiter „Sensoren“: die Dexcom-Karte steht dazwischen (eigener Halter, wird nicht neu gezeichnet)
+        const [vor, nach] = this._sensorenHtml();
+        inhalt += vor ? `<div class="inhalt">${vor}</div>` : "";
+        unten = `<div class="inhalt">${nach}</div>`;
+      } else {
+        inhalt += `<div class="inhalt">${this._tabHtml()}</div>`;
+      }
     }
-    this.shadowRoot.innerHTML = `<style>${this._css()}${PebsWeitergeben.STIL}</style><ha-card>
-      ${d ? "" : `<div class="kopf"><div class="titel"><ha-icon icon="mdi:pill"></ha-icon><span>${esc(titel)}</span></div></div>`}
-      ${inhalt}
-      <input type="file" accept="image/*" capture="environment" hidden data-feld="foto">
-    </ha-card>`;
+    const g = this._geruest();
+    g.stil.textContent = this._css() + PebsWeitergeben.STIL;
+    g.oben.innerHTML = inhalt;
+    g.unten.innerHTML = unten;
+    this._dexcomEinsetzen();
     this._ankerSetzen(anker);
+  }
+
+  /* Gerüst einmal anlegen: oben und unten werden neu gezeichnet, der Halter dazwischen nie – sonst verlöre die
+     eingebettete Dexcom-Karte bei jedem Neuzeichnen offene Dialoge und Eingaben. */
+  _geruest() {
+    if (!this.__g) {
+      this.shadowRoot.innerHTML = `<style></style><ha-card><div class="oben"></div><div class="dexcom-halter" hidden></div><div class="unten"></div>
+        <input type="file" accept="image/*" capture="environment" hidden data-feld="foto"></ha-card>`;
+      const q = (sel) => this.shadowRoot.querySelector(sel);
+      this.__g = { stil: q("style"), oben: q(".oben"), halter: q(".dexcom-halter"), unten: q(".unten") };
+      // Klicks in der Dexcom-Karte gehören ihr (sonst zeigte auch diese Karte ihre Zettel)
+      this.__g.halter.addEventListener("click", (ev) => ev.stopPropagation());
+    }
+    return this.__g;
+  }
+
+  _sensorenSichtbar() {
+    return this._tab === "sensoren" && !!this._d?.dexcom?.zeigen;
   }
 
   /* Beim Neuzeichnen bleibt stehen, was oben im Bild ist (Elemente mit data-anker). */
@@ -2157,7 +2190,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       heute: (d.heute || []).filter((x) => ["auto", "offen"].includes(x.status)).length + (d.wechsel || []).length + (d.pruefen || []).length,
       nachbestellen: z.nachbestellen || 0,
     };
-    return `<div class="tabs">${TABS.map(([k, t, icon]) => `<button class="tab${this._tab === k ? " an" : ""}" data-aktion="tab" data-wert="${k}"><ha-icon icon="${icon}"></ha-icon>${t}${zahl[k] ? `<span class="zahl">${zahl[k]}</span>` : ""}</button>`).join("")}</div>`;
+    const tabs = TABS.filter(([k]) => k !== "sensoren" || d.dexcom?.zeigen);
+    return `<div class="tabs">${tabs.map(([k, t, icon]) => `<button class="tab${this._tab === k ? " an" : ""}" data-aktion="tab" data-wert="${k}"><ha-icon icon="${icon}"></ha-icon>${t}${zahl[k] ? `<span class="zahl">${zahl[k]}</span>` : ""}</button>`).join("")}</div>`;
   }
 
   _personenHtml() {
@@ -2191,6 +2225,48 @@ class PebsMedikamenteKarte extends HTMLElement {
       }, true);
     }
     return `<details class="pebs-hilfe" data-hilfe="${key}" data-anker="hilfe:${key}"${this._hilfeOffen.has(key) ? " open" : ""}><summary><ha-icon icon="mdi:help-circle-outline"></ha-icon><span>${titel}</span><ha-icon class="pebs-hilfe-pfeil" icon="mdi:chevron-down"></ha-icon></summary><div class="pebs-hilfe-text"><ul>${punkte.filter(Boolean).map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div></details>`;
+  }
+
+  // ------------------------------------------------------------------ Reiter „Sensoren“ (Dexcom)
+
+  /* [über der Dexcom-Karte, unter ihr] */
+  _sensorenHtml() {
+    const x = this._d.dexcom || {};
+    const wartet = x.status === "wartet"
+      ? `<div class="meldung">Noch läuft die Integration <b>peBs Dexcom Sensorbestand</b> – die Karte unten gehört zu ihr. Entfernst du sie unter Einstellungen › Geräte &amp; Dienste, übernimmt peBs Medikamente alles mit denselben Daten, Sensoren und Einstellungen.</div>` : "";
+    return [wartet, this._hilfe("sensoren", "So funktioniert's", [
+      `Hier steckt die <b>Dexcom-Karte</b>: Bestand je Modell, aktueller Sensor mit Restzeit, Lieferungen aus den Mails (Ankündigung, Versand, Webshop, DHL), G6-Transmitter, Reklamationen und vorzeitig beendete Sensoren. Ihre eigenen Erklärungen stehen in ihr.`,
+      `Früher war das die eigene Integration „peBs Dexcom Sensorbestand“. Seit peBs Medikamente 1.1.0 gehört sie hierher – mit denselben Daten (Ordner /config/dexcom), denselben Sensoren (sensor.dexcom_bestand, sensor.dexcom_sensor_ende, sensor.dexcom_lieferung), derselben Karte für eigene Dashboards (custom:dexcom-karte) und der Seite „Dexcom“ in der Seitenleiste.`,
+      `<b>Einstellungen</b> (Postfach bzw. peBs Assistent, Sensorende, Transmitter, Handy, Seite „Dexcom“): Einstellungen › Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom.`,
+      `Im Reiter <b>Bestand</b> stehen die Sensoren als Artikel „aus sensor.dexcom_bestand“ – mit „reicht bis“ wie alle anderen. Gebucht wird hier in der Dexcom-Karte (Sensor setzen, Lieferung, Inventur).`,
+      `Die Mails von Dexcom und DHL gibt der peBs Assistent hierher weiter (Dienst pebs_medikamente.dexcom_mails_uebernehmen).`,
+    ])];
+  }
+
+  /* Die Dexcom-Karte bleibt ein Element über das Neuzeichnen hinweg – sonst verlöre sie Dialoge und Eingaben. */
+  _dexcomEinsetzen() {
+    const halter = this._geruest().halter;
+    const zeigen = this._sensorenSichtbar();
+    halter.hidden = !zeigen;
+    if (!zeigen) {
+      // nur eingehängt, solange der Reiter offen ist (sonst liefen ihre Uhr und das Nachladen mit)
+      if (this._dexcomEl?.isConnected) this._dexcomEl.remove();
+      return;
+    }
+    if (!customElements.get("dexcom-karte")) {
+      if (!halter.querySelector(".leer")) halter.innerHTML = `<div class="leer klein">Die Dexcom-Karte wird geladen … Erscheint sie nicht, die Seite neu laden.</div>`;
+      if (!this._dexcomWarten) this._dexcomWarten = customElements.whenDefined("dexcom-karte").then(() => this._renderSchonend());
+      return;
+    }
+    if (!this._dexcomEl) {
+      this._dexcomEl = document.createElement("dexcom-karte");
+      this._dexcomEl.setConfig({});
+    }
+    this._dexcomEl.hass = this._hass;
+    if (this._dexcomEl.parentNode !== halter) {
+      halter.innerHTML = "";
+      halter.appendChild(this._dexcomEl);
+    }
   }
 
   // ------------------------------------------------------------------ Reiter „Heute“
@@ -2326,7 +2402,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `<b>Verbrauch</b> je Artikel: <i>Einnahmeplan</i> (Uhrzeiten, Menge, Wochentage, optional von–bis), <i>fest pro Tag</i> (z. B. 6 Teststreifen – abgebucht zu Beginn jedes Tages), <i>Wechsel alle paar Tage</i> (Sensor, Infusionsset), <i>aus einem Sensor</i> (z. B. Insulin: Tagesmenge oder Durchschnitt pro Tag aus Home Assistant, plus Zuschlag für Füllen und Verwurf – abgebucht nach Tagesende) oder <i>nach Bedarf</i> (nur von Hand; die Reichweite schätzt die Karte aus dem Verlauf).`,
       `Daraus: <b>reicht bis</b> und <b>nachbestellen ab</b> (Vorlauf in den Einstellungen, je Artikel änderbar). <span class="orange">nachbestellen</span>, <span class="rot">knapp</span> (wenige Tage) und <span class="rot">leer</span> melden sich auch per Push – „Ist bestellt“ stoppt die Erinnerung bis zum nächsten Zugang.`,
       `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b>, <b>Gewechselt</b>. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen.`,
-      `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die CGM-Sensoren aus peBs Dexcom Sensorbestand (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
+      `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die Dexcom-Sensoren aus dem Reiter Sensoren (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
       `<b>Packung scannen</b> (oben): Foto vom quadratischen Code auf der Packung. Gelesen werden PZN, Verfall, Charge und Seriennummer – dieselbe Packung lässt sich nur einmal buchen. Passt die PZN zu einem Artikel, reicht „Buchen“.`,
       this._d?.assistent && `<b>Claude nachschlagen</b> (aufgeklappt): Claude sucht über den peBs Assistenten Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet – die Antwort steht unter dem Artikel, „Angaben übernehmen“ trägt sie ein.`,
     ]);
@@ -2537,6 +2613,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div class="formzeile">${zahl("vorlauf", 0, 120)} Tage bevor der Vorrat endet · knapp ab ${zahl("knapp", 0, 60)} Tagen</div>
       <h4><ha-icon icon="mdi:link-variant"></ha-icon>Tipp auf eine Nachricht öffnet</h4>
       <input class="feld" type="text" data-feld="einst:link" value="${esc(e.link || "")}" placeholder="leer = Seitenleiste „Medikamente“, sonst z. B. /lovelace/medikamente">
+      ${this._d.dexcom?.status && this._d.dexcom.status !== "aus" ? `<h4><ha-icon icon="mdi:access-point"></ha-icon>Dexcom</h4>
+      <div class="dezent">${this._d.dexcom.status === "aktiv" ? "Der Dexcom-Teil läuft (Reiter „Sensoren“). Einstellungen: Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom." : "Wartet: Die Integration peBs Dexcom Sensorbestand ist noch eingerichtet. Entfernst du sie unter Geräte &amp; Dienste, übernimmt peBs Medikamente sofort mit denselben Daten und Sensoren."}</div>` : ""}
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}
       ${this._hilfe("einstellungen", "So funktioniert's", [
@@ -2546,6 +2624,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         `<b>Vorlauf</b>: so viele Tage vor „reicht bis“ steht ein Artikel unter Nachbestellen – je Artikel änderbar (Bearbeiten). <b>Knapp</b>: Reichweite von höchstens so vielen Tagen.`,
         `<b>Zugriff</b>: Gesundheitsdaten – auf Wunsch sehen nur Administratoren Karte und Daten. Automationen und andere peBs-Integrationen (z. B. der peBs Assistent beim Einlösen eines Rezepts) dürfen weiter buchen.`,
         `Sensoren für eigene Automationen: <code>sensor.pebs_medikamente_nachbestellen</code>, <code>sensor.pebs_medikamente_naechste_einnahme</code>, <code>sensor.pebs_medikamente_zu_pruefen</code>.`,
+        `<b>Dexcom</b> (früher die Integration peBs Dexcom Sensorbestand): Postfach bzw. peBs Assistent für die Lieferungs-Mails, Sensorende aus der CGM-Integration, G6-Transmitter, Handy für Dexcom-Meldungen und die Seite „Dexcom“ stellst du unter Einstellungen › Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom ein. Solange die frühere Integration noch eingerichtet ist, wartet der Dexcom-Teil; entfernst du sie, übernimmt er sofort mit denselben Daten und Sensoren.`,
       ])}
       <div class="dezent version">peBs Medikamente ${esc(this._d.version || VERSION)} · Karte ${VERSION}</div>
     </div>`;
@@ -3052,6 +3131,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       .meldung.fehler { background: color-mix(in srgb, var(--rot) 14%, transparent); }
       .leer { padding: 24px 8px; text-align: center; color: var(--ink2); display: flex; flex-direction: column; align-items: center; gap: 8px; } .leer ha-icon { --mdc-icon-size: 36px; } .leer.klein { padding: 10px; font-size: 13px; }
       .dezent { font-size: 12px; color: var(--ink2); }
+      /* eingebettete Dexcom-Karte ohne eigenen Rahmen, über die volle Breite */
+      .dexcom-halter { margin: 4px -16px 0; --ha-card-box-shadow: none; --ha-card-border-width: 0; --ha-card-background: transparent; }
+      .dexcom-halter > dexcom-karte { display: block; }
       .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
       .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; border-radius: 10px; padding: 1px 8px; border: 1px solid var(--rand); color: var(--ink2); white-space: nowrap; background: transparent; font-family: inherit; line-height: inherit; } .chip ha-icon { --mdc-icon-size: 13px; }
       button.chip { cursor: pointer; margin: 0; }
@@ -3123,6 +3205,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       .pebs-hilfe-text p { margin: 6px 0 0; } .pebs-hilfe-text b { font-weight: 600; } .pebs-hilfe-text code { font-size: 12px; }
       @media (max-width: 560px) {
         ha-card { padding: 10px 10px 6px; }
+        .dexcom-halter { margin: 4px -10px 0; }
         .ezeile { grid-template-columns: 1fr; gap: 2px; } .plan { margin-left: 0; }
         .buchung { grid-template-columns: 1fr auto; } .b-zeit { grid-column: 1 / -1; }
         .e-knoepfe { margin-left: 34px; }

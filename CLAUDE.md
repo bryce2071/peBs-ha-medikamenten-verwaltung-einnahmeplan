@@ -54,8 +54,24 @@
   Versionsnummer in `frontend/*.js`).
 - Neue Funktionen in der Karte immer auch in der zugeklappten Erklärung „So funktioniert's“ des Reiters beschreiben.
 - `tests/ha_attrappe.py` bildet die genutzten Home-Assistant-Schnittstellen nach (Kopie aus peBs Assistent, angepasst).
-
-## Geplant
-
-- peBs Dexcom Sensorbestand ganz übernehmen (Lieferungen aus Mails, Etikett-Fotos, Transmitter, Reklamationen, vorzeitig
-  beendete Sensoren) – bis dahin ist der Dexcom-Bestand ein verknüpfter Artikel (`bestand_entity`).
+- Dexcom-Teil ab 1.1.0 (`dexcom/`, früher die Integration peBs Dexcom Sensorbestand, Repo
+  peBs-dexcom_auto_inventory_management_via_mailaccount, Domain `dexcom_bestand`): `logik.py`, `mail.py`, `speicher.py`
+  und `kern.py` (Klasse `DexcomKern`) sind unveränderte Kopien von dort – Verbesserungen dort hierher übernehmen (das
+  alte Repo wird nicht weiterentwickelt); `const.py` und `einrichtung.py` (Optionen) sind angepasst. `teil.py`
+  (`DexcomTeil`, am Kern als `kern.dexcom`): Solange ein Eintrag `dexcom_bestand` existiert (auch deaktiviert – seine
+  Entitäten belegen die IDs), spiegelt er dessen data/options in `entry.options["dexcom"]` (`an`, `von` = alte
+  entry_id, damit `einstellungen.eingerichtet` passt, `data`, `optionen`) und wartet; nach dem Entfernen
+  (`SIGNAL_CONFIG_ENTRY_CHANGED` → `async_schedule_reload`) läuft er mit denselben Daten in `<config>/dexcom/`.
+  Dienste `pebs_medikamente.dexcom_<name>` (`const.DEXCOM_DIENSTE`, in services.yaml und Übersetzungen mit „dexcom_“
+  vorne) gibt es nur, solange der Teil läuft (`_dexcom_dienste_anmelden` in `async_setup_entry`) – daran erkennen der
+  peBs Assistent und die Dexcom-Karte, wohin sie sich wenden. Sensoren mit den alten Entitäts-IDs (unique_id `<entry>_dexcom_<key>`, Gerät „Dexcom“), Karte
+  `frontend/pebs-medikamente-dexcom.js` (Kopie von `dexcom-karte.js`: `DXK_VERSION` = diese Version, `_dienst` nimmt
+  dexcom_bestand, sonst pebs_medikamente, sonst pyscript; Leser `pebs-medikamente-dm.js`) und Seite `dexcom-bestand`
+  nur, wenn der Teil läuft. Optionen: Menü „Allgemein“/„Dexcom“ (`config_flow.py`, Platzhalter `{hinweis}`).
+- Reiter „Sensoren“ der Karte (nur mit `ergebnis()["dexcom"]["zeigen"]`): bettet `<dexcom-karte>` in einen Halter
+  zwischen den neu gezeichneten Teilen „oben“ und „unten“ ein (`_geruest`, `_dexcomEinsetzen`) – sie wird nie neu
+  gezeichnet und nur beim Reiterwechsel ausgehängt; Klicks darin stoppen am Halter (sonst zeigte PebsMarkieren
+  doppelt Zettel). `?dexcom_frage=` öffnet den Reiter.
+- peBs Assistent gibt Dexcom- und DHL-Mails an `pebs_medikamente.dexcom_mails_uebernehmen` (ab Assistent 1.41.0,
+  sonst noch an `dexcom_bestand.mails_uebernehmen`); der Dexcom-Teil ruft dort `mails_abrufen` und `postfach_lesen`
+  auf. Ändern sich Dienste, Felder oder Antworten, im Assistenten (`const.MAIL_ZIELE`, `mails.py`) mitziehen.
