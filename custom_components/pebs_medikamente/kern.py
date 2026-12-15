@@ -1,0 +1,972 @@
+"""peBs Medikamente – Ablauf in Home Assistant: Speicher, Takt (Einnahmen, Tagesmengen, Wechsel, Sensor,
+Nachbestellen), Push mit Knöpfen, Dienste und die Daten für die Karte."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+import logging
+import re
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import logik as L
+from .const import (
+    AKTION_EREIGNIS,
+    AKTION_PRAEFIX,
+    ASSISTENT_DOMAIN,
+    ASSISTENT_REZEPTE,
+    BUCHUNGEN_KARTE,
+    ERSTER_TAKT_S,
+    NACHBESTELLEN_ALLE_MIN,
+    OPT_SEITENLEISTE,
+    PANEL_PFAD,
+    PUSH_GRUPPE,
+    PUSH_KANAL,
+    PUSH_SPAETESTENS_MIN,
+    SIGNAL_NEU,
+    SPEICHER_SCHLUESSEL,
+    SPEICHER_VERSION,
+    SPEICHER_VERZOEGERUNG_S,
+    STANDARD_EINSTELLUNGEN,
+    TAKT_S,
+    VERSION,
+    WECHSEL_PUSH_STUNDEN,
+)
+
+_LOGGER = logging.getLogger(__name__)
+ABGEBUCHT = {"auto": True, "genommen": True, "nicht": False}
+STATUS_TEXT = {"genommen": "genommen", "nicht": "nicht genommen", "auto": "fällig"}
+
+
+def _leer() -> dict[str, Any]:
+    return {"artikel": {}, "buchungen": [], "einnahmen": {}, "pruefen": {}, "rezepte": {}, "gemeldet": {},
+            "serien": {}, "stand": {}, "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
+
+
+class Medikamente:
+    """Alles, was die Integration tut – je Eintrag einmal."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.daten: dict[str, Any] = _leer()
+        self._store = Store(hass, SPEICHER_VERSION, SPEICHER_SCHLUESSEL)
+        self._abmelden: list[Any] = []
+        self._takt_laeuft = False
+        self._letzte_pruefung: datetime | None = None
+        self._zaehler: dict[str, Any] | None = None
+
+    # ------------------------------------------------------------ Start, Stopp, Speichern
+
+    @property
+    def einst(self) -> dict[str, Any]:
+        return self.daten["einstellungen"]
+
+    async def async_laden(self) -> None:
+        gespeichert = await self._store.async_load()
+        daten = _leer()
+        if isinstance(gespeichert, dict):
+            for k, v in gespeichert.items():
+                if k in daten and isinstance(v, type(daten[k])):
+                    daten[k] = v
+        daten["einstellungen"] = {**STANDARD_EINSTELLUNGEN, **daten["einstellungen"]}
+        self.daten = daten
+
+    async def async_start(self) -> None:
+        self._abmelden.append(async_track_time_interval(self.hass, self._takt, timedelta(seconds=TAKT_S)))
+        self._abmelden.append(self.hass.bus.async_listen(AKTION_EREIGNIS, self._aktion))
+        self._abmelden.append(async_call_later(self.hass, ERSTER_TAKT_S, self._takt))
+
+    async def async_stop(self) -> None:
+        for abmelden in self._abmelden:
+            abmelden()
+        self._abmelden.clear()
+        await self._store.async_save(self.daten)
+
+    def _speichern(self) -> None:
+        self._store.async_delay_save(lambda: self.daten, SPEICHER_VERZOEGERUNG_S)
+        self._melden()
+
+    def _melden(self) -> None:
+        """Karte und Sensoren neu zeichnen lassen."""
+        self._zaehler = None
+        async_dispatcher_send(self.hass, SIGNAL_NEU)
+
+    # ------------------------------------------------------------ Hilfen
+
+    def _personen(self) -> dict[str, str]:
+        aus = {}
+        for st in self.hass.states.async_all("person"):
+            aus[st.entity_id] = str(st.attributes.get("friendly_name") or st.entity_id.split(".", 1)[1])
+        return aus
+
+    def _person_name(self, person: str) -> str:
+        if not person or person == "-":
+            return ""
+        st = self.hass.states.get(person)
+        return str(st.attributes.get("friendly_name") or person.split(".", 1)[1]) if st else person.split(".", 1)[1]
+
+    def _zustand_zahl(self, entity: str) -> float | None:
+        st = self.hass.states.get(entity) if entity else None
+        return L.zahl(st.state) if st is not None else None
+
+    def _zustand_zeit(self, entity: str) -> datetime | None:
+        st = self.hass.states.get(entity) if entity else None
+        if st is None or st.state in ("unknown", "unavailable", ""):
+            return None
+        zp = L.zeitpunkt(st.state, dt_util.now().tzinfo)
+        return zp.astimezone(dt_util.now().tzinfo) if zp else None
+
+    def _bestand(self, a: dict[str, Any]) -> float | None:
+        """Bestand – bei verknüpften Artikeln aus der anderen Integration (z. B. peBs Dexcom Sensorbestand)."""
+        if a.get("bestand_entity"):
+            return self._zustand_zahl(a["bestand_entity"])
+        return float(a.get("bestand") or 0)
+
+    def _reichweite(self, a: dict[str, Any], jetzt: datetime) -> dict[str, Any]:
+        v = a.get("verbrauch") or {}
+        bestand = self._bestand(a)
+        if bestand is None:
+            return {"bestand": None, "tage": None, "reicht_bis": "", "nachbestellen_ab": "", "pro_tag": None,
+                    "quelle": "", "naechster_wechsel": "", "stand": "unbekannt",
+                    "text": f"{a.get('bestand_entity')} ist nicht verfügbar"}
+        sensorwert = None
+        if v.get("art") == "sensor":
+            st = self.hass.states.get(v.get("entity") or "")
+            sensorwert = st.state if st else None
+        ende = self._zustand_zeit(v.get("ende_entity") or "") if v.get("art") == "intervall" else None
+        return L.reichweite(a, jetzt=jetzt, bestand=bestand, sensorwert=sensorwert, ende=ende,
+                            buchungen=self.daten["buchungen"], vorlauf=int(self.einst["vorlauf"]),
+                            knapp=int(self.einst["knapp"]))
+
+    def _buchen(self, a: dict[str, Any], menge: float, art: str, *, jetzt: datetime, text: str = "",
+                quelle: str = "", **mehr: Any) -> dict[str, Any]:
+        b = L.buchen(a, menge, art, jetzt=jetzt, text=text, quelle=quelle, **mehr)
+        self.daten["buchungen"].append(b)
+        return b
+
+    def _link(self, ansicht: str = "") -> str:
+        basis = str(self.einst.get("link") or "").strip()
+        if not basis:
+            basis = f"/{PANEL_PFAD}" if self.entry.options.get(OPT_SEITENLEISTE, True) else "/lovelace/0"
+        return basis + (("&" if "?" in basis else "?") + f"pebs_med={ansicht}" if ansicht else "")
+
+    def _aktive(self) -> list[dict[str, Any]]:
+        return [a for a in self.daten["artikel"].values() if not a.get("pausiert")]
+
+    # ------------------------------------------------------------ Takt
+
+    async def _takt(self, _jetzt: Any = None) -> None:
+        if self._takt_laeuft:
+            return
+        self._takt_laeuft = True
+        try:
+            jetzt = dt_util.now()
+            pushes: list[dict[str, Any]] = []
+            geaendert = self._plan(jetzt, pushes)
+            geaendert |= self._spaeter(jetzt, pushes)
+            geaendert |= self._taeglich(jetzt)
+            geaendert |= self._wechsel_takt(jetzt, pushes)
+            geaendert |= self._sensor(jetzt)
+            if self._letzte_pruefung is None or jetzt - self._letzte_pruefung >= timedelta(
+                    minutes=NACHBESTELLEN_ALLE_MIN):
+                self._letzte_pruefung = jetzt
+                if not self._nachbestellen(jetzt, pushes) and not geaendert:
+                    self._melden()  # verknüpfte Bestände und „reicht bis“ ohne Speichern auffrischen
+                else:
+                    geaendert = True
+            stand = self.daten["stand"]
+            if stand.get("aufgeraeumt") != jetzt.date().isoformat():
+                stand["aufgeraeumt"] = jetzt.date().isoformat()
+                L.aufraeumen(self.daten, jetzt)
+                geaendert = True  # einmal am Tag: Anzeige (reicht bis …) neu
+            if geaendert:
+                self._speichern()
+            for p in pushes:
+                await self._push(p)
+        except Exception:  # noqa: BLE001 - der Takt muss weiterlaufen
+            _LOGGER.exception("peBs Medikamente: Fehler im Takt")
+        finally:
+            self._takt_laeuft = False
+
+    def _plan(self, jetzt: datetime, pushes: list[dict[str, Any]]) -> bool:
+        d = self.daten
+        bis_vorher = L.zeitpunkt(d["stand"].get("plan_bis"), jetzt.tzinfo)
+        gruppen: dict[str, list[str]] = {}
+        geaendert = False
+        for a in self._aktive():
+            if not L.plan_aktiv(a):
+                continue
+            for key, zp, menge in L.plan_faellig(a, d["einnahmen"], bis_vorher=bis_vorher, jetzt=jetzt):
+                e = {"artikel": a["id"], "zp": L.iso(zp), "menge": menge, "status": "auto",
+                     "geaendert": L.iso(jetzt)}
+                if not a.get("bestand_entity"):
+                    b = self._buchen(a, -menge, "einnahme", jetzt=zp, quelle="plan", einnahme=key,
+                                     text=f"Einnahme {zp:%d.%m. %H:%M}")
+                    e["buchung"] = b["id"]
+                d["einnahmen"][key] = e
+                geaendert = True
+                if a.get("erinnern", True) and jetzt - zp <= timedelta(minutes=PUSH_SPAETESTENS_MIN):
+                    gruppen.setdefault(L.gruppe_schluessel(zp, a.get("person") or ""), []).append(key)
+        d["stand"]["plan_bis"] = L.iso(jetzt)
+        if self.einst.get("push_einnahme"):
+            for gruppe in gruppen:
+                if p := self._einnahme_push(gruppe, jetzt):
+                    pushes.append(p)
+        return geaendert
+
+    def _gruppe_eintraege(self, gruppe: str) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+        """Einnahmen einer Gruppe (Tag|Uhrzeit|Person) → [(Schlüssel, Einnahme, Artikel)]."""
+        teile = gruppe.split("|")
+        if len(teile) != 3:
+            return []
+        tag, uhr, person = teile
+        aus = []
+        for key, e in self.daten["einnahmen"].items():
+            k = L.schluessel_lesen(key)
+            a = self.daten["artikel"].get(k[0]) if k else None
+            if k and a and k[1] == tag and k[2] == uhr and (a.get("person") or "-") == person:
+                aus.append((key, e, a))
+        return aus
+
+    def _push_tag(self, gruppe: str) -> str:
+        return "pebsmed_" + re.sub(r"[^a-z0-9]+", "_", gruppe.lower()).strip("_")
+
+    def _einnahme_push(self, gruppe: str, jetzt: datetime) -> dict[str, Any] | None:
+        eintraege = [(k, e, a) for k, e, a in self._gruppe_eintraege(gruppe) if e.get("status") == "auto"]
+        if not eintraege:
+            return None
+        _tag, uhr, person = gruppe.split("|")
+        name = self._person_name(person)
+        zeilen = [f"{a['name']}: {L.menge_text(e['menge'], a.get('einheit'))}" for _k, e, a in eintraege]
+        for _k, e, _a in eintraege:
+            e["gemeldet"] = L.iso(jetzt)
+        eins = len(eintraege) == 1
+        aktionen = [{"action": f"{AKTION_PRAEFIX}OK|{gruppe}", "title": "Genommen" if eins else "Alle genommen"}]
+        if eins:
+            aktionen.append({"action": f"{AKTION_PRAEFIX}NEIN|{gruppe}", "title": "Nicht genommen"})
+        else:
+            aktionen.append({"action": "URI", "title": "Auswählen …", "uri": self._link("heute")})
+        aktionen.append({"action": f"{AKTION_PRAEFIX}SPAETER|{gruppe}",
+                         "title": f"In {int(self.einst.get('spaeter_min') or 15)} Min."})
+        return {"titel": f"💊 {uhr} Uhr" + (f" – {name}" if name else ""), "text": "\n".join(zeilen),
+                "tag": self._push_tag(gruppe), "aktionen": aktionen, "ansicht": "heute"}
+
+    def _spaeter(self, jetzt: datetime, pushes: list[dict[str, Any]]) -> bool:
+        """„Später erinnern“: die Gruppe noch einmal melden, solange nichts bestätigt ist."""
+        faellig: set[str] = set()
+        for key, e in self.daten["einnahmen"].items():
+            zp = L.zeitpunkt(e.get("erinnern"), jetzt.tzinfo)
+            if zp is None or zp > jetzt:
+                continue
+            e.pop("erinnern", None)
+            k = L.schluessel_lesen(key)
+            a = self.daten["artikel"].get(k[0]) if k else None
+            if a and e.get("status") == "auto":
+                faellig.add(L.gruppe_schluessel(L.zeitpunkt(e["zp"], jetzt.tzinfo) or jetzt, a.get("person") or ""))
+        for gruppe in faellig:
+            if p := self._einnahme_push(gruppe, jetzt):
+                pushes.append(p)
+        return bool(faellig)
+
+    def _taeglich(self, jetzt: datetime) -> bool:
+        geaendert = False
+        for a in self._aktive():
+            tage = L.taeglich_faellig(a, jetzt)
+            if not tage:
+                continue
+            if not a.get("bestand_entity"):
+                menge = float(a["verbrauch"]["menge"]) * len(tage)
+                text = f"Tagesmenge {L.datum_text(tage[0])}" if len(tage) == 1 else \
+                    f"Tagesmenge {len(tage)} Tage ({L.datum_text(tage[0])} – {L.datum_text(tage[-1])})"
+                self._buchen(a, -menge, "taeglich", jetzt=jetzt, text=text, quelle="automatisch")
+            a["taeglich_bis"] = tage[-1]
+            geaendert = True
+        return geaendert
+
+    def _wechsel_takt(self, jetzt: datetime, pushes: list[dict[str, Any]]) -> bool:
+        geaendert = False
+        for a in self._aktive():
+            v = a.get("verbrauch") or {}
+            if v.get("art") != "intervall":
+                continue
+            faellig_am = L.naechster_wechsel(a, jetzt)
+            if (faellig_am is not None and faellig_am <= jetzt and not a.get("bestand_entity")
+                    and a.get("erinnern", True) and self.einst.get("push_wechsel")
+                    and jetzt - faellig_am <= timedelta(hours=WECHSEL_PUSH_STUNDEN)):
+                key = f"w:{a['id']}:{faellig_am:%Y-%m-%dT%H:%M}"
+                if key not in self.daten["gemeldet"]:
+                    self.daten["gemeldet"][key] = L.iso(jetzt)
+                    pushes.append(self._wechsel_push(a))
+                    geaendert = True
+            for zp in L.intervall_faellig(a, jetzt):
+                self._buchen(a, -float(v["menge"]), "wechsel", jetzt=zp, quelle="automatisch",
+                             text=f"Wechsel {zp:%d.%m. %H:%M} (laut Plan)")
+                a["letzter_wechsel"] = L.iso(zp)
+                geaendert = True
+        return geaendert
+
+    def _wechsel_push(self, a: dict[str, Any]) -> dict[str, Any]:
+        name = self._person_name(a.get("person") or "")
+        return {"titel": f"{a['name']}: Wechsel fällig" + (f" – {name}" if name else ""),
+                "text": "Neu gesetzt? Dann „Gewechselt“ – ist der Bestand schon abgebucht, wird nur bestätigt.",
+                "tag": f"pebsmed_w_{a['id']}", "ansicht": "heute",
+                "aktionen": [{"action": f"{AKTION_PRAEFIX}GEWECHSELT|{a['id']}", "title": "Gewechselt"},
+                             {"action": "URI", "title": "Öffnen", "uri": self._link("heute")}]}
+
+    def _sensor(self, jetzt: datetime) -> bool:
+        geaendert = False
+        for a in self._aktive():
+            v = a.get("verbrauch") or {}
+            if v.get("art") != "sensor" or a.get("bestand_entity"):
+                continue
+            st = self.hass.states.get(v.get("entity") or "")
+            wert = st.state if st is not None else None
+            L.sensor_merken(a, wert, jetzt)  # nur im Speicher – nach einem Neustart liest der Takt neu
+            for tag, menge in L.sensor_abschliessen(a, wert, jetzt):
+                self._buchen(a, -menge, "sensor", jetzt=jetzt, quelle="automatisch",
+                             text=f"Verbrauch {L.datum_text(tag)} laut {v.get('entity')}")
+                geaendert = True
+        return geaendert
+
+    def _nachbestellen(self, jetzt: datetime, pushes: list[dict[str, Any]]) -> bool:
+        liste = []
+        for a in self._aktive():
+            if a.get("bestand_entity"):
+                continue  # meldet die andere Integration selbst
+            r = self._reichweite(a, jetzt)
+            liste.append({"id": a["id"], "stand": r["stand"], "text": r["text"], "bestellt": a.get("bestellt"),
+                          "name": a["name"], "person": a.get("person") or ""})
+        neu, frei = L.nachbestell_meldungen(liste, self.daten["gemeldet"])
+        for k in frei:
+            self.daten["gemeldet"].pop(k, None)
+        geaendert = bool(frei)
+        if not neu or not self.einst.get("push_nachbestellen") or not self.einst.get("notify"):
+            return geaendert
+        if L.in_ruhezeit(jetzt, int(self.einst["ruhe_von"]), int(self.einst["ruhe_bis"])):
+            return geaendert
+        for x in neu:
+            self.daten["gemeldet"][f"nb:{x['id']}:{x['stand']}"] = L.iso(jetzt)
+        zeilen = []
+        for x in neu:
+            name = self._person_name(x["person"])
+            zeilen.append(f"{x['name']}{f' ({name})' if name else ''}: {x['text']}")
+        stufe = max(L.STAND_STUFE[x["stand"]] for x in neu)
+        titel = {1: "Medikamente nachbestellen", 2: "Vorrat wird knapp", 3: "Vorrat leer"}[stufe]
+        aktionen = [{"action": "URI", "title": "Ansehen", "uri": self._link("nachbestellen")}]
+        if len(neu) == 1:
+            aktionen.insert(0, {"action": f"{AKTION_PRAEFIX}BESTELLT|{neu[0]['id']}", "title": "Ist bestellt"})
+        pushes.append({"titel": titel, "text": "\n".join(zeilen), "tag": "pebsmed_nachbestellen",
+                       "aktionen": aktionen, "ansicht": "nachbestellen"})
+        return True
+
+    # ------------------------------------------------------------ Push
+
+    def _notify_dienste(self) -> list[str]:
+        return [n for n in (str(x).removeprefix("notify.") for x in self.einst.get("notify") or [])
+                if self.hass.services.has_service("notify", n)]
+
+    async def _push(self, p: dict[str, Any]) -> bool:
+        gesendet = False
+        for name in self._notify_dienste():
+            daten: dict[str, Any] = {"title": p["titel"], "message": p["text"]}
+            if name.startswith("mobile_app_"):
+                link = self._link(p.get("ansicht") or "")
+                daten["data"] = {"tag": p["tag"], "group": PUSH_GRUPPE, "channel": PUSH_KANAL,
+                                 "notification_icon": "mdi:pill", "clickAction": link, "url": link,
+                                 "importance": "high", "priority": "high", "ttl": 0}
+                if p.get("aktionen"):
+                    daten["data"]["actions"] = p["aktionen"]
+            try:
+                await self.hass.services.async_call("notify", name, daten, blocking=True)
+                gesendet = True
+            except Exception as err:  # noqa: BLE001 - ein fehlendes Handy darf nichts aufhalten
+                _LOGGER.warning("peBs Medikamente: Benachrichtigung über notify.%s ging nicht: %s", name, err)
+        return gesendet
+
+    async def _push_weg(self, tag: str) -> None:
+        for name in self._notify_dienste():
+            if name.startswith("mobile_app_"):
+                try:
+                    await self.hass.services.async_call("notify", name, {"message": "clear_notification",
+                                                                         "data": {"tag": tag}}, blocking=True)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("peBs Medikamente: Benachrichtigung %s ließ sich nicht entfernen", tag)
+
+    @callback
+    def _aktion(self, ereignis: Any) -> None:
+        """Knopf in einer Benachrichtigung der Home-Assistant-App."""
+        aktion = str((getattr(ereignis, "data", None) or {}).get("action") or "")
+        if not aktion.startswith(AKTION_PRAEFIX):
+            return
+        art, _, rest = aktion[len(AKTION_PRAEFIX):].partition("|")
+        jetzt = dt_util.now()
+        if art in ("OK", "NEIN"):
+            self._gruppe_setzen(rest, "genommen" if art == "OK" else "nicht", jetzt=jetzt, quelle="push")
+        elif art == "SPAETER":
+            bis = jetzt + timedelta(minutes=int(self.einst.get("spaeter_min") or 15))
+            for _k, e, _a in self._gruppe_eintraege(rest):
+                if e.get("status") == "auto":
+                    e["erinnern"] = L.iso(bis)
+        elif art == "GEWECHSELT":
+            a = self.daten["artikel"].get(rest)
+            if a:
+                self._wechsel_setzen(a, jetzt=jetzt, quelle="push")
+        elif art == "BESTELLT":
+            a = self.daten["artikel"].get(rest)
+            if a:
+                a["bestellt"] = L.iso(jetzt)
+        else:
+            return
+        self._speichern()
+
+    # ------------------------------------------------------------ Einnahmen
+
+    def _einnahme_setzen(self, key: str, status: str, *, jetzt: datetime, quelle: str) -> tuple[bool, str]:
+        """Status einer Einnahme setzen: genommen, nicht (genommen) oder zuruecksetzen. Der Bestand folgt: ist die
+        Einnahme abgebucht (fällig/genommen) und jetzt „nicht genommen“, kommt die Menge zurück – und umgekehrt."""
+        d = self.daten
+        teile = L.schluessel_lesen(key)
+        a = d["artikel"].get(teile[0]) if teile else None
+        if a is None or teile is None:
+            return False, "Diese Einnahme gibt es nicht (mehr)."
+        e = d["einnahmen"].get(key)
+        tz = jetzt.tzinfo
+        if e is None:
+            tag = date.fromisoformat(teile[1])
+            slot = next(((zp, s) for zp, s in L.tag_termine(a, tag, tz)
+                         if L.einnahme_schluessel(a["id"], zp) == key), None)
+            if slot is None:
+                return False, "Diese Einnahme steht nicht im Plan."
+            if status == "zuruecksetzen":
+                return True, ""
+            e = {"artikel": a["id"], "zp": L.iso(slot[0]), "menge": float(slot[1]["menge"]), "status": "nicht",
+                 "vorab": True}
+            d["einnahmen"][key] = e
+        if status == "zuruecksetzen":
+            zp = L.zeitpunkt(e.get("zp"), tz) or jetzt
+            if zp > jetzt:  # noch nicht fällig: Eintrag weg, der Takt nimmt sie zur Zeit wieder auf
+                self._einnahme_bestand(a, e, False, jetzt=jetzt, quelle=quelle, key=key)
+                d["einnahmen"].pop(key, None)
+                return True, ""
+            status = "auto"
+        if status not in ABGEBUCHT:
+            return False, "Unbekannter Status (genommen, nicht, zuruecksetzen)."
+        self._einnahme_bestand(a, e, ABGEBUCHT[status], jetzt=jetzt, quelle=quelle, key=key)
+        e.update(status=status, geaendert=L.iso(jetzt), quelle=quelle)
+        e.pop("erinnern", None)
+        return True, ""
+
+    def _einnahme_bestand(self, a: dict[str, Any], e: dict[str, Any], abbuchen: bool, *, jetzt: datetime,
+                          quelle: str, key: str) -> None:
+        jetzt_ab = ABGEBUCHT.get(e.get("status"), False)
+        if jetzt_ab == abbuchen or a.get("bestand_entity"):
+            return
+        zp = L.zeitpunkt(e.get("zp"), jetzt.tzinfo) or jetzt
+        menge = float(e.get("menge") or 0)
+        if abbuchen:
+            self._buchen(a, -menge, "einnahme", jetzt=jetzt, quelle=quelle, einnahme=key,
+                         text=f"Einnahme {zp:%d.%m. %H:%M} genommen")
+        else:
+            self._buchen(a, menge, "nicht_genommen", jetzt=jetzt, quelle=quelle, einnahme=key,
+                         text=f"Einnahme {zp:%d.%m. %H:%M} nicht genommen")
+
+    def _gruppe_setzen(self, gruppe: str, status: str, *, jetzt: datetime, quelle: str) -> int:
+        """Push „Genommen“/„Nicht genommen“: alle noch unbestätigten Einnahmen der Gruppe."""
+        anzahl = 0
+        for key, e, _a in self._gruppe_eintraege(gruppe):
+            if e.get("status") == "auto":
+                ok, _f = self._einnahme_setzen(key, status, jetzt=jetzt, quelle=quelle)
+                anzahl += int(ok)
+        return anzahl
+
+    async def _push_aufraeumen(self, gruppen: set[str]) -> None:
+        """Ist eine Gruppe in der Karte ganz bestätigt, die Benachrichtigung dazu wegnehmen."""
+        for gruppe in gruppen:
+            if not any(e.get("status") == "auto" for _k, e, _a in self._gruppe_eintraege(gruppe)):
+                await self._push_weg(self._push_tag(gruppe))
+
+    # ------------------------------------------------------------ Wechsel von Hand
+
+    def _wechsel_setzen(self, a: dict[str, Any], *, jetzt: datetime, quelle: str, am: datetime | None = None) -> str:
+        v = a.get("verbrauch") or {}
+        zp = min(am or jetzt, jetzt)
+        vorher = a.get("letzter_wechsel") or ""
+        auto = L.wechsel_von_hand(a, self.daten["buchungen"], jetzt)
+        if a.get("bestand_entity"):
+            a["letzter_wechsel"] = L.iso(zp)
+            return "Wechsel eingetragen (Bestand kommt aus der anderen Integration)."
+        if auto is not None:
+            auto["bestaetigt"] = L.iso(jetzt)
+            a["letzter_wechsel"] = L.iso(zp)
+            return "Wechsel bestätigt – der Bestand war schon abgebucht."
+        self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle=quelle, vorher=vorher,
+                     text=f"Gewechselt {zp:%d.%m. %H:%M}")
+        a["letzter_wechsel"] = L.iso(zp)
+        return "Gewechselt – abgebucht."
+
+    # ------------------------------------------------------------ Dienste
+
+    async def async_dienst(self, name: str, daten: dict[str, Any]) -> dict[str, Any]:
+        funktion = getattr(self, f"_dienst_{name}", None)
+        if funktion is None:
+            return {"ok": False, "fehler": f"Unbekannter Dienst {name}."}
+        ergebnis = await funktion(daten)
+        if ergebnis.get("ok") and name not in ("scan", "liste", "test_push"):
+            self._speichern()
+        return ergebnis
+
+    def _artikel(self, kennung: Any) -> dict[str, Any] | None:
+        return self.daten["artikel"].get(str(kennung or "").strip())
+
+    async def _dienst_artikel(self, p: dict[str, Any]) -> dict[str, Any]:
+        aktion = str(p.get("aktion") or "anlegen").strip().lower()
+        jetzt = dt_util.now()
+        d = self.daten
+        if aktion == "anlegen":
+            if len(d["artikel"]) >= L.MAX_ARTIKEL:
+                return {"ok": False, "fehler": f"Höchstens {L.MAX_ARTIKEL} Artikel."}
+            felder = {k: v for k, v in p.items() if k not in ("aktion", "id")}
+            a, fehler, hinweise = L.artikel_pruefen(felder, None, jetzt=jetzt, personen=set(self._personen()))
+            if a is None:
+                return {"ok": False, "fehler": fehler}
+            anfang = float(a.get("bestand") or 0)
+            a["bestand"] = 0.0
+            d["artikel"][a["id"]] = a
+            if anfang and not a.get("bestand_entity"):
+                self._buchen(a, anfang, "anfang", jetzt=jetzt, quelle="karte", text="Anfangsbestand")
+            return {"ok": True, "id": a["id"], "hinweise": hinweise}
+        a = self._artikel(p.get("id"))
+        if a is None:
+            return {"ok": False, "fehler": "Diesen Artikel gibt es nicht (mehr)."}
+        if aktion == "aendern":
+            felder = {k: v for k, v in p.items() if k not in ("aktion", "id", "bestand")}
+            neu, fehler, hinweise = L.artikel_pruefen(felder, a, jetzt=jetzt, personen=set(self._personen()))
+            if neu is None:
+                return {"ok": False, "fehler": fehler}
+            d["artikel"][a["id"]] = neu
+            return {"ok": True, "id": a["id"], "hinweise": hinweise}
+        if aktion == "kopieren":
+            person, fehler = L._person(p.get("person"))  # noqa: SLF001
+            if fehler:
+                return {"ok": False, "fehler": fehler}
+            if person == (a.get("person") or ""):
+                return {"ok": False, "fehler": "Bitte eine andere Person wählen – je Person ein eigener Artikel."}
+            neu = L.artikel_kopie(a, person, jetzt=jetzt)
+            d["artikel"][neu["id"]] = neu
+            return {"ok": True, "id": neu["id"], "hinweise": []}
+        if aktion == "pausieren":
+            a["pausiert"] = True
+            a["geaendert"] = L.iso(jetzt)
+            return {"ok": True, "id": a["id"]}
+        if aktion == "fortsetzen":
+            L.fortsetzen(a, jetzt)
+            a["geaendert"] = L.iso(jetzt)
+            return {"ok": True, "id": a["id"]}
+        if aktion == "antwort":
+            werte = L.antwort_werte(p.get("text"))
+            namen = {"packung": "Packungsgröße", "einheit": "Einheit", "wirkstoff": "Wirkstoff", "staerke": "Stärke",
+                     "zweck": "Anwendungsgebiet", "pzn": "PZN"}
+            uebernommen = []
+            for feld in ("packung", "wirkstoff", "staerke", "zweck"):
+                if werte.get(feld) and werte[feld] != a.get(feld):
+                    a[feld] = werte[feld]
+                    uebernommen.append(namen[feld])
+            if werte.get("packung") and werte.get("einheit") and not L.zahl(a.get("bestand")) and \
+                    werte["einheit"] != a.get("einheit"):
+                a["einheit"] = werte["einheit"]  # nur, solange noch nichts im Bestand ist
+                uebernommen.append(namen["einheit"])
+            neue = [x for x in werte.get("pzn") or [] if x not in (a.get("pzn") or [])]
+            if neue:
+                a["pzn"] = [*(a.get("pzn") or []), *neue][:10]
+                uebernommen.append(namen["pzn"])
+            if not uebernommen:
+                return {"ok": False, "fehler": "In der Antwort stehen keine neuen Angaben zum Übernehmen."}
+            a["geaendert"] = L.iso(jetzt)
+            return {"ok": True, "id": a["id"], "uebernommen": uebernommen}
+        if aktion == "entfernen":
+            d["artikel"].pop(a["id"], None)
+            d["einnahmen"] = {k: e for k, e in d["einnahmen"].items() if e.get("artikel") != a["id"]}
+            d["buchungen"] = [b for b in d["buchungen"] if b.get("artikel") != a["id"]]
+            for pr in d["pruefen"].values():
+                if (pr.get("vorschlag") or {}).get("artikel") == a["id"]:
+                    pr["vorschlag"] = {}
+            return {"ok": True, "id": a["id"]}
+        return {"ok": False, "fehler": "Unbekannte Aktion (anlegen, aendern, kopieren, pausieren, fortsetzen, "
+                                       "antwort, entfernen)."}
+
+    async def _dienst_buchen(self, p: dict[str, Any]) -> dict[str, Any]:
+        a = self._artikel(p.get("artikel"))
+        if a is None:
+            return {"ok": False, "fehler": "Diesen Artikel gibt es nicht (mehr)."}
+        if a.get("bestand_entity"):
+            return {"ok": False, "fehler": f"Der Bestand kommt aus {a['bestand_entity']} – bitte dort ändern."}
+        art = str(p.get("art") or "zugang").strip().lower()
+        jetzt = dt_util.now()
+        text = L.txt(p.get("text"), 120)
+        vorher = float(a.get("bestand") or 0)
+        if art == "zugang":
+            menge, fehler = L.zugang_menge(a, menge=p.get("menge"), packungen=p.get("packungen"))
+            if menge is None:
+                return {"ok": False, "fehler": fehler}
+            serie = L.txt(p.get("seriennummer"), 20)
+            if serie and serie in self.daten["serien"]:
+                return {"ok": False, "fehler": "Diese Packung ist schon gebucht (gleiche Seriennummer)."}
+            quelle = "scan" if serie or p.get("charge") else "karte"
+            b = self._buchen(a, menge, "zugang", jetzt=jetzt, quelle=quelle, text=text or "Zugang",
+                             verfall=L.datum_iso(p.get("verfall")), charge=L.txt(p.get("charge"), 20),
+                             seriennummer=serie)
+            L.verfall_setzen(a, p.get("verfall"), vorher)
+            if serie:
+                self.daten["serien"][serie] = {"artikel": a["id"], "z": L.iso(jetzt), "buchung": b["id"]}
+            for pzn in L.pzn_liste(p.get("pzn")):
+                if pzn not in a.setdefault("pzn", []):
+                    a["pzn"].append(pzn)
+        elif art == "verbraucht":
+            menge = L.zahl(p.get("menge"), minimum=0, maximum=100000)
+            if not menge:
+                return {"ok": False, "fehler": "Bitte die verbrauchte Menge eintragen."}
+            b = self._buchen(a, -menge, "verbraucht", jetzt=jetzt, quelle="karte", text=text or "Verbraucht")
+        elif art in ("bestand", "korrektur"):
+            neu = L.zahl(p.get("menge"), minimum=0 if art == "bestand" else -100000, maximum=1000000)
+            if neu is None:
+                return {"ok": False, "fehler": "Bitte die Menge eintragen."}
+            delta = round(neu - vorher, 3) if art == "bestand" else neu
+            if not delta:
+                return {"ok": True, "buchung": "", "bestand": vorher, "hinweis": "Bestand stimmt schon."}
+            gezaehlt = f"Gezählt: {L.menge_text(vorher + delta, a.get('einheit'))}"
+            b = self._buchen(a, delta, "korrektur", jetzt=jetzt, quelle="karte",
+                             text=text or (gezaehlt if art == "bestand" else "Korrektur"))
+        else:
+            return {"ok": False, "fehler": "Unbekannte Buchungsart (zugang, verbraucht, bestand, korrektur)."}
+        return {"ok": True, "buchung": b["id"], "bestand": a["bestand"]}
+
+    async def _dienst_einnahme(self, p: dict[str, Any]) -> dict[str, Any]:
+        status = str(p.get("status") or "").strip().lower()
+        jetzt = dt_util.now()
+        gruppen: set[str] = set()
+        if status == "spaeter":
+            minuten = int(L.zahl(p.get("minuten"), minimum=1, maximum=720) or self.einst.get("spaeter_min") or 15)
+            for _k, e, _a in self._gruppe_eintraege(str(p.get("gruppe") or "")):
+                if e.get("status") == "auto":
+                    e["erinnern"] = L.iso(jetzt + timedelta(minutes=minuten))
+            return {"ok": True}
+        keys = p.get("keys") or ([p["key"]] if p.get("key") else [])
+        if p.get("gruppe"):
+            keys = [k for k, e, _a in self._gruppe_eintraege(str(p["gruppe"])) if e.get("status") == "auto"]
+        if not isinstance(keys, list) or not keys:
+            return {"ok": False, "fehler": "Welche Einnahme? (key, keys oder gruppe)"}
+        fehler = []
+        for key in keys[:50]:
+            ok, f = self._einnahme_setzen(str(key), status, jetzt=jetzt, quelle="karte")
+            if not ok:
+                fehler.append(f)
+            teile = L.schluessel_lesen(str(key))
+            a = self.daten["artikel"].get(teile[0]) if teile else None
+            if a and teile:
+                gruppen.add(f"{teile[1]}|{teile[2]}|{a.get('person') or '-'}")
+        await self._push_aufraeumen(gruppen)
+        return {"ok": not fehler, "fehler": " ".join(sorted(set(fehler)))} if fehler else {"ok": True}
+
+    async def _dienst_wechsel(self, p: dict[str, Any]) -> dict[str, Any]:
+        a = self._artikel(p.get("artikel"))
+        if a is None or (a.get("verbrauch") or {}).get("art") != "intervall":
+            return {"ok": False, "fehler": "Diesen Artikel mit Wechsel gibt es nicht (mehr)."}
+        jetzt = dt_util.now()
+        am = L.zeitpunkt(p.get("am"), jetzt.tzinfo) if p.get("am") else None
+        hinweis = self._wechsel_setzen(a, jetzt=jetzt, quelle="karte", am=am)
+        await self._push_weg(f"pebsmed_w_{a['id']}")
+        return {"ok": True, "hinweis": hinweis}
+
+    async def _dienst_bestellt(self, p: dict[str, Any]) -> dict[str, Any]:
+        a = self._artikel(p.get("artikel"))
+        if a is None:
+            return {"ok": False, "fehler": "Diesen Artikel gibt es nicht (mehr)."}
+        a["bestellt"] = L.iso(dt_util.now()) if p.get("bestellt", True) else ""
+        return {"ok": True}
+
+    async def _dienst_rezept(self, p: dict[str, Any]) -> dict[str, Any]:
+        """peBs Assistent: Rezept eingelöst (status eingeloest) bzw. doch nicht (status offen)."""
+        rid = L.txt(p.get("id"), 40)
+        status = str(p.get("status") or "eingeloest").strip().lower()
+        if not rid:
+            return {"ok": False, "fehler": "Kennung des Rezepts fehlt."}
+        d = self.daten
+        jetzt = dt_util.now()
+        eintrag = d["rezepte"].get(rid)
+        if status == "offen":
+            if not eintrag:
+                return {"ok": True, "gebucht": False, "text": ""}
+            text = ""
+            b = next((x for x in d["buchungen"] if x["id"] == eintrag.get("buchung")), None)
+            a = self._artikel(eintrag.get("artikel"))
+            if b and a and not b.get("storniert"):
+                r = self._storno(b, a, jetzt=jetzt, quelle="rezept", text="Rezept wieder offen – Zugang zurück")
+                text = f"Zugang zurückgenommen: {L.menge_text(-r['menge'], a.get('einheit'))} {a['name']}"
+            if eintrag.get("pruefen"):
+                d["pruefen"].pop(eintrag["pruefen"], None)
+            d["rezepte"].pop(rid, None)
+            return {"ok": True, "gebucht": False, "text": text}
+        if status != "eingeloest":
+            return {"ok": False, "fehler": "Unbekannter Status (eingeloest, offen)."}
+        if eintrag:
+            return {"ok": True, "gebucht": bool(eintrag.get("buchung")), "text": eintrag.get("text") or "",
+                    "artikel": eintrag.get("artikel") or ""}
+        rezept = {k: L.txt(p.get(k), 200) for k in ("medikament", "menge", "fuer", "pzn", "art", "dosierung")}
+        if not rezept["medikament"]:
+            return {"ok": False, "fehler": "Zum Rezept fehlt das Medikament."}
+        z = L.rezept_zuordnen(rezept, self._aktive(), self._personen())
+        a = self._artikel(z["artikel"])
+        if a is not None and a.get("bestand_entity"):
+            text = f"{a['name']}: Bestand kommt aus {a['bestand_entity']} – nichts gebucht."
+            d["rezepte"][rid] = {"artikel": a["id"], "z": L.iso(jetzt), "text": text}
+            return {"ok": True, "gebucht": False, "text": text, "artikel": a["id"]}
+        if z["sicher"] and a is not None:
+            b = self._buchen(a, z["menge"], "rezept", jetzt=jetzt, quelle="rezept", rezept=rid,
+                             text=f"Rezept eingelöst: {rezept['medikament']}"[:120])
+            name = self._person_name(a.get("person") or "")
+            text = f"Im Bestand: +{L.menge_text(z['menge'], a.get('einheit'))} {a['name']}" + \
+                (f" ({name})" if name else "")
+            d["rezepte"][rid] = {"buchung": b["id"], "artikel": a["id"], "menge": z["menge"], "z": L.iso(jetzt),
+                                 "text": text}
+            return {"ok": True, "gebucht": True, "text": text, "artikel": a["id"]}
+        pr = {"id": L.neue_id("p"), "art": "rezept", "z": L.iso(jetzt), "rezept": rid, **rezept,
+              "vorschlag": {"artikel": z["artikel"], "menge": z["menge"]}, "vorschlaege": z["vorschlaege"],
+              "person": z["person"]}
+        d["pruefen"][pr["id"]] = pr
+        text = "In peBs Medikamente zuordnen: " + ("Menge prüfen" if a is not None else "welcher Artikel?")
+        d["rezepte"][rid] = {"pruefen": pr["id"], "z": L.iso(jetzt), "text": text}
+        return {"ok": True, "gebucht": False, "text": text, "pruefen": pr["id"]}
+
+    async def _dienst_pruefen(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Karte: eingelöstes Rezept, das nicht sicher zuzuordnen war, buchen oder verwerfen."""
+        d = self.daten
+        pr = d["pruefen"].get(str(p.get("id") or ""))
+        if pr is None:
+            return {"ok": False, "fehler": "Diesen Eintrag gibt es nicht (mehr)."}
+        aktion = str(p.get("aktion") or "buchen").strip().lower()
+        jetzt = dt_util.now()
+        if aktion == "verwerfen":
+            d["pruefen"].pop(pr["id"], None)
+            if pr.get("rezept") in d["rezepte"]:
+                d["rezepte"][pr["rezept"]] = {"z": L.iso(jetzt), "text": "In peBs Medikamente verworfen.",
+                                              "verworfen": True}
+            return {"ok": True}
+        if aktion != "buchen":
+            return {"ok": False, "fehler": "Unbekannte Aktion (buchen, verwerfen)."}
+        a = self._artikel(p.get("artikel") or (pr.get("vorschlag") or {}).get("artikel"))
+        if a is None:
+            return {"ok": False, "fehler": "Bitte einen Artikel wählen."}
+        if a.get("bestand_entity"):
+            return {"ok": False, "fehler": f"Der Bestand kommt aus {a['bestand_entity']} – bitte dort buchen."}
+        menge = L.zahl(p.get("menge"), minimum=0, maximum=1000000)
+        if not menge:
+            menge = L.menge_umrechnen(L.menge_lesen(pr.get("menge") or pr.get("medikament")), a)
+        if not menge:
+            return {"ok": False, "fehler": "Bitte die Menge eintragen."}
+        b = self._buchen(a, menge, "rezept", jetzt=jetzt, quelle="rezept", rezept=pr.get("rezept") or "",
+                         text=f"Rezept eingelöst: {pr.get('medikament') or ''}"[:120])
+        for pzn in L.pzn_liste(pr.get("pzn")):
+            if pzn not in a.setdefault("pzn", []):
+                a["pzn"].append(pzn)
+        name = self._person_name(a.get("person") or "")
+        text = f"Im Bestand: +{L.menge_text(menge, a.get('einheit'))} {a['name']}" + (f" ({name})" if name else "")
+        if pr.get("rezept"):
+            d["rezepte"][pr["rezept"]] = {"buchung": b["id"], "artikel": a["id"], "menge": menge,
+                                          "z": L.iso(jetzt), "text": text}
+        d["pruefen"].pop(pr["id"], None)
+        return {"ok": True, "buchung": b["id"], "text": text}
+
+    async def _dienst_scan(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Karte: gelesenen Code einer Packung auswerten → PZN, Verfall, Charge, passende Artikel, schon gebucht?"""
+        code = L.code_lesen(p.get("text"))
+        if not code["pzn"] and not code["verfall"]:
+            return {"ok": False, "fehler": "Im Code steht keine PZN – bitte die Angaben von Hand eintragen.",
+                    "code": code}
+        doppelt = self.daten["serien"].get(code["seriennummer"]) if code["seriennummer"] else None
+        return {"ok": True, "code": code, "treffer": L.scan_zuordnen(code, list(self.daten["artikel"].values())),
+                "doppelt": doppelt or None}
+
+    def _storno(self, b: dict[str, Any], a: dict[str, Any], *, jetzt: datetime, quelle: str,
+                text: str) -> dict[str, Any]:
+        r = self._buchen(a, -float(b["menge"]), "rueckgaengig", jetzt=jetzt, quelle=quelle, storno=b["id"],
+                         text=text)
+        b["storniert"] = r["id"]
+        if b.get("art") == "wechsel" and b.get("vorher") is not None:
+            a["letzter_wechsel"] = b.get("vorher") or a.get("letzter_wechsel")
+        if b.get("seriennummer"):
+            self.daten["serien"].pop(b["seriennummer"], None)
+        return r
+
+    async def _dienst_rueckgaengig(self, p: dict[str, Any]) -> dict[str, Any]:
+        d = self.daten
+        b = next((x for x in d["buchungen"] if x["id"] == str(p.get("buchung") or "")), None)
+        if b is None:
+            return {"ok": False, "fehler": "Diese Buchung gibt es nicht (mehr)."}
+        a = self._artikel(b.get("artikel"))
+        jetzt = dt_util.now()
+        zp = L.zeitpunkt(b.get("z"), jetzt.tzinfo) or jetzt
+        if a is None or b.get("storniert") or b.get("art") not in (*L.HAND_ARTEN, "anfang", "rezept") or \
+                jetzt - zp > timedelta(days=L.RUECKGAENGIG_TAGE):
+            return {"ok": False, "fehler": "Diese Buchung lässt sich nicht mehr zurücknehmen."}
+        self._storno(b, a, jetzt=jetzt, quelle="karte", text=f"Zurückgenommen: {b.get('text') or b['art']}")
+        if b.get("art") == "rezept" and b.get("rezept") in d["rezepte"]:
+            d["rezepte"][b["rezept"]]["storniert"] = True
+        return {"ok": True}
+
+    async def _dienst_einstellungen(self, p: dict[str, Any]) -> dict[str, Any]:
+        e = self.einst
+        if "notify" in p:
+            werte = p["notify"] if isinstance(p["notify"], list) else re.split(r"[\s,;]+", str(p["notify"] or ""))
+            e["notify"] = [n for n in dict.fromkeys(str(x).strip().removeprefix("notify.") for x in werte)
+                           if re.fullmatch(r"[a-z0-9_]+", n)][:5]
+        for k in ("push_einnahme", "push_nachbestellen", "push_wechsel", "nur_admins"):
+            if k in p:
+                e[k] = bool(p[k])
+        for k, lo, hi in (("ruhe_von", 0, 23), ("ruhe_bis", 0, 23), ("vorlauf", 0, 120), ("knapp", 0, 60),
+                          ("spaeter_min", 5, 240)):
+            if k in p:
+                x = L.zahl(p[k], minimum=lo, maximum=hi)
+                if x is None:
+                    return {"ok": False, "fehler": f"{k}: bitte eine Zahl von {lo} bis {hi}."}
+                e[k] = int(x)
+        if "link" in p:
+            link = str(p["link"] or "").strip()
+            if link and not re.fullmatch(r"/[^\s<>\"'`]{0,200}", link):
+                return {"ok": False, "fehler": "Link: bitte einen Pfad in Home Assistant wie /lovelace/medikamente."}
+            e["link"] = link
+        self._letzte_pruefung = None  # Nachbestellen gleich neu prüfen
+        return {"ok": True}
+
+    async def _dienst_test_push(self, _p: dict[str, Any]) -> dict[str, Any]:
+        if not self._notify_dienste():
+            return {"ok": False, "fehler": "Bitte zuerst ein Handy (Benachrichtigungsdienst) auswählen."}
+        ok = await self._push({"titel": "💊 peBs Medikamente", "text": "Test – so kommen die Erinnerungen an.",
+                               "tag": "pebsmed_test", "ansicht": "heute"})
+        return {"ok": ok} if ok else {"ok": False, "fehler": "Senden ging nicht – siehe Protokoll."}
+
+    async def _dienst_liste(self, _p: dict[str, Any]) -> dict[str, Any]:
+        jetzt = dt_util.now()
+        return {"ok": True, "artikel": [self._kurz(a, jetzt) for a in self._sortiert()]}
+
+    # ------------------------------------------------------------ Anzeige
+
+    def _sortiert(self) -> list[dict[str, Any]]:
+        return sorted(self.daten["artikel"].values(),
+                      key=lambda a: (self._person_name(a.get("person") or "") or "~", a.get("art") != "medikament",
+                                     a.get("name", "").lower()))
+
+    def _kurz(self, a: dict[str, Any], jetzt: datetime) -> dict[str, Any]:
+        r = self._reichweite(a, jetzt)
+        return {"id": a["id"], "name": a["name"], "person": self._person_name(a.get("person") or ""),
+                "kategorie": L.ARTEN[a["art"]]["text"], "bestand": r["bestand"], "einheit": a.get("einheit"),
+                "stand": r["stand"], "text": r["text"], "reicht_bis": r["reicht_bis"],
+                "nachbestellen_ab": r["nachbestellen_ab"], "bestellt": a.get("bestellt") or ""}
+
+    def anzeige(self, a: dict[str, Any], jetzt: datetime) -> dict[str, Any]:
+        r = self._reichweite(a, jetzt)
+        heute = jetzt.date()
+        verfall = L.datum(a.get("verfall"))
+        aus = {k: v for k, v in a.items() if k not in ("sensor_tage",)}
+        aus.update(r)
+        aus.update(
+            person_name=self._person_name(a.get("person") or ""),
+            bestand_text=L.menge_text(r["bestand"], a.get("einheit")) if r["bestand"] is not None else "–",
+            verbrauch_text=L.verbrauch_text(a), kategorie=L.ARTEN[a["art"]]["text"], icon=L.ARTEN[a["art"]]["icon"],
+            verfall_tage=(verfall - heute).days if verfall else None,
+            pro_tag_text=L.menge_text(r["pro_tag"], a.get("einheit")) if r.get("pro_tag") else "",
+            sensor_heute=(a.get("sensor_tage") or {}).get(heute.isoformat()),
+        )
+        return aus
+
+    def _rezepte_offen(self) -> list[dict[str, Any]]:
+        st = self.hass.states.get(ASSISTENT_REZEPTE)
+        liste = (st.attributes.get("rezepte") if st else None) or []
+        return [r for r in liste if isinstance(r, dict) and r.get("medikament")][:30]
+
+    def ergebnis(self) -> dict[str, Any]:
+        """Alles für die Karte (Websocket pebs_medikamente/daten)."""
+        jetzt = dt_util.now()
+        d = self.daten
+        artikel = [self.anzeige(a, jetzt) for a in self._sortiert()]
+        namen = {a["id"]: a for a in d["artikel"].values()}
+        heute = L.heute_liste(list(d["artikel"].values()), d["einnahmen"], jetzt)
+        enden = {a["id"]: self._zustand_zeit((a.get("verbrauch") or {}).get("ende_entity") or "")
+                 for a in d["artikel"].values() if (a.get("verbrauch") or {}).get("art") == "intervall"}
+        wechsel = L.wechsel_liste(list(d["artikel"].values()), jetzt, enden)
+        buchungen = []
+        grenze = jetzt - timedelta(days=L.RUECKGAENGIG_TAGE)
+        for b in reversed(d["buchungen"][-BUCHUNGEN_KARTE:]):
+            a = namen.get(b.get("artikel"))
+            zp = L.zeitpunkt(b.get("z"), jetzt.tzinfo) or jetzt
+            buchungen.append(b | {
+                "name": a["name"] if a else "(entfernt)", "einheit": (a or {}).get("einheit") or "",
+                "person": (a or {}).get("person") or "",
+                "rueckgaengig": bool(a and not b.get("storniert") and zp >= grenze and
+                                     b.get("art") in (*L.HAND_ARTEN, "anfang", "rezept"))})
+        dienste = []
+        try:
+            dienste = sorted(self.hass.services.async_services().get("notify", {}))
+        except AttributeError:
+            dienste = []
+        return {
+            "version": VERSION,
+            "jetzt": L.iso(jetzt),
+            "einstellungen": dict(self.einst),
+            "personen": [{"id": k, "name": v} for k, v in sorted(self._personen().items(), key=lambda x: x[1])],
+            "kategorien": [{"id": k, **v} for k, v in L.ARTEN.items()],
+            "einheiten": L.EINHEITEN,
+            "verbrauch_arten": L.VERBRAUCH,
+            "artikel": artikel,
+            "heute": heute,
+            "wechsel": wechsel,
+            "pruefen": sorted(d["pruefen"].values(), key=lambda x: x.get("z") or "", reverse=True),
+            "buchungen": buchungen,
+            "notify_dienste": [x for x in dienste if x not in ("send_message", "persistent_notification")],
+            "assistent": self.hass.services.has_service(ASSISTENT_DOMAIN, "frage"),
+            "nachschlagen_text": L.NACHSCHLAGEN_TEXT,
+            "rezepte_offen": self._rezepte_offen(),
+            "zaehler": self.zaehler(jetzt, artikel),
+        }
+
+    def zaehler_aktuell(self) -> dict[str, Any]:
+        """Für die Sensoren: einmal je Änderung berechnen."""
+        if self._zaehler is None:
+            self._zaehler = self.zaehler()
+        return self._zaehler
+
+    def zaehler(self, jetzt: datetime | None = None, artikel: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        jetzt = jetzt or dt_util.now()
+        if artikel is None:
+            artikel = [self.anzeige(a, jetzt) for a in self._sortiert()]
+        warn = [a for a in artikel if a["stand"] in L.STAND_STUFE]
+        heute = L.heute_liste(list(self.daten["artikel"].values()), self.daten["einnahmen"], jetzt)
+        naechste = next((x for x in heute if x["status"] == "geplant"), None)
+        if naechste is None:
+            morgen = jetzt.date() + timedelta(days=1)
+            spaeter = []
+            for a in self._aktive():
+                spaeter += [zp for zp, _s in L.tag_termine(a, morgen, jetzt.tzinfo)]
+            naechste_zp = min(spaeter) if spaeter else None
+        else:
+            naechste_zp = L.zeitpunkt(naechste["zp"], jetzt.tzinfo)
+        return {
+            "nachbestellen": len(warn),
+            "knapp": len([a for a in warn if a["stand"] in ("knapp", "leer")]),
+            "warn": [{"name": a["name"], "person": a["person_name"], "stand": a["stand"], "text": a["text"],
+                      "reicht_bis": a["reicht_bis"], "bestellt": bool(a.get("bestellt"))} for a in warn],
+            "pruefen": len(self.daten["pruefen"]),
+            "unbestaetigt": len([x for x in heute
+                                 if x["status"] == "auto" and x["datum"] == jetzt.date().isoformat()]),
+            "naechste_einnahme": naechste_zp,
+            "heute": [{"zeit": x["zeit"], "name": (self.daten["artikel"].get(x["artikel"]) or {}).get("name", ""),
+                       "person": self._person_name(x["person"]), "status": x["status"]}
+                      for x in heute if x["datum"] == jetzt.date().isoformat()],
+            "artikel": len(self.daten["artikel"]),
+        }

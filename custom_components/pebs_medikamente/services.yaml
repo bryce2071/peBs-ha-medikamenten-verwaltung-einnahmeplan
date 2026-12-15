@@ -1,0 +1,310 @@
+artikel:
+  fields:
+    aktion:
+      required: true
+      default: anlegen
+      selector:
+        select:
+          options: [anlegen, aendern, kopieren, pausieren, fortsetzen, antwort, entfernen]
+          translation_key: artikel_aktion
+    id:
+      selector:
+        text:
+    name:
+      example: "Beispielin 5 mg"
+      selector:
+        text:
+    art:
+      selector:
+        select:
+          options: [medikament, insulin, teststreifen, cgm, infusionsset, reservoir, kanuele, lanzette, pflaster, zubehoer]
+          translation_key: kategorie
+    person:
+      selector:
+        entity:
+          domain: person
+    einheit:
+      example: Tabletten
+      selector:
+        text:
+    packung:
+      selector:
+        number:
+          min: 0
+          max: 100000
+          step: any
+          mode: box
+    konzentration:
+      selector:
+        number:
+          min: 0
+          max: 10000
+          step: any
+          mode: box
+    bestand:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+    verbrauch:
+      example: '{"art": "plan", "plan": [{"zeit": "08:00", "menge": 1}]}'
+      selector:
+        object:
+    letzter_wechsel:
+      selector:
+        datetime:
+    ab:
+      selector:
+        date:
+    bis:
+      selector:
+        date:
+    erinnern:
+      selector:
+        boolean:
+    vorlauf:
+      selector:
+        number:
+          min: 0
+          max: 365
+          mode: box
+    mindestbestand:
+      selector:
+        number:
+          min: 0
+          max: 100000
+          step: any
+          mode: box
+    pzn:
+      selector:
+        text:
+    verfall:
+      selector:
+        date:
+    wirkstoff:
+      selector:
+        text:
+    staerke:
+      selector:
+        text:
+    zweck:
+      selector:
+        text:
+    notiz:
+      selector:
+        text:
+          multiline: true
+    bestand_entity:
+      selector:
+        entity:
+          domain: sensor
+    text:
+      selector:
+        text:
+          multiline: true
+buchen:
+  fields:
+    artikel:
+      required: true
+      selector:
+        text:
+    art:
+      required: true
+      default: zugang
+      selector:
+        select:
+          options: [zugang, verbraucht, bestand, korrektur]
+          translation_key: buchung_art
+    menge:
+      selector:
+        number:
+          min: -100000
+          max: 1000000
+          step: any
+          mode: box
+    packungen:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: any
+          mode: box
+    text:
+      selector:
+        text:
+    verfall:
+      selector:
+        date:
+    charge:
+      selector:
+        text:
+    seriennummer:
+      selector:
+        text:
+    pzn:
+      selector:
+        text:
+einnahme:
+  fields:
+    key:
+      selector:
+        text:
+    keys:
+      selector:
+        object:
+    gruppe:
+      selector:
+        text:
+    status:
+      required: true
+      selector:
+        select:
+          options: [genommen, nicht, zuruecksetzen, spaeter]
+          translation_key: einnahme_status
+    minuten:
+      selector:
+        number:
+          min: 1
+          max: 720
+          mode: box
+wechsel:
+  fields:
+    artikel:
+      required: true
+      selector:
+        text:
+    am:
+      selector:
+        datetime:
+bestellt:
+  fields:
+    artikel:
+      required: true
+      selector:
+        text:
+    bestellt:
+      default: true
+      selector:
+        boolean:
+rezept:
+  fields:
+    id:
+      required: true
+      selector:
+        text:
+    status:
+      required: true
+      default: eingeloest
+      selector:
+        select:
+          options: [eingeloest, offen]
+          translation_key: rezept_status
+    medikament:
+      selector:
+        text:
+    menge:
+      example: "3 x 100 St"
+      selector:
+        text:
+    fuer:
+      selector:
+        text:
+    pzn:
+      selector:
+        text:
+    art:
+      selector:
+        text:
+    dosierung:
+      selector:
+        text:
+pruefen:
+  fields:
+    id:
+      required: true
+      selector:
+        text:
+    aktion:
+      required: true
+      default: buchen
+      selector:
+        select:
+          options: [buchen, verwerfen]
+          translation_key: pruefen_aktion
+    artikel:
+      selector:
+        text:
+    menge:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+scan:
+  fields:
+    text:
+      required: true
+      selector:
+        text:
+rueckgaengig:
+  fields:
+    buchung:
+      required: true
+      selector:
+        text:
+einstellungen:
+  fields:
+    notify:
+      example: '["mobile_app_mein_handy"]'
+      selector:
+        object:
+    push_einnahme:
+      selector:
+        boolean:
+    push_nachbestellen:
+      selector:
+        boolean:
+    push_wechsel:
+      selector:
+        boolean:
+    ruhe_von:
+      selector:
+        number:
+          min: 0
+          max: 23
+          mode: box
+    ruhe_bis:
+      selector:
+        number:
+          min: 0
+          max: 23
+          mode: box
+    vorlauf:
+      selector:
+        number:
+          min: 0
+          max: 120
+          mode: box
+    knapp:
+      selector:
+        number:
+          min: 0
+          max: 60
+          mode: box
+    spaeter_min:
+      selector:
+        number:
+          min: 5
+          max: 240
+          mode: box
+    link:
+      selector:
+        text:
+    nur_admins:
+      selector:
+        boolean:
+test_push:
+liste:

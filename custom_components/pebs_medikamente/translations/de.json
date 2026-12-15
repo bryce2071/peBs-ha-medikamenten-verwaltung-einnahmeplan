@@ -1,0 +1,445 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "peBs Medikamente ist schon eingerichtet."
+    },
+    "step": {
+      "user": {
+        "title": "peBs Medikamente",
+        "description": "Vorrat an Medikamenten und Diabetesbedarf je Person, Einnahmeplan mit Erinnerung und Nachbestellen. Artikel, Personen und das Handy für Erinnerungen stellst du danach in der Karte ein (Seitenleiste „Medikamente“ oder Karte custom:pebs-medikamente-karte).",
+        "data": {
+          "seitenleiste": "Eintrag in der Seitenleiste",
+          "titel": "Name in der Seitenleiste"
+        },
+        "data_description": {
+          "seitenleiste": "Eigene Seite „Medikamente“ links in der Seitenleiste.",
+          "titel": "So heißt der Eintrag in der Seitenleiste."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "peBs Medikamente",
+        "description": "Alles Weitere in der Karte unter „Einstellungen“.",
+        "data": {
+          "seitenleiste": "Eintrag in der Seitenleiste",
+          "titel": "Name in der Seitenleiste"
+        },
+        "data_description": {
+          "seitenleiste": "Eigene Seite „Medikamente“ links in der Seitenleiste.",
+          "titel": "So heißt der Eintrag in der Seitenleiste."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "nachbestellen": {
+        "name": "Nachbestellen"
+      },
+      "naechste_einnahme": {
+        "name": "Nächste Einnahme"
+      },
+      "zu_pruefen": {
+        "name": "Rezepte zu prüfen"
+      }
+    }
+  },
+  "selector": {
+    "artikel_aktion": {
+      "options": {
+        "anlegen": "Anlegen",
+        "aendern": "Ändern",
+        "kopieren": "Für andere Person kopieren",
+        "pausieren": "Pausieren",
+        "fortsetzen": "Fortsetzen",
+        "antwort": "Angaben aus Claudes Antwort übernehmen",
+        "entfernen": "Entfernen"
+      }
+    },
+    "kategorie": {
+      "options": {
+        "medikament": "Medikament",
+        "insulin": "Insulin",
+        "teststreifen": "Teststreifen",
+        "cgm": "CGM-Sensor",
+        "infusionsset": "Infusionsset",
+        "reservoir": "Reservoir / Ampulle",
+        "kanuele": "Pen-Nadeln / Kanülen",
+        "lanzette": "Lanzetten",
+        "pflaster": "Pflaster / Fixierung",
+        "zubehoer": "Sonstiges"
+      }
+    },
+    "buchung_art": {
+      "options": {
+        "zugang": "Zugang",
+        "verbraucht": "Verbraucht",
+        "bestand": "Bestand gezählt (genaue Zahl)",
+        "korrektur": "Korrektur (+/−)"
+      }
+    },
+    "einnahme_status": {
+      "options": {
+        "genommen": "Genommen",
+        "nicht": "Nicht genommen",
+        "zuruecksetzen": "Zurücksetzen",
+        "spaeter": "Später erinnern"
+      }
+    },
+    "rezept_status": {
+      "options": {
+        "eingeloest": "Eingelöst",
+        "offen": "Wieder offen"
+      }
+    },
+    "pruefen_aktion": {
+      "options": {
+        "buchen": "Buchen",
+        "verwerfen": "Verwerfen"
+      }
+    }
+  },
+  "services": {
+    "artikel": {
+      "name": "Artikel",
+      "description": "Artikel anlegen, ändern, für eine andere Person kopieren (eigener Bestand), pausieren, fortsetzen oder entfernen.",
+      "fields": {
+        "aktion": {
+          "name": "Aktion",
+          "description": "anlegen, aendern, kopieren, pausieren, fortsetzen, antwort oder entfernen."
+        },
+        "id": {
+          "name": "Kennung",
+          "description": "Kennung des Artikels (außer beim Anlegen)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name mit Stärke, z. B. „Beispielin 5 mg“."
+        },
+        "art": {
+          "name": "Kategorie",
+          "description": "Medikament, Insulin, Teststreifen, CGM-Sensor, Infusionsset …"
+        },
+        "person": {
+          "name": "Person",
+          "description": "Für wen – derselbe Artikel für eine andere Person ist ein eigener Artikel mit eigenem Bestand."
+        },
+        "einheit": {
+          "name": "Einheit",
+          "description": "Tabletten, Stück, IE, ml …"
+        },
+        "packung": {
+          "name": "Packungsgröße",
+          "description": "Menge je Packung in der Einheit des Artikels."
+        },
+        "konzentration": {
+          "name": "Konzentration",
+          "description": "Nur Insulin: IE je ml (U100 = 100)."
+        },
+        "bestand": {
+          "name": "Anfangsbestand",
+          "description": "Nur beim Anlegen; danach über „buchen“."
+        },
+        "verbrauch": {
+          "name": "Verbrauch",
+          "description": "art: plan (plan: Liste mit zeit, menge, tage), taeglich (menge), intervall (tage, menge, automatisch, ende_entity), sensor (entity, modus tag oder schnitt, zuschlag) oder bedarf."
+        },
+        "letzter_wechsel": {
+          "name": "Letzter Wechsel",
+          "description": "Nur bei Wechsel alle paar Tage."
+        },
+        "ab": {
+          "name": "Ab",
+          "description": "Plan gilt ab diesem Tag."
+        },
+        "bis": {
+          "name": "Bis",
+          "description": "Plan endet an diesem Tag (z. B. Antibiotikum)."
+        },
+        "erinnern": {
+          "name": "Erinnern",
+          "description": "Push zur Einnahmezeit bzw. beim Wechsel."
+        },
+        "vorlauf": {
+          "name": "Vorlauf (Tage)",
+          "description": "So viele Tage, bevor der Vorrat endet, nachbestellen (leer = Standard aus den Einstellungen)."
+        },
+        "mindestbestand": {
+          "name": "Mindestbestand",
+          "description": "Darunter immer nachbestellen (gut für „nach Bedarf“)."
+        },
+        "pzn": {
+          "name": "PZN",
+          "description": "Pharmazentralnummer(n) der Packung – mehrere mit Komma."
+        },
+        "verfall": {
+          "name": "Verfall",
+          "description": "Frühestes Verfallsdatum im Vorrat."
+        },
+        "wirkstoff": {
+          "name": "Wirkstoff",
+          "description": "Wirkstoff."
+        },
+        "staerke": {
+          "name": "Stärke",
+          "description": "z. B. 5 mg."
+        },
+        "zweck": {
+          "name": "Anwendungsgebiet",
+          "description": "Wofür es ist."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freier Text."
+        },
+        "bestand_entity": {
+          "name": "Bestand aus Sensor",
+          "description": "Bestand aus einer anderen Integration lesen (z. B. sensor.dexcom_bestand) – dann nur anzeigen, nicht buchen."
+        },
+        "text": {
+          "name": "Antwort",
+          "description": "Nur bei „antwort“: Text mit Zeilen wie „Packungsgröße: 100 Tabletten“, „Wirkstoff: …“."
+        }
+      }
+    },
+    "buchen": {
+      "name": "Buchen",
+      "description": "Bestand ändern: Zugang, Verbraucht, Bestand gezählt (genaue Zahl) oder Korrektur.",
+      "fields": {
+        "artikel": {
+          "name": "Artikel",
+          "description": "Kennung des Artikels."
+        },
+        "art": {
+          "name": "Art",
+          "description": "zugang, verbraucht, bestand oder korrektur."
+        },
+        "menge": {
+          "name": "Menge",
+          "description": "In der Einheit des Artikels (bei „bestand“ die gezählte Zahl, bei „korrektur“ mit Vorzeichen)."
+        },
+        "packungen": {
+          "name": "Packungen",
+          "description": "Statt Menge: Zahl der Packungen (× Packungsgröße)."
+        },
+        "text": {
+          "name": "Text",
+          "description": "Notiz zur Buchung."
+        },
+        "verfall": {
+          "name": "Verfall",
+          "description": "Verfallsdatum der neuen Packung."
+        },
+        "charge": {
+          "name": "Charge",
+          "description": "Charge der Packung."
+        },
+        "seriennummer": {
+          "name": "Seriennummer",
+          "description": "Seriennummer aus dem Code – dieselbe Packung wird nur einmal gebucht."
+        },
+        "pzn": {
+          "name": "PZN",
+          "description": "PZN der Packung – wird beim Artikel gemerkt."
+        }
+      }
+    },
+    "einnahme": {
+      "name": "Einnahme",
+      "description": "Einnahme laut Plan als genommen oder nicht genommen markieren, zurücksetzen oder später erinnern.",
+      "fields": {
+        "key": {
+          "name": "Einnahme",
+          "description": "Schlüssel Artikel|Tag|Uhrzeit."
+        },
+        "keys": {
+          "name": "Einnahmen",
+          "description": "Mehrere Schlüssel als Liste."
+        },
+        "gruppe": {
+          "name": "Gruppe",
+          "description": "Tag|Uhrzeit|Person – alle noch unbestätigten Einnahmen dieser Zeit."
+        },
+        "status": {
+          "name": "Status",
+          "description": "genommen, nicht, zuruecksetzen oder spaeter."
+        },
+        "minuten": {
+          "name": "Minuten",
+          "description": "Bei „spaeter“: in so vielen Minuten noch einmal erinnern."
+        }
+      }
+    },
+    "wechsel": {
+      "name": "Gewechselt",
+      "description": "Wechsel eintragen (Sensor, Infusionsset …). Hat der Zeitplan schon abgebucht, wird nur bestätigt.",
+      "fields": {
+        "artikel": {
+          "name": "Artikel",
+          "description": "Kennung des Artikels."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Zeitpunkt des Wechsels (leer = jetzt)."
+        }
+      }
+    },
+    "bestellt": {
+      "name": "Bestellt",
+      "description": "Artikel als bestellt markieren (keine Erinnerung zum Nachbestellen mehr, bis ein Zugang kommt).",
+      "fields": {
+        "artikel": {
+          "name": "Artikel",
+          "description": "Kennung des Artikels."
+        },
+        "bestellt": {
+          "name": "Bestellt",
+          "description": "Aus = nicht mehr bestellt."
+        }
+      }
+    },
+    "rezept": {
+      "name": "Rezept eingelöst",
+      "description": "Für peBs Assistent: eingelöstes Rezept in den Bestand buchen (sicher zugeordnet) oder zum Prüfen vormerken; „offen“ nimmt den Zugang zurück.",
+      "fields": {
+        "id": {
+          "name": "Rezept",
+          "description": "Kennung des Rezepts im peBs Assistenten."
+        },
+        "status": {
+          "name": "Status",
+          "description": "eingeloest oder offen."
+        },
+        "medikament": {
+          "name": "Medikament",
+          "description": "Name, Stärke, Darreichung wie auf dem Rezept."
+        },
+        "menge": {
+          "name": "Menge",
+          "description": "z. B. „3 x 100 St“ oder „N3“."
+        },
+        "fuer": {
+          "name": "Für",
+          "description": "Name der Person auf dem Rezept."
+        },
+        "pzn": {
+          "name": "PZN",
+          "description": "PZN, falls bekannt."
+        },
+        "art": {
+          "name": "Art",
+          "description": "Kassen- oder Privatrezept."
+        },
+        "dosierung": {
+          "name": "Dosierung",
+          "description": "Dosierung vom Rezept."
+        }
+      }
+    },
+    "pruefen": {
+      "name": "Rezept zuordnen",
+      "description": "Eingelöstes Rezept, das nicht sicher zuzuordnen war, auf einen Artikel buchen oder verwerfen.",
+      "fields": {
+        "id": {
+          "name": "Eintrag",
+          "description": "Kennung des Eintrags."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "buchen oder verwerfen."
+        },
+        "artikel": {
+          "name": "Artikel",
+          "description": "Artikel, auf den gebucht wird."
+        },
+        "menge": {
+          "name": "Menge",
+          "description": "Menge in der Einheit des Artikels."
+        }
+      }
+    },
+    "scan": {
+      "name": "Packung lesen",
+      "description": "Code einer Packung (Data Matrix von securPharm oder PZN-Strichcode) auswerten: PZN, Verfall, Charge und passende Artikel.",
+      "fields": {
+        "text": {
+          "name": "Code",
+          "description": "Inhalt des gelesenen Codes."
+        }
+      }
+    },
+    "rueckgaengig": {
+      "name": "Rückgängig",
+      "description": "Eine Buchung von Hand (Zugang, Verbraucht, Korrektur, Wechsel, Rezept) der letzten 7 Tage zurücknehmen.",
+      "fields": {
+        "buchung": {
+          "name": "Buchung",
+          "description": "Kennung der Buchung."
+        }
+      }
+    },
+    "einstellungen": {
+      "name": "Einstellungen",
+      "description": "Handys für Erinnerungen, Push-Arten, Ruhezeit, Vorlauf und Zugriff.",
+      "fields": {
+        "notify": {
+          "name": "Handys",
+          "description": "Benachrichtigungsdienste als Liste, z. B. mobile_app_mein_handy."
+        },
+        "push_einnahme": {
+          "name": "Push zur Einnahmezeit",
+          "description": "Mit „Genommen“, „Nicht genommen“ und „Später“."
+        },
+        "push_nachbestellen": {
+          "name": "Push zum Nachbestellen",
+          "description": "Wenn ein Vorrat nachbestellt werden sollte, knapp oder leer ist."
+        },
+        "push_wechsel": {
+          "name": "Push beim Wechsel",
+          "description": "Wenn ein Wechsel (Sensor, Infusionsset …) fällig ist."
+        },
+        "ruhe_von": {
+          "name": "Ruhezeit ab (Uhr)",
+          "description": "Keine Push-Nachrichten zum Nachbestellen ab dieser Stunde."
+        },
+        "ruhe_bis": {
+          "name": "Ruhezeit bis (Uhr)",
+          "description": "… bis zu dieser Stunde."
+        },
+        "vorlauf": {
+          "name": "Vorlauf (Tage)",
+          "description": "Standard: so viele Tage vor dem Ende nachbestellen."
+        },
+        "knapp": {
+          "name": "Knapp ab (Tage)",
+          "description": "Ab so wenigen Tagen Reichweite gilt der Vorrat als knapp."
+        },
+        "spaeter_min": {
+          "name": "Später (Minuten)",
+          "description": "„Später erinnern“ nach so vielen Minuten."
+        },
+        "link": {
+          "name": "Link",
+          "description": "Seite, die ein Tipp auf die Nachricht öffnet (leer = Seitenleiste „Medikamente“)."
+        },
+        "nur_admins": {
+          "name": "Nur für Administratoren",
+          "description": "Karte und Dienste nur für Administratoren."
+        }
+      }
+    },
+    "test_push": {
+      "name": "Test-Push",
+      "description": "Eine Test-Nachricht an die ausgewählten Handys schicken.",
+      "fields": {}
+    },
+    "liste": {
+      "name": "Liste",
+      "description": "Alle Artikel mit Bestand, Reichweite und Stand (für Automationen).",
+      "fields": {}
+    }
+  }
+}

@@ -1,0 +1,445 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "peBs Medikamente is already set up."
+    },
+    "step": {
+      "user": {
+        "title": "peBs Medikamente",
+        "description": "Stock of medication and diabetes supplies per person, intake schedule with reminders and reordering. Add items, persons and the phone for reminders afterwards in the card (sidebar “Medikamente” or card custom:pebs-medikamente-karte).",
+        "data": {
+          "seitenleiste": "Sidebar entry",
+          "titel": "Sidebar name"
+        },
+        "data_description": {
+          "seitenleiste": "Own page “Medikamente” in the sidebar.",
+          "titel": "Name of the sidebar entry."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "peBs Medikamente",
+        "description": "Everything else is in the card under “Einstellungen”.",
+        "data": {
+          "seitenleiste": "Sidebar entry",
+          "titel": "Sidebar name"
+        },
+        "data_description": {
+          "seitenleiste": "Own page “Medikamente” in the sidebar.",
+          "titel": "Name of the sidebar entry."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "nachbestellen": {
+        "name": "Reorder"
+      },
+      "naechste_einnahme": {
+        "name": "Next intake"
+      },
+      "zu_pruefen": {
+        "name": "Prescriptions to check"
+      }
+    }
+  },
+  "selector": {
+    "artikel_aktion": {
+      "options": {
+        "anlegen": "Create",
+        "aendern": "Change",
+        "kopieren": "Copy for another person",
+        "pausieren": "Pause",
+        "fortsetzen": "Resume",
+        "antwort": "Take values from Claude's answer",
+        "entfernen": "Remove"
+      }
+    },
+    "kategorie": {
+      "options": {
+        "medikament": "Medication",
+        "insulin": "Insulin",
+        "teststreifen": "Test strips",
+        "cgm": "CGM sensor",
+        "infusionsset": "Infusion set",
+        "reservoir": "Reservoir / cartridge",
+        "kanuele": "Pen needles / cannulas",
+        "lanzette": "Lancets",
+        "pflaster": "Patches / tape",
+        "zubehoer": "Other"
+      }
+    },
+    "buchung_art": {
+      "options": {
+        "zugang": "Add stock",
+        "verbraucht": "Used",
+        "bestand": "Counted (exact number)",
+        "korrektur": "Correction (+/−)"
+      }
+    },
+    "einnahme_status": {
+      "options": {
+        "genommen": "Taken",
+        "nicht": "Not taken",
+        "zuruecksetzen": "Reset",
+        "spaeter": "Remind later"
+      }
+    },
+    "rezept_status": {
+      "options": {
+        "eingeloest": "Redeemed",
+        "offen": "Open again"
+      }
+    },
+    "pruefen_aktion": {
+      "options": {
+        "buchen": "Book",
+        "verwerfen": "Discard"
+      }
+    }
+  },
+  "services": {
+    "artikel": {
+      "name": "Item",
+      "description": "Create, change, copy for another person (own stock), pause, resume or remove an item.",
+      "fields": {
+        "aktion": {
+          "name": "Action",
+          "description": "anlegen, aendern, kopieren, pausieren, fortsetzen, antwort or entfernen."
+        },
+        "id": {
+          "name": "ID",
+          "description": "Item ID (except when creating)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name with strength."
+        },
+        "art": {
+          "name": "Category",
+          "description": "Medication, insulin, test strips, CGM sensor, infusion set …"
+        },
+        "person": {
+          "name": "Person",
+          "description": "For whom – the same item for another person is a separate item with its own stock."
+        },
+        "einheit": {
+          "name": "Unit",
+          "description": "Tablets, pieces, IU, ml …"
+        },
+        "packung": {
+          "name": "Pack size",
+          "description": "Amount per pack in the item's unit."
+        },
+        "konzentration": {
+          "name": "Concentration",
+          "description": "Insulin only: IU per ml (U100 = 100)."
+        },
+        "bestand": {
+          "name": "Initial stock",
+          "description": "Only when creating; afterwards use “buchen”."
+        },
+        "verbrauch": {
+          "name": "Consumption",
+          "description": "art: plan, taeglich, intervall, sensor or bedarf (see documentation)."
+        },
+        "letzter_wechsel": {
+          "name": "Last change",
+          "description": "Only for changes every few days."
+        },
+        "ab": {
+          "name": "From",
+          "description": "Schedule starts on this day."
+        },
+        "bis": {
+          "name": "Until",
+          "description": "Schedule ends on this day."
+        },
+        "erinnern": {
+          "name": "Remind",
+          "description": "Push at intake time or when a change is due."
+        },
+        "vorlauf": {
+          "name": "Lead time (days)",
+          "description": "Reorder this many days before the stock runs out."
+        },
+        "mindestbestand": {
+          "name": "Minimum stock",
+          "description": "Always reorder below this amount."
+        },
+        "pzn": {
+          "name": "PZN",
+          "description": "German pharmacy product number(s)."
+        },
+        "verfall": {
+          "name": "Expiry",
+          "description": "Earliest expiry date in stock."
+        },
+        "wirkstoff": {
+          "name": "Active ingredient",
+          "description": "Active ingredient."
+        },
+        "staerke": {
+          "name": "Strength",
+          "description": "e.g. 5 mg."
+        },
+        "zweck": {
+          "name": "Indication",
+          "description": "What it is for."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Free text."
+        },
+        "bestand_entity": {
+          "name": "Stock from sensor",
+          "description": "Read stock from another integration – display only."
+        },
+        "text": {
+          "name": "Answer",
+          "description": "Only for “antwort”: text with lines like “Packungsgröße: 100 Tabletten”."
+        }
+      }
+    },
+    "buchen": {
+      "name": "Book",
+      "description": "Change stock: add, used, counted (exact number) or correction.",
+      "fields": {
+        "artikel": {
+          "name": "Item",
+          "description": "Item ID."
+        },
+        "art": {
+          "name": "Type",
+          "description": "zugang, verbraucht, bestand or korrektur."
+        },
+        "menge": {
+          "name": "Amount",
+          "description": "In the item's unit."
+        },
+        "packungen": {
+          "name": "Packs",
+          "description": "Instead of amount: number of packs (× pack size)."
+        },
+        "text": {
+          "name": "Text",
+          "description": "Note."
+        },
+        "verfall": {
+          "name": "Expiry",
+          "description": "Expiry date of the new pack."
+        },
+        "charge": {
+          "name": "Batch",
+          "description": "Batch number."
+        },
+        "seriennummer": {
+          "name": "Serial number",
+          "description": "Serial number from the code – the same pack is booked only once."
+        },
+        "pzn": {
+          "name": "PZN",
+          "description": "PZN of the pack."
+        }
+      }
+    },
+    "einnahme": {
+      "name": "Intake",
+      "description": "Mark a scheduled intake as taken or not taken, reset it or remind later.",
+      "fields": {
+        "key": {
+          "name": "Intake",
+          "description": "Key item|day|time."
+        },
+        "keys": {
+          "name": "Intakes",
+          "description": "Several keys as a list."
+        },
+        "gruppe": {
+          "name": "Group",
+          "description": "day|time|person."
+        },
+        "status": {
+          "name": "Status",
+          "description": "genommen, nicht, zuruecksetzen or spaeter."
+        },
+        "minuten": {
+          "name": "Minutes",
+          "description": "For “spaeter”: remind again after this many minutes."
+        }
+      }
+    },
+    "wechsel": {
+      "name": "Changed",
+      "description": "Record a change (sensor, infusion set …). If the schedule already booked it, it is only confirmed.",
+      "fields": {
+        "artikel": {
+          "name": "Item",
+          "description": "Item ID."
+        },
+        "am": {
+          "name": "At",
+          "description": "Time of the change (empty = now)."
+        }
+      }
+    },
+    "bestellt": {
+      "name": "Ordered",
+      "description": "Mark an item as ordered (no reorder reminders until stock arrives).",
+      "fields": {
+        "artikel": {
+          "name": "Item",
+          "description": "Item ID."
+        },
+        "bestellt": {
+          "name": "Ordered",
+          "description": "Off = not ordered any more."
+        }
+      }
+    },
+    "rezept": {
+      "name": "Prescription redeemed",
+      "description": "For peBs Assistent: book a redeemed prescription into stock or queue it for checking; “offen” reverses it.",
+      "fields": {
+        "id": {
+          "name": "Prescription",
+          "description": "Prescription ID in peBs Assistent."
+        },
+        "status": {
+          "name": "Status",
+          "description": "eingeloest or offen."
+        },
+        "medikament": {
+          "name": "Medication",
+          "description": "As on the prescription."
+        },
+        "menge": {
+          "name": "Amount",
+          "description": "e.g. “3 x 100 St” or “N3”."
+        },
+        "fuer": {
+          "name": "For",
+          "description": "Name of the person on the prescription."
+        },
+        "pzn": {
+          "name": "PZN",
+          "description": "PZN if known."
+        },
+        "art": {
+          "name": "Type",
+          "description": "Statutory or private prescription."
+        },
+        "dosierung": {
+          "name": "Dosage",
+          "description": "Dosage from the prescription."
+        }
+      }
+    },
+    "pruefen": {
+      "name": "Assign prescription",
+      "description": "Book a redeemed prescription that could not be assigned safely, or discard it.",
+      "fields": {
+        "id": {
+          "name": "Entry",
+          "description": "Entry ID."
+        },
+        "aktion": {
+          "name": "Action",
+          "description": "buchen or verwerfen."
+        },
+        "artikel": {
+          "name": "Item",
+          "description": "Item to book on."
+        },
+        "menge": {
+          "name": "Amount",
+          "description": "Amount in the item's unit."
+        }
+      }
+    },
+    "scan": {
+      "name": "Read pack code",
+      "description": "Evaluate the code of a pack (securPharm Data Matrix or PZN barcode): PZN, expiry, batch and matching items.",
+      "fields": {
+        "text": {
+          "name": "Code",
+          "description": "Content of the code."
+        }
+      }
+    },
+    "rueckgaengig": {
+      "name": "Undo",
+      "description": "Reverse a manual booking of the last 7 days.",
+      "fields": {
+        "buchung": {
+          "name": "Booking",
+          "description": "Booking ID."
+        }
+      }
+    },
+    "einstellungen": {
+      "name": "Settings",
+      "description": "Phones for reminders, push types, quiet hours, lead time and access.",
+      "fields": {
+        "notify": {
+          "name": "Phones",
+          "description": "Notify services as a list."
+        },
+        "push_einnahme": {
+          "name": "Push at intake time",
+          "description": "With Taken, Not taken and Later."
+        },
+        "push_nachbestellen": {
+          "name": "Push to reorder",
+          "description": "When stock should be reordered, is low or empty."
+        },
+        "push_wechsel": {
+          "name": "Push when a change is due",
+          "description": "Sensor, infusion set …"
+        },
+        "ruhe_von": {
+          "name": "Quiet hours from",
+          "description": "No reorder pushes from this hour."
+        },
+        "ruhe_bis": {
+          "name": "Quiet hours until",
+          "description": "… until this hour."
+        },
+        "vorlauf": {
+          "name": "Lead time (days)",
+          "description": "Default lead time for reordering."
+        },
+        "knapp": {
+          "name": "Low from (days)",
+          "description": "Stock counts as low from this many days."
+        },
+        "spaeter_min": {
+          "name": "Later (minutes)",
+          "description": "Remind again after this many minutes."
+        },
+        "link": {
+          "name": "Link",
+          "description": "Page opened when tapping the notification."
+        },
+        "nur_admins": {
+          "name": "Admins only",
+          "description": "Card and services for administrators only."
+        }
+      }
+    },
+    "test_push": {
+      "name": "Test push",
+      "description": "Send a test message to the selected phones.",
+      "fields": {}
+    },
+    "liste": {
+      "name": "List",
+      "description": "All items with stock, coverage and state (for automations).",
+      "fields": {}
+    }
+  }
+}

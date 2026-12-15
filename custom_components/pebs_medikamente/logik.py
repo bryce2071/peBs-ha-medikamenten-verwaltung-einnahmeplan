@@ -1,0 +1,1255 @@
+"""peBs Medikamente – reine Logik ohne Home Assistant (testbar mit ``python -m pytest tests``).
+
+Ein Artikel gehört einer Person: derselbe Artikel für eine andere Person ist ein eigener Artikel mit eigenem Bestand –
+Bestände werden nie zusammengezählt. Verbrauch je Artikel: Einnahmeplan (Uhrzeiten, Menge, Wochentage), fest pro Tag,
+alle n Tage (Wechsel), aus einem Sensor (z. B. Insulin pro Tag) oder nach Bedarf. Daraus folgen Reichweite, „reicht bis“
+und „nachbestellen ab“. Dazu: Menge aus einem Rezept lesen und den passenden Artikel finden, den Code auf der Packung
+lesen (PZN, Verfall, Charge, Seriennummer) und Werte aus einer Antwort von Claude übernehmen.
+
+Zeiten kommen als ``datetime`` mit Zeitzone herein (in Home Assistant ``dt_util.now()``); gerechnet wird in dieser Zone.
+"""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date, datetime, time, timedelta
+import math
+import re
+import secrets
+import unicodedata
+from typing import Any
+
+# ---------------------------------------------------------------- Feste Werte
+
+ARTEN: dict[str, dict[str, Any]] = {
+    "medikament": {"text": "Medikament", "icon": "mdi:pill", "einheit": "Tabletten", "verbrauch": "plan"},
+    "insulin": {"text": "Insulin", "icon": "mdi:bottle-tonic-plus-outline", "einheit": "IE", "verbrauch": "sensor"},
+    "teststreifen": {"text": "Teststreifen", "icon": "mdi:test-tube", "einheit": "Streifen", "verbrauch": "taeglich"},
+    "cgm": {"text": "CGM-Sensor", "icon": "mdi:access-point", "einheit": "Sensoren", "verbrauch": "intervall",
+            "tage": 10},
+    "infusionsset": {"text": "Infusionsset", "icon": "mdi:iv-bag", "einheit": "Sets", "verbrauch": "intervall",
+                     "tage": 3},
+    "reservoir": {"text": "Reservoir / Ampulle", "icon": "mdi:cup-water", "einheit": "Stück", "verbrauch": "intervall",
+                  "tage": 3},
+    "kanuele": {"text": "Pen-Nadeln / Kanülen", "icon": "mdi:needle", "einheit": "Nadeln", "verbrauch": "taeglich"},
+    "lanzette": {"text": "Lanzetten", "icon": "mdi:water", "einheit": "Lanzetten", "verbrauch": "bedarf"},
+    "pflaster": {"text": "Pflaster / Fixierung", "icon": "mdi:bandage", "einheit": "Stück", "verbrauch": "bedarf"},
+    "zubehoer": {"text": "Sonstiges", "icon": "mdi:medical-bag", "einheit": "Stück", "verbrauch": "bedarf"},
+}
+VERBRAUCH = {
+    "plan": "Einnahmeplan", "taeglich": "Fest pro Tag", "intervall": "Wechsel alle paar Tage",
+    "sensor": "Aus einem Sensor", "bedarf": "Nach Bedarf",
+}
+EINHEITEN = ["Tabletten", "Kapseln", "Dragees", "Tropfen", "Hübe", "Beutel", "Zäpfchen", "ml", "IE", "Stück",
+             "Streifen", "Sensoren", "Sets", "Nadeln", "Lanzetten", "Pens", "Ampullen", "Pflaster"]
+EINZAHL = {"Tabletten": "Tablette", "Kapseln": "Kapsel", "Dragees": "Dragee", "Hübe": "Hub", "Sensoren": "Sensor",
+           "Sets": "Set", "Nadeln": "Nadel", "Lanzetten": "Lanzette", "Pens": "Pen", "Ampullen": "Ampulle"}
+MESS = {"ml", "IE"}  # Mengen; alle anderen Einheiten zählen Stück
+WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+STAND_TEXT = {
+    "ok": "reicht", "nachbestellen": "nachbestellen", "knapp": "knapp", "leer": "leer",
+    "unbekannt": "Verbrauch unbekannt", "pausiert": "pausiert", "beendet": "Plan beendet",
+}
+STAND_STUFE = {"nachbestellen": 1, "knapp": 2, "leer": 3}
+STANDARD_VORLAUF = 14
+STANDARD_KNAPP = 5
+MAX_PLAN = 12
+MAX_ARTIKEL = 300
+MAX_VORAUS_TAGE = 730
+NACHHOLEN_TAGE = 30  # so weit holt der Plan nach einem Neustart höchstens nach (< EINNAHMEN_TAGE)
+EINNAHMEN_TAGE = 40
+BUCHUNGEN_TAGE = 400
+BUCHUNGEN_MAX = 6000
+PRUEFEN_MAX = 100
+SERIEN_MAX = 600
+RUECKGAENGIG_TAGE = 7
+STATUS_EINNAHME = ("auto", "genommen", "nicht")
+HAND_ARTEN = ("zugang", "verbraucht", "korrektur", "wechsel", "scan", "rezept_hand")
+
+_ENTITY = re.compile(r"[a-z_]+\.[a-z0-9_]+")
+_PERSON = re.compile(r"person\.[a-z0-9_]+")
+
+
+# ---------------------------------------------------------------- Kleine Hilfen
+
+def neue_id(praefix: str) -> str:
+    return praefix + secrets.token_hex(4)
+
+
+def iso(zp: datetime) -> str:
+    return zp.isoformat(timespec="seconds")
+
+
+def zeitpunkt(wert: Any, tz: Any = None) -> datetime | None:
+    """ISO-Zeitpunkt lesen (ohne Zone: in tz)."""
+    if isinstance(wert, datetime):
+        zp = wert
+    else:
+        t = str(wert or "").strip()
+        if not t:
+            return None
+        try:
+            zp = datetime.fromisoformat(t.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if zp.tzinfo is None and tz is not None:
+        zp = zp.replace(tzinfo=tz)
+    return zp
+
+
+def txt(wert: Any, laenge: int) -> str:
+    return " ".join(str(wert or "").split())[:laenge]
+
+
+def mehrzeilig(wert: Any, laenge: int) -> str:
+    zeilen = [" ".join(z.split()) for z in str(wert or "").replace("\r", "").split("\n")]
+    return "\n".join(zeilen).strip()[:laenge]
+
+
+def zahl(wert: Any, *, minimum: float | None = None, maximum: float | None = None) -> float | None:
+    """Zahl lesen (auch „2,5“); None bei Unsinn oder außerhalb der Grenzen."""
+    if wert is None or isinstance(wert, bool):
+        return None
+    if isinstance(wert, (int, float)):
+        x = float(wert)
+    else:
+        t = str(wert).strip().replace(" ", "").replace("\u00a0", "").replace(",", ".")
+        if not t:
+            return None
+        try:
+            x = float(t)
+        except ValueError:
+            return None
+    if math.isnan(x) or math.isinf(x):
+        return None
+    if (minimum is not None and x < minimum) or (maximum is not None and x > maximum):
+        return None
+    return round(x, 3)
+
+
+def zahl_text(x: Any) -> str:
+    if x is None:
+        return ""
+    x = round(float(x), 2)
+    if x == int(x):
+        return str(int(x))
+    return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def menge_text(menge: Any, einheit: Any) -> str:
+    e = str(einheit or "").strip()
+    try:
+        eins = abs(float(menge)) == 1
+    except (TypeError, ValueError):
+        eins = False
+    if eins and e in EINZAHL:
+        e = EINZAHL[e]
+    return f"{zahl_text(menge)} {e}".strip()
+
+
+def entity_sauber(wert: Any) -> str:
+    t = str(wert or "").strip().lower()
+    return t if _ENTITY.fullmatch(t) and len(t) <= 120 else ""
+
+
+def datum(wert: Any) -> date | None:
+    """Datum lesen: JJJJ-MM-TT, TT.MM.JJJJ, MM/JJJJ bzw. JJJJ-MM (= letzter Tag des Monats)."""
+    if isinstance(wert, datetime):
+        return wert.date()
+    if isinstance(wert, date):
+        return wert
+    t = str(wert or "").strip()
+    if not t:
+        return None
+    tag = None
+    if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?", t):
+        jahr, monat, tag = (int(x) for x in m.groups())
+    elif m := re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})", t):
+        tag, monat, jahr = (int(x) for x in m.groups())
+    elif m := re.fullmatch(r"(\d{1,2})\s*[/.-]\s*(\d{4}|\d{2})", t):
+        monat, jahr = (int(x) for x in m.groups())
+    elif m := re.fullmatch(r"(\d{4})-(\d{1,2})", t):
+        jahr, monat = (int(x) for x in m.groups())
+    else:
+        return None
+    if jahr < 100:
+        jahr += 2000
+    if not 1 <= monat <= 12 or not 1900 <= jahr <= 2200:
+        return None
+    if tag is None:
+        tag = calendar.monthrange(jahr, monat)[1]
+    try:
+        return date(jahr, monat, tag)
+    except ValueError:
+        return None
+
+
+def datum_iso(wert: Any) -> str:
+    d = datum(wert)
+    return d.isoformat() if d else ""
+
+
+def datum_text(d: Any, heute: date | None = None) -> str:
+    """„heute“, „morgen“, „Sa 27.12.“ bzw. mit Jahr, wenn es nicht dieses oder nächstes Jahr ist."""
+    d = datum(d)
+    if d is None:
+        return ""
+    if heute is not None:
+        if d == heute:
+            return "heute"
+        if d == heute + timedelta(days=1):
+            return "morgen"
+        if d == heute - timedelta(days=1):
+            return "gestern"
+    jahr = str(d.year) if heute is not None and d.year != heute.year and abs((d - heute).days) > 180 else ""
+    return f"{WOCHENTAGE[d.weekday()]} {d.day:02d}.{d.month:02d}.{jahr}"
+
+
+def zeit_lesen(wert: Any) -> str:
+    m = re.fullmatch(r"\s*(\d{1,2})[:.](\d{2})\s*(?:uhr)?\s*", str(wert or ""), re.I)
+    if not m:
+        return ""
+    h, mi = int(m.group(1)), int(m.group(2))
+    return f"{h:02d}:{mi:02d}" if h < 24 and mi < 60 else ""
+
+
+def tage_lesen(wert: Any) -> list[int]:
+    """Wochentage (0 = Montag) aus einer Liste oder einem Text „Mo, Mi, Fr“; leer oder alle sieben = täglich."""
+    teile: list[Any]
+    if isinstance(wert, (list, tuple, set)):
+        teile = list(wert)
+    else:
+        teile = [x for x in re.split(r"[\s,;]+", str(wert or "")) if x]
+    aus: set[int] = set()
+    for x in teile:
+        if isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 6:
+            aus.add(x)
+            continue
+        s = str(x).strip()[:2].capitalize()
+        if s in WOCHENTAGE:
+            aus.add(WOCHENTAGE.index(s))
+        elif s.isdigit() and 0 <= int(s) <= 6:
+            aus.add(int(s))
+    return [] if len(aus) in (0, 7) else sorted(aus)
+
+
+def _ascii(text: str) -> str:
+    t = str(text or "").lower().replace("ß", "ss").replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+    return unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+
+
+# ---------------------------------------------------------------- PZN
+
+def pzn_gueltig(pzn: Any) -> bool:
+    """Prüfziffer der PZN (8 Stellen; 7-stellige alte PZN mit führender 0)."""
+    p = str(pzn or "")
+    if not re.fullmatch(r"\d{8}", p):
+        return False
+    pruef = sum(int(p[i]) * (i + 1) for i in range(7)) % 11
+    return pruef != 10 and pruef == int(p[7])
+
+
+def pzn_sauber(wert: Any) -> str:
+    p = re.sub(r"\D", "", str(wert or ""))
+    if len(p) == 7:
+        p = "0" + p
+    return p if pzn_gueltig(p) else ""
+
+
+def pzn_liste(wert: Any) -> list[str]:
+    teile = wert if isinstance(wert, (list, tuple)) else re.split(r"[\s,;/]+", str(wert or ""))
+    aus: list[str] = []
+    for x in teile:
+        p = pzn_sauber(x)
+        if p and p not in aus:
+            aus.append(p)
+    return aus[:10]
+
+
+# ---------------------------------------------------------------- Artikel prüfen
+
+def plan_pruefen(roh: Any) -> tuple[list[dict[str, Any]], str]:
+    """Einnahmeplan: Liste von {zeit „HH:MM“, menge, tage (0 = Montag, leer = täglich)}."""
+    if not isinstance(roh, list):
+        return [], "Bitte mindestens eine Uhrzeit mit Menge eintragen."
+    aus: list[dict[str, Any]] = []
+    for z in roh:
+        if not isinstance(z, dict):
+            continue
+        zeit = zeit_lesen(z.get("zeit"))
+        menge = zahl(z.get("menge"), minimum=0, maximum=1000)
+        if not zeit or not menge:
+            continue
+        tage = tage_lesen(z.get("tage"))
+        gleich = next((s for s in aus if s["zeit"] == zeit and s["tage"] == tage), None)
+        if gleich:
+            gleich["menge"] = round(gleich["menge"] + menge, 3)
+        else:
+            aus.append({"zeit": zeit, "menge": menge, "tage": tage})
+    if not aus:
+        return [], "Bitte mindestens eine Uhrzeit mit Menge eintragen."
+    if len(aus) > MAX_PLAN:
+        return [], f"Höchstens {MAX_PLAN} Uhrzeiten je Artikel."
+    aus.sort(key=lambda s: (s["zeit"], s["tage"]))
+    return aus, ""
+
+
+def verbrauch_pruefen(roh: Any) -> tuple[dict[str, Any], str]:
+    v = roh if isinstance(roh, dict) else {}
+    art = str(v.get("art") or "").strip().lower()
+    if art not in VERBRAUCH:
+        return {}, "Bitte auswählen, wie der Vorrat verbraucht wird."
+    if art == "plan":
+        plan, fehler = plan_pruefen(v.get("plan"))
+        return ({}, fehler) if fehler else ({"art": art, "plan": plan}, "")
+    if art == "taeglich":
+        menge = zahl(v.get("menge"), minimum=0, maximum=10000)
+        if not menge:
+            return {}, "Bitte die Menge pro Tag eintragen."
+        return {"art": art, "menge": menge}, ""
+    if art == "intervall":
+        tage = zahl(v.get("tage"), minimum=0.25, maximum=365)
+        if not tage:
+            return {}, "Bitte eintragen, nach wie vielen Tagen gewechselt wird."
+        menge = zahl(v.get("menge"), minimum=0, maximum=1000) or 1.0
+        return {"art": art, "tage": tage, "menge": menge, "automatisch": bool(v.get("automatisch", True)),
+                "ende_entity": entity_sauber(v.get("ende_entity"))}, ""
+    if art == "sensor":
+        entity = entity_sauber(v.get("entity"))
+        if not entity:
+            return {}, "Bitte den Sensor mit dem Verbrauch auswählen."
+        modus = "schnitt" if str(v.get("modus") or "").strip().lower() == "schnitt" else "tag"
+        zuschlag = zahl(v.get("zuschlag"), minimum=0, maximum=100) or 0.0
+        return {"art": art, "entity": entity, "modus": modus, "zuschlag": zuschlag}, ""
+    return {"art": "bedarf"}, ""
+
+
+def _person(wert: Any) -> tuple[str, str]:
+    p = str(wert or "").strip().lower()
+    if not p or p in ("-", "keine", "haushalt"):
+        return "", ""
+    return (p, "") if _PERSON.fullmatch(p) else ("", "Unbekannte Person.")
+
+
+def _verbrauch_beginnt(a: dict[str, Any], jetzt: datetime) -> None:
+    """Ab jetzt zählen Plan, Tagesmenge und Sensor – nichts rückwirkend abbuchen."""
+    a["plan_seit"] = iso(jetzt)
+    a["taeglich_bis"] = jetzt.date().isoformat()
+    a["sensor_bis"] = jetzt.date().isoformat()
+    a["sensor_tage"] = {}
+
+
+def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: datetime,
+                    personen: set[str] | None = None) -> tuple[dict[str, Any] | None, str, list[str]]:
+    """Artikel anlegen (alt None) oder ändern (nur die übergebenen Felder). → (Artikel, Fehler, Hinweise)."""
+    neu = alt is None
+    a: dict[str, Any] = dict(alt or {})
+    hinweise: list[str] = []
+
+    def hat(k: str) -> bool:
+        return neu or k in roh
+
+    if hat("name"):
+        name = txt(roh.get("name"), 80)
+        if not name:
+            return None, "Bitte einen Namen eintragen.", []
+        a["name"] = name
+    if hat("art"):
+        kat = str(roh.get("art") or "medikament").strip().lower()
+        if kat not in ARTEN:
+            return None, "Unbekannte Kategorie.", []
+        a["art"] = kat
+    kat_info = ARTEN[a["art"]]
+    if hat("person"):
+        person, fehler = _person(roh.get("person"))
+        if fehler:
+            return None, fehler, []
+        if person and personen is not None and person not in personen:
+            hinweise.append("Diese Person gibt es in Home Assistant nicht (mehr).")
+        a["person"] = person
+    if hat("einheit"):
+        a["einheit"] = txt(roh.get("einheit"), 20) or kat_info["einheit"]
+    if hat("packung"):
+        a["packung"] = zahl(roh.get("packung"), minimum=0, maximum=100000) or None
+    if hat("konzentration"):
+        a["konzentration"] = zahl(roh.get("konzentration"), minimum=0, maximum=10000) or None
+    for feld, laenge in (("wirkstoff", 80), ("staerke", 40), ("zweck", 200)):
+        if hat(feld):
+            a[feld] = txt(roh.get(feld), laenge)
+    if hat("notiz"):
+        a["notiz"] = mehrzeilig(roh.get("notiz"), 500)
+    if hat("pzn"):
+        a["pzn"] = pzn_liste(roh.get("pzn"))
+        if str(roh.get("pzn") or "").strip() and not a["pzn"]:
+            hinweise.append("Die PZN stimmt nicht (Prüfziffer) – nicht übernommen.")
+    if hat("verfall"):
+        a["verfall"] = datum_iso(roh.get("verfall"))
+    if hat("bestand_entity"):
+        a["bestand_entity"] = entity_sauber(roh.get("bestand_entity"))
+    if hat("erinnern"):
+        a["erinnern"] = bool(roh.get("erinnern", True))
+    if hat("vorlauf"):
+        v = zahl(roh.get("vorlauf"), minimum=0, maximum=365)
+        a["vorlauf"] = int(v) if v is not None else None
+    if hat("mindestbestand"):
+        a["mindestbestand"] = zahl(roh.get("mindestbestand"), minimum=0, maximum=100000)
+    for feld in ("ab", "bis"):
+        if hat(feld):
+            a[feld] = datum_iso(roh.get(feld))
+    if a.get("ab") and a.get("bis") and a["bis"] < a["ab"]:
+        return None, "„Bis“ liegt vor „Ab“.", []
+    vorher = alt.get("verbrauch") if alt else None
+    if neu or "verbrauch" in roh:
+        roh_v = roh.get("verbrauch")
+        if roh_v is None:
+            roh_v = {"art": "bedarf"}
+        v, fehler = verbrauch_pruefen(roh_v)
+        if fehler:
+            return None, fehler, []
+        a["verbrauch"] = v
+    if neu or a["verbrauch"] != vorher:
+        _verbrauch_beginnt(a, jetzt)
+    if a["verbrauch"]["art"] == "intervall":
+        if "letzter_wechsel" in roh and roh.get("letzter_wechsel"):
+            zp = zeitpunkt(roh.get("letzter_wechsel"), jetzt.tzinfo)
+            if zp is None:
+                d = datum(roh.get("letzter_wechsel"))
+                zp = datetime.combine(d, time(12, 0), tzinfo=jetzt.tzinfo) if d else None
+            if zp is None:
+                return None, "Datum des letzten Wechsels stimmt nicht.", []
+            a["letzter_wechsel"] = iso(min(zp, jetzt))
+        elif not a.get("letzter_wechsel"):
+            a["letzter_wechsel"] = iso(jetzt)
+    if a.get("bestand_entity") and a["verbrauch"]["art"] == "intervall":
+        a["verbrauch"]["automatisch"] = False  # Bestand kommt aus der anderen Integration
+    if neu:
+        a["id"] = neue_id("a")
+        a["erstellt"] = iso(jetzt)
+        a["bestand"] = zahl(roh.get("bestand"), minimum=-100000, maximum=1000000) or 0.0
+        a["pausiert"] = False
+        a["bestellt"] = ""
+        a.setdefault("erinnern", True)
+        a.setdefault("pzn", [])
+    a["geaendert"] = iso(jetzt)
+    return a, "", hinweise
+
+
+def fortsetzen(a: dict[str, Any], jetzt: datetime) -> None:
+    """Pausierten Artikel fortsetzen: nichts für die Pause nachbuchen, Wechsel ab jetzt zählen, wenn überfällig."""
+    a["pausiert"] = False
+    _verbrauch_beginnt(a, jetzt)
+    v = a.get("verbrauch") or {}
+    if v.get("art") == "intervall":
+        letzter = zeitpunkt(a.get("letzter_wechsel"), jetzt.tzinfo)
+        if letzter is None or letzter + timedelta(days=float(v["tage"])) <= jetzt:
+            a["letzter_wechsel"] = iso(jetzt)
+
+
+def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[str, Any]:
+    """Derselbe Artikel für eine andere Person – eigener Bestand (0), gleicher Plan."""
+    roh = {k: a.get(k) for k in ("name", "art", "einheit", "packung", "konzentration", "wirkstoff", "staerke",
+                                 "zweck", "pzn", "erinnern", "vorlauf", "mindestbestand", "ab", "bis")}
+    roh.update(person=person, verbrauch=dict(a.get("verbrauch") or {"art": "bedarf"}), bestand=0)
+    neu, _fehler, _h = artikel_pruefen(roh, None, jetzt=jetzt)
+    assert neu is not None
+    return neu
+
+
+# ---------------------------------------------------------------- Buchungen
+
+def buchen(a: dict[str, Any], menge: float, art: str, *, jetzt: datetime, text: str = "", quelle: str = "",
+           **mehr: Any) -> dict[str, Any]:
+    """Bestand ändern (menge mit Vorzeichen) und die Buchung zurückgeben."""
+    a["bestand"] = round(float(a.get("bestand") or 0) + float(menge), 3)
+    b = {"id": neue_id("b"), "z": iso(jetzt), "artikel": a["id"], "art": art, "menge": round(float(menge), 3),
+         "bestand": a["bestand"], "text": txt(text, 200), "quelle": quelle}
+    b.update({k: v for k, v in mehr.items() if v not in (None, "")})
+    if menge > 0 and art in ("zugang", "rezept", "scan", "rezept_hand"):
+        a["bestellt"] = ""
+    return b
+
+
+def verfall_setzen(a: dict[str, Any], verfall: Any, bestand_vorher: float) -> None:
+    """Frühestes bekanntes Verfallsdatum des Vorrats merken."""
+    neu = datum_iso(verfall)
+    if not neu:
+        return
+    alt = a.get("verfall") or ""
+    a["verfall"] = neu if not alt or bestand_vorher <= 0 else min(alt, neu)
+
+
+def zugang_menge(a: dict[str, Any], *, menge: Any = None, packungen: Any = None) -> tuple[float | None, str]:
+    """Menge eines Zugangs in der Einheit des Artikels: direkt oder Packungen × Packungsgröße."""
+    m = zahl(menge, minimum=0, maximum=1000000)
+    if m:
+        return m, ""
+    p = zahl(packungen, minimum=0, maximum=1000)
+    if p:
+        if not a.get("packung"):
+            return None, "Für Packungen fehlt beim Artikel die Packungsgröße."
+        return round(p * float(a["packung"]), 3), ""
+    return None, "Bitte die Menge oder die Zahl der Packungen eintragen."
+
+
+# ---------------------------------------------------------------- Einnahmeplan
+
+def einnahme_schluessel(artikel_id: str, zp: datetime) -> str:
+    return f"{artikel_id}|{zp:%Y-%m-%d}|{zp:%H:%M}"
+
+
+def gruppe_schluessel(zp: datetime, person: str) -> str:
+    return f"{zp:%Y-%m-%d}|{zp:%H:%M}|{person or '-'}"
+
+
+def schluessel_lesen(key: str) -> tuple[str, str, str] | None:
+    teile = str(key or "").split("|")
+    if len(teile) != 3 or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", teile[1]) or not zeit_lesen(teile[2]):
+        return None
+    return teile[0], teile[1], teile[2]
+
+
+def plan_aktiv(a: dict[str, Any]) -> bool:
+    return (a.get("verbrauch") or {}).get("art") == "plan" and not a.get("pausiert")
+
+
+def plan_termine(a: dict[str, Any], von: datetime, bis: datetime) -> list[tuple[datetime, dict[str, Any]]]:
+    """Einnahmen des Plans mit von < Zeitpunkt ≤ bis – mit Ab/Bis und Wochentagen."""
+    if not plan_aktiv(a) or bis <= von:
+        return []
+    tz = bis.tzinfo
+    ab, ende = datum(a.get("ab")), datum(a.get("bis"))
+    tag, letzter = von.astimezone(tz).date(), bis.astimezone(tz).date()
+    aus: list[tuple[datetime, dict[str, Any]]] = []
+    while tag <= letzter:
+        if (ab is None or tag >= ab) and (ende is None or tag <= ende):
+            for s in a["verbrauch"]["plan"]:
+                if s["tage"] and tag.weekday() not in s["tage"]:
+                    continue
+                h, mi = (int(x) for x in s["zeit"].split(":"))
+                zp = datetime.combine(tag, time(h, mi), tzinfo=tz)
+                if von < zp <= bis:
+                    aus.append((zp, s))
+        tag += timedelta(days=1)
+    aus.sort(key=lambda x: x[0])
+    return aus
+
+
+def plan_faellig(a: dict[str, Any], einnahmen: dict[str, Any], *, bis_vorher: datetime | None,
+                 jetzt: datetime) -> list[tuple[str, datetime, float]]:
+    """Seit dem letzten Lauf fällig gewordene Einnahmen ohne Eintrag (höchstens NACHHOLEN_TAGE zurück)."""
+    tz = jetzt.tzinfo
+    seit = zeitpunkt(a.get("plan_seit"), tz) or jetzt
+    von = max(x for x in (seit, bis_vorher, jetzt - timedelta(days=NACHHOLEN_TAGE)) if x is not None)
+    aus = []
+    for zp, s in plan_termine(a, von, jetzt):
+        key = einnahme_schluessel(a["id"], zp)
+        if key not in einnahmen:
+            aus.append((key, zp, float(s["menge"])))
+    return aus
+
+
+def tag_termine(a: dict[str, Any], tag: date, tz: Any) -> list[tuple[datetime, dict[str, Any]]]:
+    start = datetime.combine(tag, time(0, 0), tzinfo=tz) - timedelta(seconds=1)
+    ende = datetime.combine(tag, time(23, 59), tzinfo=tz)
+    return plan_termine(a, start, ende)
+
+
+def plan_text(a: dict[str, Any]) -> str:
+    """„08:00 1 Tablette · 20:00 ½ … (Mo, Mi, Fr)“."""
+    v = a.get("verbrauch") or {}
+    teile = []
+    for s in v.get("plan") or []:
+        tage = f" ({', '.join(WOCHENTAGE[t] for t in s['tage'])})" if s.get("tage") else ""
+        teile.append(f"{s['zeit']} {menge_text(s['menge'], a.get('einheit'))}{tage}")
+    return " · ".join(teile)
+
+
+def verbrauch_text(a: dict[str, Any]) -> str:
+    v = a.get("verbrauch") or {}
+    art = v.get("art")
+    e = a.get("einheit")
+    if art == "plan":
+        return plan_text(a)
+    if art == "taeglich":
+        return f"{menge_text(v['menge'], e)} pro Tag"
+    if art == "intervall":
+        alle = "jeden Tag" if v["tage"] == 1 else f"alle {zahl_text(v['tage'])} Tage"
+        return f"{menge_text(v['menge'], e)} {alle}" + ("" if v.get("automatisch") else " (Wechsel von Hand)")
+    if art == "sensor":
+        modus = "Tagesmenge" if v.get("modus") == "tag" else "Durchschnitt pro Tag"
+        plus = f" + {zahl_text(v['zuschlag'])} %" if v.get("zuschlag") else ""
+        return f"{modus} aus {v.get('entity')}{plus}"
+    return "nach Bedarf"
+
+
+# ---------------------------------------------------------------- Wechsel (alle n Tage)
+
+def naechster_wechsel(a: dict[str, Any], jetzt: datetime, ende: datetime | None = None) -> datetime | None:
+    v = a.get("verbrauch") or {}
+    if v.get("art") != "intervall":
+        return None
+    if ende is not None:
+        return ende
+    letzter = zeitpunkt(a.get("letzter_wechsel"), jetzt.tzinfo)
+    return (letzter + timedelta(days=float(v["tage"]))) if letzter else None
+
+
+def intervall_faellig(a: dict[str, Any], jetzt: datetime) -> list[datetime]:
+    """Automatische Wechsel seit dem letzten (höchstens 30 nachholen)."""
+    v = a.get("verbrauch") or {}
+    if v.get("art") != "intervall" or not v.get("automatisch") or a.get("pausiert") or a.get("bestand_entity"):
+        return []
+    letzter = zeitpunkt(a.get("letzter_wechsel"), jetzt.tzinfo)
+    if letzter is None:
+        return []
+    schritt = timedelta(days=float(v["tage"]))
+    aus = []
+    zp = letzter + schritt
+    while zp <= jetzt and len(aus) < 30:
+        aus.append(zp)
+        zp += schritt
+    return aus
+
+
+def wechsel_von_hand(a: dict[str, Any], buchungen: list[dict[str, Any]], jetzt: datetime) -> dict[str, Any] | None:
+    """„Gewechselt“: Hat der Zeitplan diesen Wechsel schon abgebucht (seit dem letzten Wechsel von Hand und nicht
+    länger als ein halbes Intervall her), bestätigt der Tipp ihn nur – sonst wird jetzt abgebucht.
+    Gibt die schon gebuchte automatische Buchung zurück (oder None)."""
+    v = a.get("verbrauch") or {}
+    halb = timedelta(days=float(v.get("tage") or 1) / 2)
+    for b in reversed(buchungen):
+        if b.get("artikel") != a["id"] or b.get("art") != "wechsel" or b.get("storniert"):
+            continue
+        if b.get("quelle") != "automatisch" or b.get("bestaetigt"):
+            return None
+        zp = zeitpunkt(b.get("z"), jetzt.tzinfo)
+        return b if zp is not None and jetzt - zp <= halb else None
+    return None
+
+
+# ---------------------------------------------------------------- Sensor (z. B. Insulin)
+
+def sensor_merken(a: dict[str, Any], wert: Any, jetzt: datetime) -> bool:
+    """Tagesmenge (Modus „tag“): höchsten Wert des Tages merken. True, wenn sich etwas geändert hat."""
+    v = a.get("verbrauch") or {}
+    if v.get("art") != "sensor" or v.get("modus") != "tag" or a.get("pausiert"):
+        return False
+    x = zahl(wert, minimum=0, maximum=100000)
+    if x is None:
+        return False
+    tage = a.setdefault("sensor_tage", {})
+    heute = jetzt.date().isoformat()
+    if x > float(tage.get(heute) or 0):
+        tage[heute] = x
+        return True
+    return False
+
+
+def sensor_abschliessen(a: dict[str, Any], wert: Any, jetzt: datetime) -> list[tuple[str, float]]:
+    """Abgelaufene Tage abbuchen → [(Tag, Menge)]. „tag“: höchster Wert je Tag; „schnitt“: Wert pro Tag."""
+    v = a.get("verbrauch") or {}
+    if v.get("art") != "sensor" or a.get("pausiert"):
+        return []
+    faktor = 1 + float(v.get("zuschlag") or 0) / 100
+    heute = jetzt.date()
+    bis = datum(a.get("sensor_bis")) or heute
+    aus: list[tuple[str, float]] = []
+    tage = a.setdefault("sensor_tage", {})
+    if v.get("modus") == "schnitt":
+        x = zahl(wert, minimum=0, maximum=100000)
+        tag = bis + timedelta(days=1)
+        while tag < heute and x is not None and len(aus) < NACHHOLEN_TAGE:
+            aus.append((tag.isoformat(), round(x * faktor, 3)))
+            tag += timedelta(days=1)
+    else:
+        for t in sorted(tage):
+            d = datum(t)
+            if d is not None and bis < d < heute:
+                aus.append((t, round(float(tage[t]) * faktor, 3)))
+    if heute - timedelta(days=1) > bis:
+        a["sensor_bis"] = (heute - timedelta(days=1)).isoformat()
+    for t in [t for t in tage if (datum(t) or heute) < heute - timedelta(days=14)]:
+        tage.pop(t, None)
+    return aus
+
+
+def taeglich_faellig(a: dict[str, Any], jetzt: datetime) -> list[str]:
+    """Fest pro Tag: abgebucht wird zu Beginn jedes Tages (für diesen Tag)."""
+    v = a.get("verbrauch") or {}
+    if v.get("art") != "taeglich" or a.get("pausiert"):
+        return []
+    heute = jetzt.date()
+    bis = datum(a.get("taeglich_bis")) or heute
+    bis = max(bis, heute - timedelta(days=NACHHOLEN_TAGE))
+    aus = []
+    tag = bis + timedelta(days=1)
+    while tag <= heute:
+        aus.append(tag.isoformat())
+        tag += timedelta(days=1)
+    return aus
+
+
+# ---------------------------------------------------------------- Reichweite
+
+def verlauf_pro_tag(buchungen: list[dict[str, Any]], artikel_id: str, jetzt: datetime,
+                    tage: int = 90) -> float | None:
+    """Verbrauch pro Tag aus den Buchungen (nach Bedarf): braucht mindestens zwei Verbräuche über 14 Tage."""
+    grenze = jetzt - timedelta(days=tage)
+    werte = []
+    for b in buchungen:
+        if b.get("artikel") != artikel_id or b.get("storniert") or float(b.get("menge") or 0) >= 0:
+            continue
+        if b.get("art") not in ("verbraucht", "einnahme", "taeglich", "sensor", "wechsel"):
+            continue
+        zp = zeitpunkt(b.get("z"), jetzt.tzinfo)
+        if zp is not None and zp >= grenze:
+            werte.append((zp, -float(b["menge"])))
+    if len(werte) < 2:
+        return None
+    erste = min(z for z, _m in werte)
+    spanne = max(14.0, (jetzt - erste).total_seconds() / 86400)
+    if (jetzt - erste).days < 14:
+        return None
+    return round(sum(m for _z, m in werte) / spanne, 4)
+
+
+def tagesverbrauch(a: dict[str, Any], *, jetzt: datetime, sensorwert: Any = None,
+                   buchungen: list[dict[str, Any]] | None = None) -> tuple[float | None, str]:
+    """Verbrauch pro Tag und woher er kommt: plan, fest, intervall, sensor, verlauf."""
+    v = a.get("verbrauch") or {}
+    art = v.get("art")
+    if art == "plan":
+        summe = sum(float(s["menge"]) * (len(s["tage"]) or 7) / 7 for s in v.get("plan") or [])
+        return (round(summe, 4) or None), "plan"
+    if art == "taeglich":
+        return float(v["menge"]), "fest"
+    if art == "intervall":
+        return round(float(v["menge"]) / float(v["tage"]), 4), "intervall"
+    if art == "sensor":
+        faktor = 1 + float(v.get("zuschlag") or 0) / 100
+        if v.get("modus") == "schnitt":
+            x = zahl(sensorwert, minimum=0)
+            if x:
+                return round(x * faktor, 3), "sensor"
+        else:
+            heute = jetzt.date()
+            werte = [float(w) for t, w in (a.get("sensor_tage") or {}).items()
+                     if (d := datum(t)) is not None and heute - timedelta(days=8) <= d < heute and float(w) > 0]
+            if werte:
+                return round(sum(werte) / len(werte) * faktor, 3), "sensor"
+    rate = verlauf_pro_tag(buchungen or [], a.get("id", ""), jetzt)
+    return (rate, "verlauf") if rate else (None, "")
+
+
+def _plan_leer_am(a: dict[str, Any], bestand: float, jetzt: datetime) -> date | None:
+    """Erster Tag, dessen Einnahmen der Vorrat nicht mehr ganz deckt; None = reicht bis zum Planende."""
+    v = a["verbrauch"]
+    heute = jetzt.date()
+    ab, ende = datum(a.get("ab")), datum(a.get("bis"))
+    rest = bestand
+    for i in range(MAX_VORAUS_TAGE + 1):
+        tag = heute + timedelta(days=i)
+        if ende is not None and tag > ende:
+            return None
+        if ab is not None and tag < ab:
+            continue
+        bedarf = 0.0
+        for s in v["plan"]:
+            if s["tage"] and tag.weekday() not in s["tage"]:
+                continue
+            h, mi = (int(x) for x in s["zeit"].split(":"))
+            if i == 0 and time(h, mi) <= jetzt.time().replace(second=0, microsecond=0):
+                continue
+            bedarf += float(s["menge"])
+        if bedarf <= 0:
+            continue
+        if rest + 1e-9 < bedarf:
+            return tag
+        rest -= bedarf
+    return heute + timedelta(days=MAX_VORAUS_TAGE + 1)
+
+
+def reichweite(a: dict[str, Any], *, jetzt: datetime, bestand: float | None = None, sensorwert: Any = None,
+               ende: datetime | None = None, buchungen: list[dict[str, Any]] | None = None,
+               vorlauf: int = STANDARD_VORLAUF, knapp: int = STANDARD_KNAPP) -> dict[str, Any]:
+    """Wie lange reicht der Vorrat, ab wann nachbestellen, Stand (ok, nachbestellen, knapp, leer, unbekannt,
+    pausiert, beendet) und ein kurzer Text."""
+    heute = jetzt.date()
+    b = float(a.get("bestand") or 0) if bestand is None else float(bestand)
+    v = a.get("verbrauch") or {}
+    art = v.get("art")
+    vorlauf = int(a["vorlauf"]) if a.get("vorlauf") is not None else int(vorlauf)
+    aus: dict[str, Any] = {"bestand": round(b, 3), "tage": None, "reicht_bis": "", "nachbestellen_ab": "",
+                           "pro_tag": None, "quelle": "", "naechster_wechsel": ""}
+    if a.get("pausiert"):
+        return aus | {"stand": "pausiert", "text": "pausiert"}
+    ende_plan = datum(a.get("bis"))
+    if art == "plan" and ende_plan is not None and ende_plan < heute:
+        return aus | {"stand": "beendet", "text": f"Plan endete {datum_text(ende_plan, heute)}"}
+    pro_tag, quelle = tagesverbrauch(a, jetzt=jetzt, sensorwert=sensorwert, buchungen=buchungen)
+    aus.update(pro_tag=pro_tag, quelle=quelle)
+    reicht_bis: date | None = None
+    bis_planende = False
+    if art == "plan" and pro_tag:
+        leer_am = _plan_leer_am(a, b, jetzt)
+        if leer_am is None:
+            bis_planende = True
+        else:
+            reicht_bis = leer_am - timedelta(days=1)
+    elif art == "intervall":
+        naechster = naechster_wechsel(a, jetzt, ende) or jetzt
+        aus["naechster_wechsel"] = iso(naechster)
+        stueck = math.floor(max(b, 0) / float(v["menge"]) + 1e-9)
+        reicht_bis = (naechster + timedelta(days=float(v["tage"]) * stueck)).date()
+    elif art == "sensor" and pro_tag:
+        heute_schon = 0.0
+        if v.get("modus") == "tag":
+            heute_schon = float((a.get("sensor_tage") or {}).get(heute.isoformat()) or 0) * \
+                (1 + float(v.get("zuschlag") or 0) / 100)
+        rest = b - max(heute_schon, pro_tag)
+        reicht_bis = heute + timedelta(days=math.floor(rest / pro_tag + 1e-9)) if rest >= 0 else \
+            heute - timedelta(days=1)
+    elif pro_tag:
+        reicht_bis = heute + timedelta(days=math.floor(max(b, 0) / pro_tag + 1e-9))
+    mindest = a.get("mindestbestand")
+    unter_mindest = mindest is not None and b <= float(mindest)
+    if bis_planende:
+        text = f"reicht bis zum Planende ({datum_text(ende_plan, heute)})" if ende_plan else "reicht"
+        stand = "nachbestellen" if unter_mindest else "ok"
+        return aus | {"stand": stand, "text": text}
+    if b <= 0:
+        text = "leer"
+        if reicht_bis is not None:
+            aus.update(tage=max((reicht_bis - heute).days, -1), reicht_bis=reicht_bis.isoformat())
+            if art == "intervall" and reicht_bis >= heute:
+                text = f"kein Vorrat – nächster Wechsel {datum_text(reicht_bis, heute)}"
+        return aus | {"stand": "leer", "text": text}
+    if reicht_bis is None:
+        stand = "nachbestellen" if unter_mindest else "unbekannt"
+        text = f"unter dem Mindestbestand ({zahl_text(mindest)})" if unter_mindest else \
+            "Verbrauch noch unbekannt"
+        return aus | {"stand": stand, "text": text}
+    tage = (reicht_bis - heute).days
+    ab = reicht_bis - timedelta(days=vorlauf)
+    aus.update(tage=tage, reicht_bis=reicht_bis.isoformat(), nachbestellen_ab=ab.isoformat())
+    if tage < 0:
+        text = "reicht heute nicht mehr"
+    elif tage == 0:
+        text = "reicht nur noch heute"
+    elif tage == 1:
+        text = "reicht bis morgen"
+    else:
+        text = f"reicht bis {datum_text(reicht_bis, heute)} ({tage} Tage)"
+    if tage <= knapp:
+        stand = "knapp"
+    elif heute >= ab or unter_mindest:
+        stand = "nachbestellen"
+    else:
+        stand = "ok"
+    return aus | {"stand": stand, "text": text}
+
+
+# ---------------------------------------------------------------- Meldungen zum Nachbestellen
+
+def nachbestell_meldungen(liste: list[dict[str, Any]], gemeldet: dict[str, Any]) -> tuple[list[dict[str, Any]],
+                                                                                         list[str]]:
+    """Neu zu meldende Artikel (Stufe nachbestellen < knapp < leer; „nachbestellen“ nicht, wenn bestellt) und
+    Schlüssel, die wieder frei werden (Vorrat wieder ausreichend). liste: Anzeigen mit id, stand, bestellt."""
+    neu, frei = [], []
+    for a in liste:
+        stufe = STAND_STUFE.get(a.get("stand"), 0)
+        for name, s in STAND_STUFE.items():
+            key = f"nb:{a['id']}:{name}"
+            if s > stufe and key in gemeldet:
+                frei.append(key)
+        if not stufe:
+            continue
+        key = f"nb:{a['id']}:{a['stand']}"
+        if key in gemeldet or (a["stand"] == "nachbestellen" and a.get("bestellt")):
+            continue
+        neu.append(a)
+    return neu, frei
+
+
+def in_ruhezeit(jetzt: datetime, von: int, bis: int) -> bool:
+    h = jetzt.hour
+    if von == bis:
+        return False
+    return (von <= h or h < bis) if von > bis else (von <= h < bis)
+
+
+# ---------------------------------------------------------------- Rezept → Bestand
+
+_EINHEIT_WORT = {
+    "st": "Stück", "stk": "Stück", "stck": "Stück", "stueck": "Stück", "stuck": "Stück", "tbl": "Tabletten",
+    "tabl": "Tabletten", "tabletten": "Tabletten", "tablette": "Tabletten", "filmtabletten": "Tabletten",
+    "ftbl": "Tabletten", "ftab": "Tabletten", "retardtabletten": "Tabletten", "brausetabletten": "Tabletten",
+    "kps": "Kapseln", "kap": "Kapseln", "kapseln": "Kapseln", "hartkapseln": "Kapseln", "weichkapseln": "Kapseln",
+    "drg": "Dragees", "dragees": "Dragees", "ml": "ml", "ie": "IE", "i.e.": "IE", "einheiten": "IE",
+    "sensoren": "Sensoren", "sensor": "Sensoren", "streifen": "Streifen", "teststreifen": "Streifen",
+    "sets": "Sets", "set": "Sets", "infusionssets": "Sets", "nadeln": "Nadeln", "pennadeln": "Nadeln",
+    "kanuelen": "Nadeln", "lanzetten": "Lanzetten", "pens": "Pens", "pen": "Pens", "fertigpens": "Pens",
+    "amp": "Ampullen", "ampullen": "Ampullen", "patronen": "Ampullen", "beutel": "Beutel", "pflaster": "Pflaster",
+    "reservoirs": "Stück", "reservoire": "Stück", "hub": "Hübe", "huebe": "Hübe", "hube": "Hübe",
+    "zaepfchen": "Zäpfchen", "suppositorien": "Zäpfchen",
+}
+_PACKUNG_WORT = {"op", "packung", "packungen", "pck", "pkg", "schachtel", "schachteln", "originalpackung"}
+_ZAHL = r"(\d+(?:[.,]\d+)?)"
+_MENGE = r"(?<![a-zäöüß0-9.,])" + _ZAHL  # nicht „G7“, „B12“
+_WORT = r"([a-zäöüß.]+)"
+
+
+def _einheit_wort(wort: str) -> str:
+    w = _ascii(wort).strip(".")
+    if w in ("i.e", "i.e."):
+        return "IE"
+    return _EINHEIT_WORT.get(w, "")
+
+
+def menge_lesen(text: Any) -> dict[str, Any]:
+    """Menge aus einem Rezept („3 x 100 St“, „N3“, „5x3 ml“, „2 OP à 50 Stück“, „50 Teststreifen“) →
+    {packungen, je, einheit, norm} (fehlende Teile None)."""
+    t = " " + str(text or "").lower().replace("×", "x").replace("à", " x ").replace("á", " x ") + " "
+    aus: dict[str, Any] = {"packungen": None, "je": None, "einheit": None, "norm": None}
+    if m := re.search(r"\bn\s?([123])\b", t):
+        aus["norm"] = f"N{m.group(1)}"
+    if m := re.search(_MENGE + r"\s*" + _WORT + r"?\s*x\s*" + _ZAHL + r"\s*" + _WORT + r"?", t):
+        p, w1, je, w2 = m.groups()
+        aus["packungen"] = zahl(p)
+        aus["je"] = zahl(je)
+        aus["einheit"] = _einheit_wort(w2 or "") or _einheit_wort(w1 or "") or None
+        return aus
+    for m in re.finditer(_MENGE + r"\s*" + _WORT, t):
+        wert, wort = m.groups()
+        w = _ascii(wort).strip(".")
+        if w in _PACKUNG_WORT:
+            aus["packungen"] = zahl(wert)
+            continue
+        e = _einheit_wort(wort)
+        if e and aus["je"] is None:
+            aus["je"] = zahl(wert)
+            aus["einheit"] = e
+    return aus
+
+
+def menge_umrechnen(gelesen: dict[str, Any], a: dict[str, Any]) -> float | None:
+    """Gelesene Rezeptmenge in die Einheit des Artikels umrechnen (Stück, ml, IE mit Konzentration)."""
+    packungen = float(gelesen.get("packungen") or 1)
+    je, e = gelesen.get("je"), gelesen.get("einheit")
+    ziel = a.get("einheit") or ""
+    if je and e in MESS and ziel not in MESS and gelesen.get("packungen"):
+        return round(packungen, 3)  # „5 x 3 ml“ für einen Artikel in Pens: 5 Stück
+    if je:
+        menge = packungen * float(je)
+        if e == ziel or (e and e not in MESS and ziel not in MESS):
+            return round(menge, 3)
+        if e == "ml" and ziel == "IE":
+            return round(menge * float(a.get("konzentration") or 100), 3)
+        if e == "IE" and ziel == "ml":
+            return round(menge / float(a.get("konzentration") or 100), 3)
+        if e is None and ziel not in MESS:
+            return round(menge, 3)
+    if a.get("packung"):
+        return round(packungen * float(a["packung"]), 3)
+    return None
+
+
+_FUELL = {
+    "mg", "ml", "st", "stk", "stueck", "tabl", "tabletten", "filmtabletten", "ftbl", "tbl", "kapseln", "kps",
+    "hartkapseln", "weichkapseln", "retardtabletten", "retard", "brausetabletten", "packung", "x", "zu", "je",
+    "mit", "und", "fuer", "loesung", "injektionsloesung", "fertigpen", "durchstechflasche", "patrone", "patronen",
+    "ampullen", "dosis", "tropfen", "spray", "salbe", "creme", "beutel", "dragees", "einheiten", "pharma",
+    "magensaftresistente", "ueberzogene", "teilbar", "teilbare", "originalpackung", "rezept", "kassenrezept",
+    "privatrezept",
+}
+
+
+def _woerter(text: Any) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", _ascii(text)) if len(w) >= 4 and not w.isdigit() and w not in _FUELL}
+
+
+def _staerken(text: Any) -> set[str]:
+    t = _ascii(text).replace(",", ".")
+    aus = set()
+    for wert, einheit in re.findall(r"(\d+(?:\.\d+)?)\s*(mg|mcg|ug|g|ie|i\.e\.|%|mmol|mikrogramm)(?![a-z])", t):
+        e = {"mcg": "ug", "mikrogramm": "ug", "i.e.": "ie"}.get(einheit, einheit)
+        aus.add(f"{float(wert):g}{e}")
+    return aus
+
+
+def person_finden(fuer: Any, personen: dict[str, str]) -> str:
+    """Person zu „für …“ auf dem Rezept: der Vorname muss passen (in einer Familie ist der Nachname oft gleich);
+    weitere gleiche Wörter entscheiden zwischen gleichen Vornamen. Nur eindeutige Treffer."""
+    woerter = {w for w in re.split(r"[^a-z]+", _ascii(fuer)) if len(w) >= 2}
+    if not woerter:
+        return ""
+    wertung = []
+    for pid, name in personen.items():
+        teile = [w for w in re.split(r"[^a-z]+", _ascii(name)) if len(w) >= 2]
+        if teile and teile[0] in woerter:
+            wertung.append((1 + len(woerter & set(teile[1:])), pid))
+    wertung.sort(reverse=True)
+    if not wertung or (len(wertung) > 1 and wertung[1][0] == wertung[0][0]):
+        return ""
+    return wertung[0][1]
+
+
+def artikel_wertung(rezept: dict[str, Any], a: dict[str, Any]) -> int:
+    """Wie gut passt ein Artikel zu einem Rezept (0 = gar nicht)."""
+    pzn = pzn_sauber(rezept.get("pzn"))
+    if pzn and pzn in (a.get("pzn") or []):
+        return 20
+    r_text = rezept.get("medikament") or ""
+    a_text = " ".join(str(a.get(k) or "") for k in ("name", "wirkstoff"))
+    gemeinsam = _woerter(r_text) & _woerter(a_text)
+    if not gemeinsam:
+        return 0
+    rs, as_ = _staerken(r_text), _staerken(a_text + " " + str(a.get("staerke") or ""))
+    if rs and as_ and not rs & as_:
+        return 0
+    return 3 * len(gemeinsam) + (2 if rs & as_ else 0)
+
+
+def rezept_zuordnen(rezept: dict[str, Any], artikel: list[dict[str, Any]],
+                    personen: dict[str, str]) -> dict[str, Any]:
+    """Passenden Artikel und Menge zu einem eingelösten Rezept finden.
+    → {artikel: id|"", menge: float|None, sicher: bool, vorschlaege: [ids], person: id|"", gelesen}"""
+    person = person_finden(rezept.get("fuer"), personen)
+    gelesen = menge_lesen(rezept.get("menge"))
+    aus_name = menge_lesen(rezept.get("medikament"))
+    if gelesen["je"] is None and aus_name["je"] is not None:
+        gelesen.update(je=aus_name["je"], einheit=aus_name["einheit"],
+                       packungen=gelesen["packungen"] or aus_name["packungen"])
+    gelesen["norm"] = gelesen["norm"] or aus_name["norm"]
+    kandidaten = [a for a in artikel if not (person and a.get("person") != person)]
+    wertung = sorted(((artikel_wertung(rezept, a), a) for a in kandidaten), key=lambda x: -x[0])
+    wertung = [(w, a) for w, a in wertung if w > 0]
+    aus: dict[str, Any] = {"artikel": "", "menge": None, "sicher": False, "person": person, "gelesen": gelesen,
+                           "vorschlaege": [a["id"] for _w, a in wertung[:5]]}
+    if not wertung:
+        return aus
+    beste, a = wertung[0]
+    eindeutig = len(wertung) == 1 or wertung[1][0] < beste
+    aus["artikel"] = a["id"]
+    aus["menge"] = menge_umrechnen(gelesen, a)
+    aus["sicher"] = bool(eindeutig and beste >= 3 and aus["menge"])
+    return aus
+
+
+# ---------------------------------------------------------------- Code auf der Packung
+
+GS, RS, EOT = "\x1d", "\x1e", "\x04"
+_GS1_FEST = {"00": 18, "01": 14, "02": 14, "11": 6, "12": 6, "13": 6, "15": 6, "16": 6, "17": 6, "20": 2}
+_GS1_VAR3 = ("240", "241", "710", "711", "712", "713", "714", "715")
+_GS1_VAR2 = ("10", "21", "22", "30", "37", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99")
+
+
+def _yymmdd(t: str) -> str:
+    if not re.fullmatch(r"\d{6}", t or ""):
+        return ""
+    jahr, monat, tag = 2000 + int(t[:2]), int(t[2:4]), int(t[4:6])
+    if not 1 <= monat <= 12:
+        return ""
+    if tag == 0:
+        tag = calendar.monthrange(jahr, monat)[1]
+    try:
+        return date(jahr, monat, tag).isoformat()
+    except ValueError:
+        return ""
+
+
+def _pzn_aus_gtin(gtin: str) -> str:
+    g = gtin[-13:] if len(gtin) == 14 and gtin.startswith("0") else gtin
+    if len(g) == 13 and g.startswith("4150"):
+        return pzn_sauber(g[4:12])
+    return ""
+
+
+def code_lesen(text: Any) -> dict[str, Any]:
+    """Data-Matrix-Code einer Arzneimittelpackung (securPharm: IFA-Format „[)>␞06…“ oder GS1) bzw. PZN-Strichcode
+    → {pzn, verfall, charge, seriennummer, gtin, format}."""
+    t = str(text or "")
+    aus = {"pzn": "", "verfall": "", "charge": "", "seriennummer": "", "gtin": "", "format": ""}
+    if t[:3] in ("]d2", "]C1", "]Q3", "]e0"):
+        t = t[3:]
+    if "[)>" in t:
+        rumpf = t.split("[)>", 1)[1].lstrip(RS)
+        if rumpf.startswith("06"):
+            rumpf = rumpf[2:]
+        rumpf = rumpf.split(RS)[0].replace(EOT, "")
+        for feld in (f.strip() for f in rumpf.split(GS)):
+            if feld.startswith("9N"):
+                ppn = feld[2:]
+                if ppn.startswith("11") and len(ppn) >= 10:
+                    aus["pzn"] = pzn_sauber(ppn[2:10])
+            elif feld.startswith("1T"):
+                aus["charge"] = feld[2:22]
+            elif feld.startswith("8P"):
+                aus["gtin"] = feld[2:16]
+                aus["pzn"] = aus["pzn"] or _pzn_aus_gtin(aus["gtin"])
+            elif re.fullmatch(r"D\d{6}", feld):
+                aus["verfall"] = _yymmdd(feld[1:])
+            elif feld.startswith("S") and len(feld) > 1:
+                aus["seriennummer"] = feld[1:21]
+        aus["format"] = "ifa"
+        return aus
+    roh = t.lstrip(GS)
+    if re.match(r"(01\d{14}|17\d{6}|10|21|710)", roh):
+        i = 0
+        while i < len(roh):
+            if roh[i] == GS:
+                i += 1
+                continue
+            ai = roh[i:i + 2]
+            if ai in _GS1_FEST:
+                wert = roh[i + 2:i + 2 + _GS1_FEST[ai]]
+                i += 2 + _GS1_FEST[ai]
+            else:
+                ai = roh[i:i + 3] if roh[i:i + 3] in _GS1_VAR3 else ai
+                if ai not in _GS1_VAR2 and ai not in _GS1_VAR3:
+                    break
+                ende = roh.find(GS, i + len(ai))
+                wert = roh[i + len(ai):ende if ende >= 0 else len(roh)]
+                i = ende + 1 if ende >= 0 else len(roh)
+            if ai == "01":
+                aus["gtin"] = wert
+                aus["pzn"] = aus["pzn"] or _pzn_aus_gtin(wert)
+            elif ai == "17":
+                aus["verfall"] = _yymmdd(wert)
+            elif ai == "10":
+                aus["charge"] = wert[:20]
+            elif ai == "21":
+                aus["seriennummer"] = wert[:20]
+            elif ai == "710":
+                aus["pzn"] = pzn_sauber(wert) or aus["pzn"]
+        aus["format"] = "gs1"
+        return aus
+    if m := re.search(r"(?:pzn\s*[-:]?\s*|-)?(\d{7,8})\b", t, re.I):
+        aus["pzn"] = pzn_sauber(m.group(1))
+        aus["format"] = "pzn" if aus["pzn"] else ""
+    return aus
+
+
+def scan_zuordnen(code: dict[str, Any], artikel: list[dict[str, Any]]) -> list[str]:
+    """Artikel mit dieser PZN (für jede Person einer)."""
+    pzn = code.get("pzn")
+    return [a["id"] for a in artikel if pzn and pzn in (a.get("pzn") or [])]
+
+
+# ---------------------------------------------------------------- Antwort von Claude
+
+_ANTWORT = {
+    "name": ("name", "praeparat", "handelsname", "produkt", "arzneimittel", "medikament"),
+    "packung": ("packungsgroesse", "packung", "inhalt", "packungsinhalt", "menge"),
+    "wirkstoff": ("wirkstoff", "wirkstoffe"),
+    "staerke": ("staerke", "wirkstaerke", "dosisstaerke"),
+    "zweck": ("anwendungsgebiet", "anwendungsgebiete", "anwendung", "zweck", "indikation", "wofuer"),
+    "pzn": ("pzn",),
+}
+NACHSCHLAGEN_TEXT = (
+    "Bitte schlag zu diesem Artikel nach (Packungsbeilage, Hersteller- oder Apothekenseiten): Packungsgröße mit "
+    "Einheit, Wirkstoff, Stärke und Anwendungsgebiet. Antworte zuerst genau mit diesen Zeilen:\n"
+    "Name: …\nPackungsgröße: <Zahl> <Einheit, z. B. Tabletten, Stück, ml, IE>\nWirkstoff: …\nStärke: …\n"
+    "Anwendungsgebiet: … (ein Satz)\nPZN: … (falls bekannt)\n"
+    "Darunter kurz, woher die Angaben stammen. Nichts erfinden – was du nicht sicher findest, weglassen."
+)
+
+
+def antwort_werte(text: Any) -> dict[str, Any]:
+    """Zeilen „Packungsgröße: 100 Tabletten“, „Wirkstoff: …“ usw. aus Claudes Antwort lesen."""
+    aus: dict[str, Any] = {}
+    for zeile in str(text or "").splitlines():
+        z = zeile.strip().lstrip("-*•· ").replace("**", "").replace("__", "").strip()
+        m = re.match(r"([A-Za-zÄÖÜäöüß /-]{2,30}?)\s*:\s*(.+)$", z)
+        if not m:
+            continue
+        schluessel = re.sub(r"[^a-z]", "", _ascii(m.group(1)))
+        wert = m.group(2).strip().strip("*").strip()
+        if not wert or wert in ("…", "...", "-", "–", "unbekannt", "nicht bekannt"):
+            continue
+        for feld, namen in _ANTWORT.items():
+            if schluessel in namen and feld not in aus:
+                aus[feld] = wert[:200]
+    if "packung" in aus:
+        gelesen = menge_lesen(aus.pop("packung"))
+        if gelesen["je"]:
+            aus["packung"] = round(float(gelesen["packungen"] or 1) * float(gelesen["je"]), 3)
+            if gelesen["einheit"]:
+                aus["einheit"] = gelesen["einheit"]
+    if "pzn" in aus:
+        p = pzn_liste(aus["pzn"])
+        if p:
+            aus["pzn"] = p
+        else:
+            aus.pop("pzn")
+    if "zweck" in aus:
+        aus["zweck"] = aus["zweck"][:200]
+    return aus
+
+
+# ---------------------------------------------------------------- Heute
+
+def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt: datetime) -> list[dict[str, Any]]:
+    """Einnahmen von heute (geplant, erledigt) und von gestern, die noch nicht bestätigt sind."""
+    tz = jetzt.tzinfo
+    heute, gestern = jetzt.date(), jetzt.date() - timedelta(days=1)
+    aus = []
+    for a in artikel:
+        if not plan_aktiv(a):
+            continue
+        seit = zeitpunkt(a.get("plan_seit"), tz)
+        for tag in (gestern, heute):
+            for zp, s in tag_termine(a, tag, tz):
+                key = einnahme_schluessel(a["id"], zp)
+                e = einnahmen.get(key) or {}
+                if not e and seit is not None and zp <= seit:
+                    continue  # vor Beginn des Plans
+                status = e.get("status") or ("geplant" if zp > jetzt else "offen")
+                if tag == gestern and status not in ("auto", "offen"):
+                    continue
+                aus.append({"key": key, "artikel": a["id"], "zeit": zp.strftime("%H:%M"), "datum": tag.isoformat(),
+                            "zp": iso(zp), "menge": float(e.get("menge") or s["menge"]), "status": status,
+                            "person": a.get("person") or "", "gruppe": gruppe_schluessel(zp, a.get("person") or ""),
+                            "erinnern": e.get("erinnern") or ""})
+    aus.sort(key=lambda x: (x["zp"], x["person"]))
+    return aus
+
+
+def wechsel_liste(artikel: list[dict[str, Any]], jetzt: datetime,
+                  enden: dict[str, datetime | None] | None = None) -> list[dict[str, Any]]:
+    """Wechsel (alle n Tage), die heute fällig oder überfällig sind."""
+    aus = []
+    morgen = datetime.combine(jetzt.date() + timedelta(days=1), time(0, 0), tzinfo=jetzt.tzinfo)
+    for a in artikel:
+        v = a.get("verbrauch") or {}
+        if v.get("art") != "intervall" or a.get("pausiert"):
+            continue
+        zp = naechster_wechsel(a, jetzt, (enden or {}).get(a["id"]))
+        if zp is not None and zp < morgen:
+            aus.append({"artikel": a["id"], "zp": iso(zp), "ueberfaellig": zp < jetzt - timedelta(hours=12),
+                        "person": a.get("person") or ""})
+    return aus
+
+
+# ---------------------------------------------------------------- Aufräumen
+
+def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
+    tz = jetzt.tzinfo
+    grenze = (jetzt - timedelta(days=EINNAHMEN_TAGE)).date().isoformat()
+    for key in [k for k in daten["einnahmen"] if (schluessel_lesen(k) or ("", "0000", ""))[1] < grenze]:
+        daten["einnahmen"].pop(key, None)
+    alt = jetzt - timedelta(days=BUCHUNGEN_TAGE)
+    daten["buchungen"] = [b for b in daten["buchungen"] if (zeitpunkt(b.get("z"), tz) or jetzt) >= alt][
+        -BUCHUNGEN_MAX:]
+    alt = jetzt - timedelta(days=200)
+    for k in [k for k, v in daten["gemeldet"].items() if (zeitpunkt(v, tz) or jetzt) < alt]:
+        daten["gemeldet"].pop(k, None)
+    if len(daten["serien"]) > SERIEN_MAX:
+        for k in sorted(daten["serien"], key=lambda s: daten["serien"][s].get("z") or "")[:-500]:
+            daten["serien"].pop(k, None)
+    if len(daten["pruefen"]) > PRUEFEN_MAX:
+        for k in sorted(daten["pruefen"], key=lambda p: daten["pruefen"][p].get("z") or "")[:-PRUEFEN_MAX]:
+            daten["pruefen"].pop(k, None)
+    alt = jetzt - timedelta(days=BUCHUNGEN_TAGE)
+    for k in [k for k, v in daten["rezepte"].items() if (zeitpunkt(v.get("z"), tz) or jetzt) < alt]:
+        daten["rezepte"].pop(k, None)

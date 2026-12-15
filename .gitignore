@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.DS_Store
+.ruff_cache/
+.pytest_cache/
+# Echte Dokumente, Exporte und Gesundheitsdaten gehören nicht ins Repo
+*.pdf
+*.csv
+daten/
+export*.json
+*.jpg
+*.jpeg
+*.heic

@@ -1,0 +1,80 @@
+"""Feste Werte für peBs Medikamente."""
+
+from __future__ import annotations
+
+DOMAIN = "pebs_medikamente"
+NAME = "peBs Medikamente"
+VERSION = "1.0.0"
+HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
+
+SPEICHER_SCHLUESSEL = "pebs_medikamente"
+SPEICHER_VERSION = 1
+SPEICHER_VERZOEGERUNG_S = 5
+
+STATIC_URL = "/pebs_medikamente_static"
+KARTE_DATEI = "pebs-medikamente-karte.js"
+KARTE_URL = f"{STATIC_URL}/{KARTE_DATEI}?v={VERSION}"
+PANEL_PFAD = "pebs-medikamente"
+PANEL_ELEMENT = "pebs-medikamente-panel"
+STANDARD_TITEL = "Medikamente"
+
+# Optionen (Einrichtung → Konfigurieren)
+OPT_SEITENLEISTE = "seitenleiste"
+OPT_TITEL = "titel"
+
+# Websocket
+WS_DATEN = "pebs_medikamente/daten"
+WS_ABO = "pebs_medikamente/abonnieren"
+SIGNAL_NEU = "pebs_medikamente_neu"
+
+# Dienste
+DIENST_ARTIKEL = "artikel"
+DIENST_BUCHEN = "buchen"
+DIENST_EINNAHME = "einnahme"
+DIENST_WECHSEL = "wechsel"
+DIENST_BESTELLT = "bestellt"
+DIENST_REZEPT = "rezept"
+DIENST_PRUEFEN = "pruefen"
+DIENST_SCAN = "scan"
+DIENST_RUECKGAENGIG = "rueckgaengig"
+DIENST_EINSTELLUNGEN = "einstellungen"
+DIENST_TEST_PUSH = "test_push"
+DIENST_LISTE = "liste"
+DIENSTE = (DIENST_ARTIKEL, DIENST_BUCHEN, DIENST_EINNAHME, DIENST_WECHSEL, DIENST_BESTELLT, DIENST_REZEPT,
+           DIENST_PRUEFEN, DIENST_SCAN, DIENST_RUECKGAENGIG, DIENST_EINSTELLUNGEN, DIENST_TEST_PUSH, DIENST_LISTE)
+NUR_ANTWORT = (DIENST_SCAN, DIENST_LISTE)
+# Darf auch ohne Benutzer (Automationen, andere Integrationen wie peBs Assistent) aufgerufen werden – alle Dienste;
+# mit Benutzer gilt „nur für Administratoren“ aus den Einstellungen.
+
+# Push (Home-Assistant-App): Knöpfe in der Benachrichtigung
+AKTION_EREIGNIS = "mobile_app_notification_action"
+AKTION_PRAEFIX = "PEBSMED_"
+PUSH_GRUPPE = "pebs_medikamente"
+PUSH_KANAL = "Medikamente"
+PUSH_SPAETESTENS_MIN = 30  # ältere fällige Einnahmen (z. B. nach einem Neustart) ohne Push nachbuchen
+WECHSEL_PUSH_STUNDEN = 6
+NACHBESTELLEN_ALLE_MIN = 10
+
+# Takt
+TAKT_S = 60
+ERSTER_TAKT_S = 15
+
+STANDARD_EINSTELLUNGEN: dict = {
+    "notify": [],
+    "push_einnahme": True,
+    "push_nachbestellen": True,
+    "push_wechsel": True,
+    "ruhe_von": 22,
+    "ruhe_bis": 7,
+    "vorlauf": 14,
+    "knapp": 5,
+    "spaeter_min": 15,
+    "link": "",
+    "nur_admins": False,
+}
+
+# peBs Assistent (Rezeptliste): offene Rezepte zum Artikel anzeigen
+ASSISTENT_DOMAIN = "pebs_assistent"
+ASSISTENT_REZEPTE = "sensor.pebs_assistent_rezepte"
+
+BUCHUNGEN_KARTE = 400
