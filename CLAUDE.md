@@ -66,7 +66,7 @@
   vorne) gibt es nur, solange der Teil läuft (`_dexcom_dienste_anmelden` in `async_setup_entry`) – daran erkennen der
   peBs Assistent und die Dexcom-Karte, wohin sie sich wenden. Sensoren mit den alten Entitäts-IDs (unique_id `<entry>_dexcom_<key>`, Gerät „Dexcom“), Karte
   `frontend/pebs-medikamente-dexcom.js` (Kopie von `dexcom-karte.js`: `DXK_VERSION` = diese Version, `_dienst` nimmt
-  dexcom_bestand, sonst pebs_medikamente, sonst pyscript; Leser `pebs-medikamente-dm.js`) und Seite `dexcom-bestand`
+  pebs_medikamente, sonst dexcom_bestand (dessen Dienste bleiben nach dem Entfernen bis zum Neustart), sonst pyscript; Leser `pebs-medikamente-dm.js`) und Seite `dexcom-bestand`
   nur, wenn der Teil läuft. Optionen: Menü „Allgemein“/„Dexcom“ (`config_flow.py`, Platzhalter `{hinweis}`).
 - Reiter „Sensoren“ der Karte (nur mit `ergebnis()["dexcom"]["zeigen"]`): bettet `<dexcom-karte>` in einen Halter
   zwischen den neu gezeichneten Teilen „oben“ und „unten“ ein (`_geruest`, `_dexcomEinsetzen`) – sie wird nie neu

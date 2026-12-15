@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.1.0";
+const DXK_VERSION = "1.1.1";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -3511,11 +3511,12 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     // ---- Daten ----
 
     async _dienst(name, daten) {
-      // Läuft die frühere Integration noch (dexcom_bestand.*), sie – sonst peBs Medikamente (pebs_medikamente.dexcom_*),
-      // zuletzt die Pyscript-Fassung (pyscript.dexcom_*)
+      // peBs Medikamente (pebs_medikamente.dexcom_* gibt es nur, solange dessen Dexcom-Teil läuft), sonst die frühere
+      // Integration (dexcom_bestand.* – ihre Dienste bleiben nach dem Entfernen bis zum Neustart angemeldet, deshalb erst
+      // an zweiter Stelle), zuletzt die Pyscript-Fassung (pyscript.dexcom_*)
       const s = this._hass.services || {};
-      const [domain, service] = s.dexcom_bestand ? ["dexcom_bestand", name.replace(/^dexcom_/, "")]
-        : s.pebs_medikamente && s.pebs_medikamente.dexcom_liste ? ["pebs_medikamente", name] : ["pyscript", name];
+      const [domain, service] = s.pebs_medikamente && s.pebs_medikamente.dexcom_liste ? ["pebs_medikamente", name]
+        : s.dexcom_bestand ? ["dexcom_bestand", name.replace(/^dexcom_/, "")] : ["pyscript", name];
       const res = await this._hass.callWS({ type: "call_service", domain, service, service_data: daten || {}, return_response: true });
       return (res && res.response) || {};
     }
