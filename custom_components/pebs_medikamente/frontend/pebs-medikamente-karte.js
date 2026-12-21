@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3011,7 +3011,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b>, <b>Gewechselt</b>. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen.`,
       `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die Dexcom-Sensoren aus dem Reiter Sensoren (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
       `<b>Packung scannen</b> (oben): Foto vom quadratischen Code auf der Packung. Gelesen werden PZN, Verfall, Charge und Seriennummer – dieselbe Packung lässt sich nur einmal buchen. Passt die PZN zu einem Artikel, reicht „Buchen“.`,
-      this._d?.assistent && `<b>Neuer Artikel nur mit EAN (neu in 1.8):</b> Vitamine und andere Nahrungsergänzung haben meist keine PZN. Trag dann die Ziffern unter dem Strichcode als <b>EAN</b> ein – Leerzeichen stören nicht –, der Rest geht wie bei der PZN. Die Nummer mit „X00…“ von Amazon ist keine EAN. „Packung scannen“ liest auch den EAN-Strichcode, wenn der Browser das kann.`,
+      this._d?.assistent && `<b>Neuer Artikel nur mit EAN (neu in 1.8):</b> Vitamine und andere Nahrungsergänzung haben meist keine PZN. Trag dann die Ziffern unter dem Strichcode als <b>EAN</b> ein – Leerzeichen stören nicht –, der Rest geht wie bei der PZN. Passt die Prüfziffer nicht, wird trotzdem gespeichert: Claude sucht dann auch nach einer verlesenen Ziffer (0/8, 1/7) und berichtigt die EAN, wenn das Produkt eindeutig ist. Die Nummer mit „X00…“ von Amazon ist keine EAN. „Packung scannen“ liest auch den EAN-Strichcode, wenn der Browser das kann.`,
       this._d?.assistent && `<b>Neuer Artikel nur mit PZN (neu in 1.4):</b> „+ Artikel“, die 8 Ziffern der PZN eintragen, Person wählen, „Speichern“ – mehr nicht. Claude sucht im Internet Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet und trägt sie ein (meist nach ein bis drei Minuten, sonst mit dem nächsten geplanten Lauf). Als Bestand zählt eine volle Packung, wenn du nichts einträgst. Danach steht „bitte prüfen“ am Artikel: mit der Packung vergleichen, „Stimmt so“ – und den Einnahmeplan unter „Bearbeiten“ ergänzen, den kann Claude nicht wissen.`,
       this._d?.assistent && `<b>Packung fotografieren und hochladen (neu in 1.4):</b> Lädst du im peBs Assistenten Fotos von Packungen oder Etiketten hoch, liest Claude Name, Inhalt, Haltbarkeit, Charge und PZN. Danach steht die Packung dort unter „Zu tun“ › „Zu entscheiden“: zum passenden Artikel buchen oder als neuen Artikel anlegen, mit Person und Menge zum Prüfen. Mehrere Fotos derselben Packung (innerhalb einer Stunde) werden ein Vorschlag. Gebucht wird erst, wenn du bestätigst. Oben springt „Packungsfotos bestätigen“ dorthin; zurücknehmen geht 7 Tage lang im Verlauf.`,
       this._d?.assistent && `<b>Claude nachschlagen</b> (aufgeklappt): Claude sucht über den peBs Assistenten Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet – die Antwort steht unter dem Artikel, „Angaben übernehmen“ trägt sie ein.`,

@@ -285,9 +285,21 @@ def ean_sauber(wert: Any) -> str:
     return e.zfill(13) if len(e) == 12 else e
 
 
-def ean_liste(wert: Any) -> list[str]:
+def ean_eingabe(wert: Any) -> str:
+    """Von Hand eingetragene EAN (ab 1.8.1): auch ohne passende Prüfziffer – Etiketten sind oft schlecht gedruckt."""
+    e = re.sub(r"[\s.-]", "", str(wert or ""))
+    return ean_sauber(e) or (e if re.fullmatch(r"\d{8,14}", e) else "")
+
+
+def ean_liste(wert: Any, lesen: Any = ean_sauber) -> list[str]:
     teile = wert if isinstance(wert, (list, tuple)) else re.split(r"[,;/\n]+", str(wert or ""))
-    return list(dict.fromkeys(e for x in teile if (e := ean_sauber(x))))[:10]
+    return list(dict.fromkeys(e for x in teile if (e := lesen(x))))[:10]
+
+
+def ean_verlesen(eingetragen: str, gefunden: str) -> bool:
+    """Eingetragene EAN hat eine falsche Prüfziffer, die gefundene stimmt und weicht in genau einer Ziffer ab."""
+    return not ean_gueltig(eingetragen) and ean_gueltig(gefunden) and len(eingetragen) == len(gefunden) and \
+        sum(x != y for x, y in zip(eingetragen, gefunden)) == 1
 
 
 # ---------------------------------------------------------------- Artikel prüfen
@@ -407,10 +419,13 @@ def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: d
         if str(roh.get("pzn") or "").strip() and not a["pzn"]:
             hinweise.append("Die PZN stimmt nicht (Prüfziffer) – nicht übernommen.")
     if hat("ean"):
-        a["ean"] = ean_liste(roh.get("ean"))
+        vorher = a.get("ean") or []
+        a["ean"] = ean_liste(roh.get("ean"), ean_eingabe)
         if str(roh.get("ean") or "").strip() and not a["ean"]:
-            hinweise.append("Die EAN stimmt nicht (Prüfziffer) – nicht übernommen.")
-        for p in filter(None, (_pzn_aus_gtin(e) for e in a["ean"])):  # EAN einer Arzneimittelpackung enthält die PZN
+            hinweise.append("Eine EAN hat 8 bis 14 Ziffern – nicht übernommen.")
+        if any(not ean_gueltig(e) and e not in vorher for e in a["ean"]):
+            hinweise.append("Gespeichert – die Prüfziffer der EAN passt nicht, vielleicht ist eine Ziffer verlesen (0/8, 1/7).")
+        for p in filter(None, (_pzn_aus_gtin(e) for e in a["ean"] if ean_gueltig(e))):  # EAN einer Arzneimittelpackung enthält die PZN
             if p not in a.setdefault("pzn", []):
                 a["pzn"].append(p)
     if hat("verfall"):
@@ -1323,6 +1338,12 @@ PZN_TEXT = (
     "nicht, lass die Zeile Name weg und sag das. Die Angaben werden automatisch eingetragen."
 )
 
+
+EAN_VERLESEN = (
+    " (von Hand abgelesen, die Prüfziffer passt nicht – wohl eine Ziffer verlesen, z. B. 0/8, 1/7, 3/8, 5/6: such auch "
+    "nach den Nummern, die in genau einer Ziffer abweichen und deren Prüfziffer stimmt, und nenn unter EAN die richtige; "
+    "nur, wenn das Produkt eindeutig ist)"
+)
 
 # ab 1.8.0: dasselbe mit EAN – vor allem Nahrungsergänzung ohne PZN
 EAN_TEXT = (

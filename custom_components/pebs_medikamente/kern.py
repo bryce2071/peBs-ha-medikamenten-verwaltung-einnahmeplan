@@ -613,12 +613,12 @@ class Medikamente:
 
     def _nur_pzn_pruefen(self, felder: dict[str, Any]) -> str:
         """Artikel ohne Namen, nur mit PZN oder EAN: vorläufigen Namen setzen. → Fehler oder leer."""
-        if not str(felder.get("ean") or "").strip() and L.ean_liste(felder.get("pzn")) and \
-                not L.pzn_liste(felder.get("pzn")):  # EAN ins PZN-Feld getippt
+        if not str(felder.get("ean") or "").strip() and not L.pzn_liste(felder.get("pzn")) and \
+                len(L.ean_eingabe(felder.get("pzn"))) >= 12:  # EAN ins PZN-Feld getippt
             felder.update(ean=felder["pzn"], pzn="")
-        pzn, ean = L.pzn_liste(felder.get("pzn")), L.ean_liste(felder.get("ean"))
+        pzn, ean = L.pzn_liste(felder.get("pzn")), L.ean_liste(felder.get("ean"), L.ean_eingabe)
         if str(felder.get("ean") or "").strip() and not ean:
-            return "Diese EAN stimmt nicht (Prüfziffer) – bitte die Ziffern unter dem Strichcode noch einmal vergleichen."
+            return "Eine EAN hat 8 bis 14 Ziffern, ohne Buchstaben (Nummern mit „X00…“ sind von Amazon)."
         if not pzn and not ean:
             return "Diese PZN stimmt nicht (Prüfziffer) – bitte die 8 Ziffern noch einmal vergleichen."
         if not self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_FRAGE):
@@ -636,12 +636,13 @@ class Medikamente:
         """Claude (Aufgabe des peBs Assistenten) nach der PZN, sonst der EAN fragen; die Antwort kommt über
         claude_antwort."""
         art, nummer, text = ("PZN", a["pzn"][0], L.PZN_TEXT) if a.get("pzn") else ("EAN", a["ean"][0], L.EAN_TEXT)
+        verlesen = L.EAN_VERLESEN if art == "EAN" and not L.ean_gueltig(nummer) else ""
         n = a.setdefault("nachschlagen", {})
         n.update(status="laeuft", seit=L.iso(jetzt), text="")
         try:
             r = await self.hass.services.async_call(ASSISTENT_DOMAIN, ASSISTENT_FRAGE, {
                 "herkunft": HERKUNFT, "schluessel": f"pzn-{a['id']}", "titel": f"{art} {nummer} nachschlagen",
-                "kontext": f"{art}: {nummer}", "text": text, "wann": "sofort", "pfad": self._link("bestand"),
+                "kontext": f"{art}: {nummer}{verlesen}", "text": text, "wann": "sofort", "pfad": self._link("bestand"),
                 "antwort_an": {"domain": DOMAIN, "ziel": a["id"]}}, blocking=True, return_response=True)
         except Exception as err:  # noqa: BLE001 - der Artikel ist angelegt, nur das Nachschlagen ging nicht
             _LOGGER.warning("peBs Medikamente: PZN nachschlagen ging nicht: %s", err)
@@ -686,6 +687,10 @@ class Medikamente:
         jetzt = dt_util.now()
         werte = L.antwort_werte(p.get("antwort"))
         nach = "pzn" if a.get("pzn") else "ean"  # wonach gefragt war
+        berichtigt = ""
+        if nach == "ean" and werte.get("name") and (neu := next((e for e in werte.get("ean") or [] if L.ean_verlesen(a["ean"][0], e)), "")):
+            a["ean"] = [neu, *(e for e in a["ean"][1:] if e != neu)]  # ab 1.8.1: verlesene Ziffer berichtigt
+            berichtigt = f"EAN berichtigt auf {neu}"
         falsch = bool(werte.get(nach)) and not set(werte[nach]) & set(a.get(nach) or [])
         if falsch or not werte.get("name"):
             n.update(status="nicht_gefunden", seit=L.iso(jetzt),
@@ -698,6 +703,8 @@ class Medikamente:
             if a.get(feld):  # inzwischen von Hand eingetragen – bleibt
                 werte.pop(feld, None)
         uebernommen = self._angaben_uebernehmen(a, werte)
+        if berichtigt:
+            uebernommen.append(berichtigt)
         if n.get("packung_buchen") and a.get("packung") and not a.get("bestand_entity") and not a.get("bestand"):
             self._buchen(a, float(a["packung"]), "anfang", jetzt=jetzt, quelle="karte", text="Anfangsbestand: 1 Packung")
             uebernommen.append("Bestand (1 Packung)")
