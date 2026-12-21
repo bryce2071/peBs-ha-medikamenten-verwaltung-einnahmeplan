@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3011,6 +3011,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b>, <b>Gewechselt</b>. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen.`,
       `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die Dexcom-Sensoren aus dem Reiter Sensoren (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
       `<b>Packung scannen</b> (oben): Foto vom quadratischen Code auf der Packung. Gelesen werden PZN, Verfall, Charge und Seriennummer – dieselbe Packung lässt sich nur einmal buchen. Passt die PZN zu einem Artikel, reicht „Buchen“.`,
+      this._d?.assistent && `<b>Neuer Artikel nur mit EAN (neu in 1.8):</b> Vitamine und andere Nahrungsergänzung haben meist keine PZN. Trag dann die Ziffern unter dem Strichcode als <b>EAN</b> ein – Leerzeichen stören nicht –, der Rest geht wie bei der PZN. Die Nummer mit „X00…“ von Amazon ist keine EAN. „Packung scannen“ liest auch den EAN-Strichcode, wenn der Browser das kann.`,
       this._d?.assistent && `<b>Neuer Artikel nur mit PZN (neu in 1.4):</b> „+ Artikel“, die 8 Ziffern der PZN eintragen, Person wählen, „Speichern“ – mehr nicht. Claude sucht im Internet Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet und trägt sie ein (meist nach ein bis drei Minuten, sonst mit dem nächsten geplanten Lauf). Als Bestand zählt eine volle Packung, wenn du nichts einträgst. Danach steht „bitte prüfen“ am Artikel: mit der Packung vergleichen, „Stimmt so“ – und den Einnahmeplan unter „Bearbeiten“ ergänzen, den kann Claude nicht wissen.`,
       this._d?.assistent && `<b>Packung fotografieren und hochladen (neu in 1.4):</b> Lädst du im peBs Assistenten Fotos von Packungen oder Etiketten hoch, liest Claude Name, Inhalt, Haltbarkeit, Charge und PZN. Danach steht die Packung dort unter „Zu tun“ › „Zu entscheiden“: zum passenden Artikel buchen oder als neuen Artikel anlegen, mit Person und Menge zum Prüfen. Mehrere Fotos derselben Packung (innerhalb einer Stunde) werden ein Vorschlag. Gebucht wird erst, wenn du bestätigst. Oben springt „Packungsfotos bestätigen“ dorthin; zurücknehmen geht 7 Tage lang im Verlauf.`,
       this._d?.assistent && `<b>Claude nachschlagen</b> (aufgeklappt): Claude sucht über den peBs Assistenten Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet – die Antwort steht unter dem Artikel, „Angaben übernehmen“ trägt sie ein.`,
@@ -3044,6 +3045,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (a.packung) z.push(["Packung", mengeText(a.packung, a.einheit)]);
     if (a.mindestbestand !== null && a.mindestbestand !== undefined) z.push(["Mindestbestand", mengeText(a.mindestbestand, a.einheit)]);
     if ((a.pzn || []).length) z.push(["PZN", a.pzn.join(", ")]);
+    if ((a.ean || []).length) z.push(["EAN", a.ean.join(", ")]);
     if (a.verfall) z.push(["Verfall", datumText(a.verfall)]);
     if (a.wirkstoff || a.staerke) z.push(["Wirkstoff", [a.wirkstoff, a.staerke].filter(Boolean).join(" ")]);
     if (a.zweck) z.push(["Anwendungsgebiet", a.zweck]);
@@ -3096,7 +3098,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const nochmal = `<button class="knopf klein flach" data-aktion="pzn-nochmal" data-id="${a.id}"><ha-icon icon="mdi:refresh"></ha-icon>Noch einmal nachschlagen</button>`;
     if (n.status === "laeuft") {
       const lange = Date.now() - new Date(n.seit).getTime() > 15 * 60000;
-      return `<div class="vorschlag"><ha-icon icon="mdi:robot-outline"></ha-icon><div>Claude schlägt die PZN nach (seit ${esc(zeitText(n.seit))}). Bezeichnung, Packungsgröße und Wirkstoff tragen sich selbst ein.${lange ? ` Das dauert länger als sonst.<div>${nochmal}</div>` : ""}</div></div>`;
+      return `<div class="vorschlag"><ha-icon icon="mdi:robot-outline"></ha-icon><div>Claude schlägt die ${(a.pzn || []).length ? "PZN" : "EAN"} nach (seit ${esc(zeitText(n.seit))}). Bezeichnung, Packungsgröße und Wirkstoff tragen sich selbst ein.${lange ? ` Das dauert länger als sonst.<div>${nochmal}</div>` : ""}</div></div>`;
     }
     const plan = n.status === "fertig" && a.verbrauch?.art === "bedarf" ? " Nimmst du es regelmäßig, trag unter „Bearbeiten“ noch den Einnahmeplan ein." : "";
     return `<div class="vorschlag"><ha-icon icon="mdi:robot-outline"></ha-icon><div>${esc(n.text)}${plan}
@@ -3266,10 +3268,10 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (s.fehler) {
       html += `<div class="meldung fehler">${esc(s.fehler)}</div>`;
     }
-    const manuell = `<div class="formzeile"><input class="feld" type="text" inputmode="numeric" placeholder="oder PZN eintippen" data-feld="scan_pzn" value="${esc(this._form.scan_pzn || "")}"><button class="knopf klein flach" data-aktion="scan-pzn">Suchen</button><button class="knopf klein flach" data-aktion="scannen"><ha-icon icon="mdi:camera"></ha-icon>Neues Foto</button></div>`;
+    const manuell = `<div class="formzeile"><input class="feld" type="text" inputmode="numeric" placeholder="oder PZN bzw. EAN eintippen" data-feld="scan_pzn" value="${esc(this._form.scan_pzn || "")}"><button class="knopf klein flach" data-aktion="scan-pzn">Suchen</button><button class="knopf klein flach" data-aktion="scannen"><ha-icon icon="mdi:camera"></ha-icon>Neues Foto</button></div>`;
     if (!s.code) return html + manuell + "</div>";
     const c = s.code;
-    const teile = [c.pzn && `PZN ${c.pzn}`, c.verfall && `Verfall ${datumText(c.verfall)}`, c.charge && `Charge ${c.charge}`, c.seriennummer && "mit Seriennummer"].filter(Boolean);
+    const teile = [c.pzn ? `PZN ${c.pzn}` : c.gtin && `EAN ${c.gtin}`, c.verfall && `Verfall ${datumText(c.verfall)}`, c.charge && `Charge ${c.charge}`, c.seriennummer && "mit Seriennummer"].filter(Boolean);
     html += `<div class="dezent">${esc(teile.join(" · "))}</div>`;
     if (s.doppelt) {
       const a = this._a(s.doppelt.artikel);
@@ -3286,8 +3288,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div class="formzeile"><select class="feld" data-feld="scan_artikel"><option value="">Artikel wählen …</option>${andere.map((a) => `<option value="${a.id}"${a.id === gew ? " selected" : ""}>${esc(a.name)}${a.person_name ? ` – ${esc(a.person_name)}` : ""}</option>`).join("")}</select>
       <input class="feld kurz" type="text" inputmode="decimal" placeholder="Menge" data-feld="scan_andere_menge" value="${esc(this._form.scan_andere_menge || "")}">
       <button class="knopf klein" data-aktion="scan-buchen" data-id="" ${gew ? "" : "disabled"}><ha-icon icon="mdi:plus"></ha-icon>Buchen</button></div>
-      <div class="dezent">Die PZN wird beim Artikel gemerkt – beim nächsten Mal passt sie gleich. Leer = eine Packung (Packungsgröße des Artikels).</div>
-      <div class="knoepfe"><button class="knopf klein flach" data-aktion="scan-neu"><ha-icon icon="mdi:pill"></ha-icon>Neuer Artikel mit dieser PZN</button></div>`;
+      <div class="dezent">Die Nummer wird beim Artikel gemerkt – beim nächsten Mal passt sie gleich. Leer = eine Packung (Packungsgröße des Artikels).</div>
+      <div class="knoepfe"><button class="knopf klein flach" data-aktion="scan-neu"><ha-icon icon="mdi:pill"></ha-icon>Neuer Artikel mit dieser ${c.pzn ? "PZN" : "EAN"}</button></div>`;
     return html + manuell + "</div>";
   }
 
@@ -3322,7 +3324,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       id: null, standard: kat.einheit || "Tabletten",
       werte: { name: "", person: personDefault, art: kat.id || "medikament", einheit: kat.einheit || "Tabletten", packung: "", konzentration: "", bestand: "",
         verbrauch_art: kat.verbrauch || "plan", v_menge: "", i_tage: kat.tage ? String(kat.tage) : "3", i_menge: "1", i_automatisch: true, i_ende: "", letzter_wechsel: lokalZeit(),
-        s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", verfall: "",
+        s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", ean: "", verfall: "",
         wirkstoff: "", staerke: "", zweck: "", notiz: "", bestand_entity: "", ...vorgabe },
       plan: [{ zeit: "08:00", menge: "1", tage: [] }],
     };
@@ -3337,7 +3339,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         verbrauch_art: v.art || "bedarf", v_menge: v.art === "taeglich" ? leer(v.menge) : "", i_tage: leer(v.tage || 3), i_menge: leer(v.menge || 1),
         i_automatisch: v.automatisch !== false, i_ende: v.ende_entity || "", letzter_wechsel: a.letzter_wechsel ? lokalZeit(a.letzter_wechsel) : "",
         s_entity: v.entity || "", s_modus: v.modus || "tag", s_zuschlag: leer(v.zuschlag || ""), ab: a.ab || "", bis: a.bis || "", erinnern: a.erinnern !== false,
-        vorlauf: leer(a.vorlauf), mindestbestand: leer(a.mindestbestand), pzn: (a.pzn || []).join(", "), verfall: a.verfall || "", wirkstoff: a.wirkstoff || "",
+        vorlauf: leer(a.vorlauf), mindestbestand: leer(a.mindestbestand), pzn: (a.pzn || []).join(", "), ean: (a.ean || []).join(", "), verfall: a.verfall || "", wirkstoff: a.wirkstoff || "",
         staerke: a.staerke || "", zweck: a.zweck || "", notiz: a.notiz || "", bestand_entity: a.bestand_entity || "" },
       plan: (v.plan || [{ zeit: "08:00", menge: 1, tage: [] }]).map((s) => ({ zeit: s.zeit, menge: zahlText(s.menge), tage: [...(s.tage || [])] })),
     };
@@ -3386,21 +3388,21 @@ class PebsMedikamenteKarte extends HTMLElement {
     const bestandEnt = this._entities((id) => id.startsWith("sensor.") && !Number.isNaN(Number(this._hass.states[id].state)));
     return `<div class="edit" data-anker="edit">
       <div class="unterkopf zeile"><ha-icon icon="mdi:pill"></ha-icon><b>${e.id ? "Artikel bearbeiten" : "Neuer Artikel"}</b><button class="rund" data-aktion="edit-zu" title="Schließen"><ha-icon icon="mdi:close"></ha-icon></button></div>
-      ${nurPzn ? zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern von der Packung"'), "<b>Nur die PZN eintragen und speichern reicht:</b> Claude sucht Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet im Internet und trägt sie ein. Den Einnahmeplan ergänzt du danach.") : ""}
-      ${zeile("Name", feld("name", "text", ` placeholder="${nurPzn ? "leer lassen, wenn du die PZN einträgst" : "mit Stärke, z. B. Beispielin 5 mg"}"`))}
+      ${nurPzn ? zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern von der Packung"'), "") + zeile("EAN", feld("ean", "text", ' inputmode="numeric" placeholder="Ziffern unter dem Strichcode"'), "<b>Nur PZN oder EAN eintragen und speichern reicht:</b> Claude sucht Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet im Internet und trägt sie ein. Den Einnahmeplan ergänzt du danach.") : ""}
+      ${zeile("Name", feld("name", "text", ` placeholder="${nurPzn ? "leer lassen, wenn du PZN oder EAN einträgst" : "mit Stärke, z. B. Beispielin 5 mg"}"`))}
       ${zeile("Person", sel("person", personen), "je Person ein eigener Bestand")}
       ${zeile("Kategorie", sel("art", kategorien))}
       ${zeile("Einheit", `${feld("einheit", "text", ' list="pm-einheiten"')}<datalist id="pm-einheiten">${(d.einheiten || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`)}
       ${zeile("Packungsgröße", `<span class="formzeile">${feld("packung", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} je Packung</span></span>`)}
       ${w.art === "insulin" ? zeile("Konzentration", `<span class="formzeile">${feld("konzentration", "text", ' inputmode="decimal" placeholder="100"')}<span class="dezent">IE je ml (U100 = 100) – für Rezepte in ml</span></span>`) : ""}
-      ${e.id ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`, nurPzn ? "nur mit PZN: leer = eine volle Packung, 0 = noch keine" : "")}
+      ${e.id ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`, nurPzn ? "nur mit PZN oder EAN: leer = eine volle Packung, 0 = noch keine" : "")}
       ${zeile("Verbrauch", sel("verbrauch_art", verbrauch))}
       ${v}
       ${zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:erinnern"${w.erinnern ? " checked" : ""}>Push zur Einnahmezeit bzw. beim Wechsel</label>`)}
-      <details class="mehr" data-anker="edit-mehr"${this._editMehr ? " open" : ""}><summary data-aktion="edit-mehr">Mehr: Nachbestellen, PZN, Verfall, Wirkstoff, Bestand aus Sensor …</summary>
+      <details class="mehr" data-anker="edit-mehr"${this._editMehr ? " open" : ""}><summary data-aktion="edit-mehr">Mehr: Nachbestellen, ${nurPzn ? "" : "PZN, EAN, "}Verfall, Wirkstoff, Bestand aus Sensor …</summary>
         ${zeile("Vorlauf", `<span class="formzeile">${feld("vorlauf", "text", ' inputmode="numeric" placeholder="Standard"')}<span class="dezent">Tage vor dem Ende nachbestellen</span></span>`)}
         ${zeile("Mindestbestand", `<span class="formzeile">${feld("mindestbestand", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} – darunter immer nachbestellen</span></span>`)}
-        ${nurPzn ? "" : zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern, mehrere mit Komma"'))}
+        ${nurPzn ? "" : zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern, mehrere mit Komma"')) + zeile("EAN", feld("ean", "text", ' inputmode="numeric" placeholder="Ziffern unter dem Strichcode, mehrere mit Komma"'))}
         ${zeile("Verfall", feld("verfall", "date"))}
         ${zeile("Wirkstoff", feld("wirkstoff"))}
         ${zeile("Stärke", feld("staerke", "text", ' placeholder="z. B. 5 mg"'))}
@@ -3423,7 +3425,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const daten = {
       name: w.name, person: w.person, art: w.art, einheit: w.einheit, packung: zahlLesen(w.packung), konzentration: zahlLesen(w.konzentration),
       verbrauch, ab: w.ab, bis: w.bis, erinnern: !!w.erinnern, vorlauf: zahlLesen(w.vorlauf), mindestbestand: zahlLesen(w.mindestbestand),
-      pzn: w.pzn, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(),
+      pzn: w.pzn, ean: w.ean, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(),
     };
     if (w.verbrauch_art === "intervall" && w.letzter_wechsel) daten.letzter_wechsel = w.letzter_wechsel;
     if (!e.id) daten.bestand = zahlLesen(w.bestand);
@@ -3604,8 +3606,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "edit-speichern": {
         const e = this._edit;
         const daten = { aktion: e.id ? "aendern" : "anlegen", ...(e.id ? { id: e.id } : {}), ...this._editDaten() };
-        // Nur PZN: der vorgegebene Einnahmeplan (08:00, 1 Tablette) gilt nicht – er wäre geraten und bucht ab
-        if (!e.id && !String(daten.name || "").trim() && String(daten.pzn || "").trim() && daten.verbrauch.art === "plan"
+        // Nur PZN oder EAN: der vorgegebene Einnahmeplan (08:00, 1 Tablette) gilt nicht – er wäre geraten und bucht ab
+        if (!e.id && !String(daten.name || "").trim() && `${daten.pzn || ""}${daten.ean || ""}`.trim() && daten.verbrauch.art === "plan"
           && JSON.stringify(e.plan) === JSON.stringify(this._neuWerte().plan)) daten.verbrauch = { art: "bedarf" };
         const r = await this._mitKnopf(el, "artikel", daten, {}, (antwort) => {
           this._edit = null;
@@ -3725,7 +3727,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         const artikelId = id || this._form.scan_artikel;
         if (!artikelId) return;
         const menge = zahlLesen(id ? this._form[`scan_menge:${id}`] : this._form.scan_andere_menge);
-        const daten = { artikel: artikelId, art: "zugang", verfall: c.verfall, charge: c.charge, seriennummer: c.seriennummer, pzn: c.pzn };
+        const daten = { artikel: artikelId, art: "zugang", verfall: c.verfall, charge: c.charge, seriennummer: c.seriennummer, pzn: c.pzn, ean: c.gtin };
         const ziel = this._a(artikelId);
         if (menge) daten.menge = menge; else if (ziel?.packung) daten.packungen = 1;
         else { this._meldung("Bitte die Menge eintragen (beim Artikel fehlt die Packungsgröße).", true); this._render(); return; }
@@ -3734,7 +3736,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       }
       case "scan-neu": {
         const c = this._scan?.code || {};
-        this._edit = this._neuWerte({ pzn: c.pzn || "", verfall: c.verfall || "" });
+        this._edit = this._neuWerte({ pzn: c.pzn || "", ean: c.pzn ? "" : c.gtin || "", verfall: c.verfall || "" });
         this._edit.nachScan = true;
         this._editMehr = true;
         this._render();
@@ -3764,7 +3766,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const e = { id: `art:${a.id}`, quelle: HERKUNFT, titel: `${a.name}${a.person_name ? ` (${a.person_name})` : ""}` };
     const k = PebsWeitergeben.schluessel(e);
     const kontext = [`Artikel: ${a.name}`, `Kategorie: ${a.kategorie}`, `Einheit: ${a.einheit}`, a.packung && `Packungsgröße bisher: ${mengeText(a.packung, a.einheit)}`,
-      (a.pzn || []).length && `PZN: ${a.pzn.join(", ")}`, a.wirkstoff && `Wirkstoff: ${a.wirkstoff}`, a.staerke && `Stärke: ${a.staerke}`].filter(Boolean).join("\n");
+      (a.pzn || []).length && `PZN: ${a.pzn.join(", ")}`, (a.ean || []).length && `EAN: ${a.ean.join(", ")}`, a.wirkstoff && `Wirkstoff: ${a.wirkstoff}`, a.staerke && `Stärke: ${a.staerke}`].filter(Boolean).join("\n");
     await this._sp.speichern(el, async () => {
       const r = await this._hass.callWS({
         type: "call_service", domain: "pebs_assistent", service: "frage", return_response: true,

@@ -266,6 +266,30 @@ def pzn_liste(wert: Any) -> list[str]:
     return aus[:10]
 
 
+def ean_gueltig(ean: Any) -> bool:
+    """EAN/GTIN mit 8, 12, 13 oder 14 Ziffern und richtiger Prüfziffer."""
+    e = str(ean or "")
+    if not re.fullmatch(r"\d{8}|\d{12,14}", e):
+        return False
+    summe = sum(int(z) * (3 if i % 2 == 0 else 1) for i, z in enumerate(reversed(e[:-1])))
+    return (10 - summe % 10) % 10 == int(e[-1])
+
+
+def ean_sauber(wert: Any) -> str:
+    """Eine EAN, wie sie auf der Packung steht (auch mit Leerzeichen) → 13 Ziffern (EAN-8 bleibt), sonst leer."""
+    e = re.sub(r"\D", "", str(wert or ""))
+    if not ean_gueltig(e):
+        return ""
+    if len(e) == 14 and e.startswith("0"):
+        e = e[1:]
+    return e.zfill(13) if len(e) == 12 else e
+
+
+def ean_liste(wert: Any) -> list[str]:
+    teile = wert if isinstance(wert, (list, tuple)) else re.split(r"[,;/\n]+", str(wert or ""))
+    return list(dict.fromkeys(e for x in teile if (e := ean_sauber(x))))[:10]
+
+
 # ---------------------------------------------------------------- Artikel prüfen
 
 def plan_pruefen(roh: Any) -> tuple[list[dict[str, Any]], str]:
@@ -382,6 +406,13 @@ def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: d
         a["pzn"] = pzn_liste(roh.get("pzn"))
         if str(roh.get("pzn") or "").strip() and not a["pzn"]:
             hinweise.append("Die PZN stimmt nicht (Prüfziffer) – nicht übernommen.")
+    if hat("ean"):
+        a["ean"] = ean_liste(roh.get("ean"))
+        if str(roh.get("ean") or "").strip() and not a["ean"]:
+            hinweise.append("Die EAN stimmt nicht (Prüfziffer) – nicht übernommen.")
+        for p in filter(None, (_pzn_aus_gtin(e) for e in a["ean"])):  # EAN einer Arzneimittelpackung enthält die PZN
+            if p not in a.setdefault("pzn", []):
+                a["pzn"].append(p)
     if hat("verfall"):
         a["verfall"] = datum_iso(roh.get("verfall"))
     if hat("bestand_entity"):
@@ -448,7 +479,7 @@ def fortsetzen(a: dict[str, Any], jetzt: datetime) -> None:
 def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[str, Any]:
     """Derselbe Artikel für eine andere Person – eigener Bestand (0), gleicher Plan."""
     roh = {k: a.get(k) for k in ("name", "art", "einheit", "packung", "konzentration", "wirkstoff", "staerke",
-                                 "zweck", "pzn", "erinnern", "vorlauf", "mindestbestand", "ab", "bis")}
+                                 "zweck", "pzn", "ean", "codes", "erinnern", "vorlauf", "mindestbestand", "ab", "bis")}
     roh.update(person=person, verbrauch=dict(a.get("verbrauch") or {"art": "bedarf"}), bestand=0)
     neu, _fehler, _h = artikel_pruefen(roh, None, jetzt=jetzt)
     assert neu is not None
@@ -1124,6 +1155,9 @@ def code_lesen(text: Any) -> dict[str, Any]:
                 aus["pzn"] = pzn_sauber(wert) or aus["pzn"]
         aus["format"] = "gs1"
         return aus
+    if ean := ean_sauber(t) if re.fullmatch(r"[\d\s]{12,18}", t.strip()) else "":  # Strichcode EAN-13 (ab 1.8.0)
+        aus.update(gtin=ean, pzn=_pzn_aus_gtin(ean), format="ean")
+        return aus
     if m := re.search(r"(?:pzn\s*[-:]?\s*|-)?(\d{7,8})\b", t, re.I):
         aus["pzn"] = pzn_sauber(m.group(1))
         aus["format"] = "pzn" if aus["pzn"] else ""
@@ -1131,9 +1165,9 @@ def code_lesen(text: Any) -> dict[str, Any]:
 
 
 def scan_zuordnen(code: dict[str, Any], artikel: list[dict[str, Any]]) -> list[str]:
-    """Artikel mit dieser PZN (für jede Person einer)."""
-    pzn = code.get("pzn")
-    return [a["id"] for a in artikel if pzn and pzn in (a.get("pzn") or [])]
+    """Artikel mit dieser PZN oder EAN (für jede Person einer)."""
+    pzn, ean = code.get("pzn"), ean_sauber(code.get("gtin"))
+    return [a["id"] for a in artikel if (pzn and pzn in (a.get("pzn") or [])) or (ean and ean in (a.get("ean") or []))]
 
 
 # ---------------------------------------------------------------- Packungsfotos aus dem peBs Assistenten (ab 1.4.0)
@@ -1206,7 +1240,7 @@ def packung_artikel(p: dict[str, Any], artikel: list[dict[str, Any]], person: st
     die der Person zuerst."""
     codes = _codes(p)
     genau = [a for a in artikel if (p.get("pzn") and p["pzn"] in (a.get("pzn") or [])) or
-             codes & set(a.get("codes") or [])]
+             codes & set(a.get("codes") or []) or (p.get("gtin") and ean_sauber(p["gtin"]) in (a.get("ean") or []))]
     treffer = genau or [a for a in artikel if a.get("art") == p.get("art") and
                         _name_passt(_voller_name(p), _voller_name(a))]
     return [a["id"] for a in sorted(treffer, key=lambda a: (a.get("person") or "") != person)]
@@ -1265,6 +1299,7 @@ _ANTWORT = {
     "staerke": ("staerke", "wirkstaerke", "dosisstaerke"),
     "zweck": ("anwendungsgebiet", "anwendungsgebiete", "anwendung", "zweck", "indikation", "wofuer"),
     "pzn": ("pzn",),
+    "ean": ("ean", "gtin", "barcode"),
     "art": ("kategorie",),
 }
 NACHSCHLAGEN_TEXT = (
@@ -1285,6 +1320,20 @@ PZN_TEXT = (
     "Pflaster | Sonstiges>\nPackungsgröße: <Zahl> <Einheit, z. B. Tabletten, Kapseln, Stück, ml>\nWirkstoff: …\n"
     "Stärke: …\nAnwendungsgebiet: … (ein Satz)\n"
     "Darunter kurz, woher die Angaben stammen. Nichts erfinden: Was du nicht sicher findest, weglassen; findest du die PZN "
+    "nicht, lass die Zeile Name weg und sag das. Die Angaben werden automatisch eingetragen."
+)
+
+
+# ab 1.8.0: dasselbe mit EAN – vor allem Nahrungsergänzung ohne PZN
+EAN_TEXT = (
+    "Schlag das Produkt mit dieser EAN (GTIN) im Internet nach (Hersteller, Online-Shops, Apotheken, EAN-Datenbanken) – "
+    "such nach der Nummer. Nimm nur ein Produkt, das eindeutig zu genau dieser EAN gehört. Antworte zuerst genau mit "
+    "diesen Zeilen:\nEAN: <Nummer, wie du sie gefunden hast>\nName: <Hersteller und Produkt mit Stärke je Stück, ohne "
+    "Packungsgröße, höchstens 80 Zeichen>\nKategorie: <Medikament (auch Nahrungsergänzung) | Insulin | Teststreifen | "
+    "CGM-Sensor | Infusionsset | Reservoir | Pen-Nadeln | Lanzetten | Pflaster | Sonstiges>\nPackungsgröße: <Zahl> "
+    "<Einheit, z. B. Tabletten, Kapseln, Stück, ml>\nWirkstoff: …\nStärke: … (je Stück)\nAnwendungsgebiet: … (ein Satz, "
+    "sachlich; bei Nahrungsergänzung „Nahrungsergänzung: …“)\n"
+    "Darunter kurz, woher die Angaben stammen. Nichts erfinden: Was du nicht sicher findest, weglassen; findest du die EAN "
     "nicht, lass die Zeile Name weg und sag das. Die Angaben werden automatisch eingetragen."
 )
 
@@ -1328,6 +1377,10 @@ def antwort_werte(text: Any) -> dict[str, Any]:
             aus["pzn"] = p
         else:
             aus.pop("pzn")
+    if "ean" in aus:
+        eans = ean_liste(aus.pop("ean"))
+        if eans:
+            aus["ean"] = eans
     if "zweck" in aus:
         aus["zweck"] = aus["zweck"][:200]
     if art := kategorie_lesen(aus.pop("art", "")):

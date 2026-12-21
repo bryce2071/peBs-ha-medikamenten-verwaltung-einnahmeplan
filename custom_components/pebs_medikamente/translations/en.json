@@ -257,6 +257,10 @@
         "text": {
           "name": "Answer",
           "description": "Only for “antwort”: text with lines like “Packungsgröße: 100 Tabletten”."
+        },
+        "ean": {
+          "name": "EAN",
+          "description": "EAN/GTIN below the barcode – several separated by commas. Creating with PZN or EAN only: Claude looks up the rest."
         }
       }
     },
@@ -299,6 +303,10 @@
         "pzn": {
           "name": "PZN",
           "description": "PZN of the pack."
+        },
+        "ean": {
+          "name": "EAN",
+          "description": "EAN/GTIN below the barcode."
         }
       }
     },

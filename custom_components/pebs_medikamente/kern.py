@@ -540,8 +540,8 @@ class Medikamente:
             if len(d["artikel"]) >= L.MAX_ARTIKEL:
                 return {"ok": False, "fehler": f"Höchstens {L.MAX_ARTIKEL} Artikel."}
             felder = {k: v for k, v in p.items() if k not in ("aktion", "id")}
-            nur_pzn = not L.txt(p.get("name"), 80) and bool(str(p.get("pzn") or "").strip())
-            if nur_pzn:  # ab 1.4.0: Claude schlägt den Rest nach
+            nur_pzn = not L.txt(p.get("name"), 80) and any(str(p.get(k) or "").strip() for k in ("pzn", "ean"))
+            if nur_pzn:  # ab 1.4.0 (EAN ab 1.8.0): Claude schlägt den Rest nach
                 if fehler := self._nur_pzn_pruefen(felder):
                     return {"ok": False, "fehler": fehler}
             a, fehler, hinweise = L.artikel_pruefen(felder, None, jetzt=jetzt, personen=set(self._personen()))
@@ -578,8 +578,8 @@ class Medikamente:
             d["artikel"][neu["id"]] = neu
             return {"ok": True, "id": neu["id"], "hinweise": []}
         if aktion == "nachschlagen":
-            if not a.get("pzn"):
-                return {"ok": False, "fehler": "Der Artikel hat keine PZN."}
+            if not a.get("pzn") and not a.get("ean"):
+                return {"ok": False, "fehler": "Der Artikel hat keine PZN und keine EAN."}
             a["nachschlagen"] = {"packung_buchen": bool((a.get("nachschlagen") or {}).get("packung_buchen"))}
             hinweis = await self._pzn_nachschlagen(a, jetzt)
             ok = a["nachschlagen"]["status"] == "laeuft"
@@ -612,29 +612,36 @@ class Medikamente:
     # ---- Neuer Artikel nur mit PZN (ab 1.4.0): Claude schlägt über den peBs Assistenten nach
 
     def _nur_pzn_pruefen(self, felder: dict[str, Any]) -> str:
-        """Artikel ohne Namen, nur mit PZN: vorläufigen Namen setzen. → Fehler oder leer."""
-        pzn = L.pzn_liste(felder.get("pzn"))
-        if not pzn:
+        """Artikel ohne Namen, nur mit PZN oder EAN: vorläufigen Namen setzen. → Fehler oder leer."""
+        if not str(felder.get("ean") or "").strip() and L.ean_liste(felder.get("pzn")) and \
+                not L.pzn_liste(felder.get("pzn")):  # EAN ins PZN-Feld getippt
+            felder.update(ean=felder["pzn"], pzn="")
+        pzn, ean = L.pzn_liste(felder.get("pzn")), L.ean_liste(felder.get("ean"))
+        if str(felder.get("ean") or "").strip() and not ean:
+            return "Diese EAN stimmt nicht (Prüfziffer) – bitte die Ziffern unter dem Strichcode noch einmal vergleichen."
+        if not pzn and not ean:
             return "Diese PZN stimmt nicht (Prüfziffer) – bitte die 8 Ziffern noch einmal vergleichen."
         if not self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_FRAGE):
-            return "Nur mit der PZN geht es mit dem peBs Assistenten – ohne ihn bitte den Namen eintragen."
+            return "Nur mit PZN oder EAN geht es mit dem peBs Assistenten – ohne ihn bitte den Namen eintragen."
         person = str(felder.get("person") or "")
         gleich = next((a for a in self.daten["artikel"].values() if (a.get("person") or "") == person and
-                       set(pzn) & set(a.get("pzn") or [])), None)
+                       (set(pzn) & set(a.get("pzn") or []) or set(ean) & set(a.get("ean") or []))), None)
         if gleich:
-            return f"Diese PZN gibt es schon: {self._mit_person(gleich)} – neue Packungen dort über „+ Zugang“ buchen."
-        felder["name"] = f"PZN {pzn[0]}"
+            return f"Diese Nummer gibt es schon: {self._mit_person(gleich)} – neue Packungen dort über „+ Zugang“ buchen."
+        felder["name"] = f"PZN {pzn[0]}" if pzn else f"EAN {ean[0]}"
         felder.setdefault("verbrauch", {"art": "bedarf"})
         return ""
 
     async def _pzn_nachschlagen(self, a: dict[str, Any], jetzt: datetime) -> str:
-        """Claude (Aufgabe des peBs Assistenten) nach der PZN fragen; die Antwort kommt über claude_antwort."""
+        """Claude (Aufgabe des peBs Assistenten) nach der PZN, sonst der EAN fragen; die Antwort kommt über
+        claude_antwort."""
+        art, nummer, text = ("PZN", a["pzn"][0], L.PZN_TEXT) if a.get("pzn") else ("EAN", a["ean"][0], L.EAN_TEXT)
         n = a.setdefault("nachschlagen", {})
         n.update(status="laeuft", seit=L.iso(jetzt), text="")
         try:
             r = await self.hass.services.async_call(ASSISTENT_DOMAIN, ASSISTENT_FRAGE, {
-                "herkunft": HERKUNFT, "schluessel": f"pzn-{a['id']}", "titel": f"PZN {a['pzn'][0]} nachschlagen",
-                "kontext": f"PZN: {a['pzn'][0]}", "text": L.PZN_TEXT, "wann": "sofort", "pfad": self._link("bestand"),
+                "herkunft": HERKUNFT, "schluessel": f"pzn-{a['id']}", "titel": f"{art} {nummer} nachschlagen",
+                "kontext": f"{art}: {nummer}", "text": text, "wann": "sofort", "pfad": self._link("bestand"),
                 "antwort_an": {"domain": DOMAIN, "ziel": a["id"]}}, blocking=True, return_response=True)
         except Exception as err:  # noqa: BLE001 - der Artikel ist angelegt, nur das Nachschlagen ging nicht
             _LOGGER.warning("peBs Medikamente: PZN nachschlagen ging nicht: %s", err)
@@ -643,14 +650,14 @@ class Medikamente:
             fehler = L.txt((r or {}).get("fehler"), 200) if isinstance(r, dict) else ""
             n.update(status="fehler", text=f"Nachschlagen ging nicht: {fehler or 'keine Antwort'}")
             return n["text"]
-        return "Claude schlägt die PZN nach – Bezeichnung, Packungsgröße und Wirkstoff trägt sich gleich selbst ein."
+        return f"Claude schlägt die {art} nach – Bezeichnung, Packungsgröße und Wirkstoff trägt sich gleich selbst ein."
 
     def _angaben_uebernehmen(self, a: dict[str, Any], werte: dict[str, Any]) -> list[str]:
         """Angaben aus Claudes Antwort beim Artikel eintragen → Namen der geänderten Felder."""
         namen = {"packung": "Packungsgröße", "einheit": "Einheit", "wirkstoff": "Wirkstoff", "staerke": "Stärke",
                  "zweck": "Anwendungsgebiet", "pzn": "PZN"}
         uebernommen = []
-        if werte.get("name") and re.fullmatch(r"PZN \d{8}", a.get("name") or ""):  # nur der vorläufige Name
+        if werte.get("name") and re.fullmatch(r"(PZN|EAN) \d{8,14}", a.get("name") or ""):  # nur der vorläufige Name
             a["name"] = L.txt(werte["name"], 80)
             uebernommen.append("Name")
             if werte.get("art") and werte["art"] != a.get("art"):
@@ -678,13 +685,15 @@ class Medikamente:
             return {"ok": False, "fehler": "Zu diesem Artikel wird nichts nachgeschlagen."}
         jetzt = dt_util.now()
         werte = L.antwort_werte(p.get("antwort"))
-        falsch = bool(werte.get("pzn")) and not set(werte["pzn"]) & set(a.get("pzn") or [])
+        nach = "pzn" if a.get("pzn") else "ean"  # wonach gefragt war
+        falsch = bool(werte.get(nach)) and not set(werte[nach]) & set(a.get(nach) or [])
         if falsch or not werte.get("name"):
             n.update(status="nicht_gefunden", seit=L.iso(jetzt),
-                     text="Claude fand eine andere PZN – nichts übernommen." if falsch else
-                          "Claude hat zu dieser PZN nichts Sicheres gefunden – bitte Name und Packungsgröße eintragen.")
+                     text=f"Claude fand eine andere {nach.upper()} – nichts übernommen." if falsch else
+                          f"Claude hat zu dieser {nach.upper()} nichts Sicheres gefunden – bitte Name und Packungsgröße eintragen.")
             return {"ok": True, "text": n["text"]}
-        werte.pop("pzn", None)
+        if nach == "pzn":
+            werte.pop("pzn", None)
         for feld in ("packung", "wirkstoff", "staerke", "zweck"):
             if a.get(feld):  # inzwischen von Hand eingetragen – bleibt
                 werte.pop(feld, None)
@@ -724,6 +733,9 @@ class Medikamente:
             for pzn in L.pzn_liste(p.get("pzn")):
                 if pzn not in a.setdefault("pzn", []):
                     a["pzn"].append(pzn)
+            for ean in L.ean_liste(p.get("ean")):
+                if ean not in a.setdefault("ean", []):
+                    a["ean"].append(ean)
         elif art == "verbraucht":
             menge = L.zahl(p.get("menge"), minimum=0, maximum=100000)
             if not menge:
@@ -882,8 +894,8 @@ class Medikamente:
     async def _dienst_scan(self, p: dict[str, Any]) -> dict[str, Any]:
         """Karte: gelesenen Code einer Packung auswerten → PZN, Verfall, Charge, passende Artikel, schon gebucht?"""
         code = L.code_lesen(p.get("text"))
-        if not code["pzn"] and not code["verfall"]:
-            return {"ok": False, "fehler": "Im Code steht keine PZN – bitte die Angaben von Hand eintragen.",
+        if not code["pzn"] and not code["verfall"] and not L.ean_sauber(code["gtin"]):
+            return {"ok": False, "fehler": "Im Code steht keine PZN oder EAN – bitte die Angaben von Hand eintragen.",
                     "code": code}
         doppelt = self.daten["serien"].get(code["seriennummer"]) if code["seriennummer"] else None
         return {"ok": True, "code": code, "treffer": L.scan_zuordnen(code, list(self.daten["artikel"].values())),
@@ -1061,7 +1073,8 @@ class Medikamente:
         else:
             r = await self._dienst_buchen({
                 "artikel": ziel, "art": "zugang", "menge": menge, "verfall": verfall, "charge": pk.get("charge"),
-                "seriennummer": pk.get("seriennummer"), "pzn": pk.get("pzn"), "text": "Packungsfoto"})
+                "seriennummer": pk.get("seriennummer"), "pzn": pk.get("pzn"), "ean": pk.get("gtin"),
+                "text": "Packungsfoto"})
         if not r.get("ok"):
             return r
         a = self.daten["artikel"][r.get("id") or ziel]
@@ -1098,7 +1111,7 @@ class Medikamente:
         return await self._dienst_artikel({
             "aktion": "anlegen", "name": name, "art": art, "person": person, "einheit": pk["einheit"],
             "packung": pk.get("packung"), "bestand": menge, "verbrauch": verbrauch, "verfall": verfall,
-            "pzn": pk.get("pzn"), "wirkstoff": pk.get("wirkstoff"), "staerke": pk.get("staerke"),
+            "pzn": pk.get("pzn"), "ean": pk.get("gtin"), "wirkstoff": pk.get("wirkstoff"), "staerke": pk.get("staerke"),
             "zweck": pk.get("zweck")})
 
     def _storno(self, b: dict[str, Any], a: dict[str, Any], *, jetzt: datetime, quelle: str,

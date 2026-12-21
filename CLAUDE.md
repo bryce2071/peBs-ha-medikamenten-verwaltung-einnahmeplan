@@ -50,7 +50,8 @@
   `a["nachschlagen"]` (status laeuft|fertig|nicht_gefunden|fehler, seit, text, packung_buchen) und Frage an
   `pebs_assistent.frage` mit `antwort_an` {domain, ziel}; der Assistent ruft mit Claudes Antwort `claude_antwort` auf
   (ziel, auftrag, antwort). Regeln für Claude: `logik.PZN_TEXT`. „aendern“ nimmt den Hinweis weg. Solange es läuft,
-  keine Meldung zum Nachbestellen. Verbrauch ist „nach Bedarf“ – nie einen Einnahmeplan raten.
+  keine Meldung zum Nachbestellen. Ab 1.8.0 ebenso mit `ean` (`logik.EAN_TEXT`, `ean_sauber`);
+  hat ein Artikel beides, wird nach der PZN gefragt. Verbrauch ist „nach Bedarf“ – nie einen Einnahmeplan raten.
 - Packungsfotos ab 1.4.0: Der Assistent (ab 1.76.0) ruft nach der Auswertung `packung` auf (dokument, paperless_id, titel,
   hochgeladen, packung – Felder wie `logik.packung_pruefen`). `daten["packungen"]` hält je Packung einen Vorschlag (status
   offen|gebucht|verworfen, `fotos`, `packung`); weitere Fotos derselben Packung (`gleiche_packung`, `PACKUNG_FENSTER_MIN`)

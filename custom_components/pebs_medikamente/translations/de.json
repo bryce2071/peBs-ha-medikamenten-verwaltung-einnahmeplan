@@ -257,6 +257,10 @@
         "text": {
           "name": "Antwort",
           "description": "Nur bei „antwort“: Text mit Zeilen wie „Packungsgröße: 100 Tabletten“, „Wirkstoff: …“."
+        },
+        "ean": {
+          "name": "EAN",
+          "description": "EAN/GTIN unter dem Strichcode – mehrere mit Komma. Anlegen nur mit PZN oder EAN: Claude schlägt den Rest nach."
         }
       }
     },
@@ -299,6 +303,10 @@
         "pzn": {
           "name": "PZN",
           "description": "PZN der Packung – wird beim Artikel gemerkt."
+        },
+        "ean": {
+          "name": "EAN",
+          "description": "EAN/GTIN unter dem Strichcode."
         }
       }
     },

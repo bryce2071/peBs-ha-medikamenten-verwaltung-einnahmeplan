@@ -62,6 +62,7 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   gibt die Antwort an `pebs_medikamente.claude_antwort`, und die Angaben tragen sich selbst ein. Ohne Angabe zählt eine
   volle Packung als Bestand. Übernommen wird nur, wenn die Antwort dieselbe PZN nennt; danach steht „bitte prüfen“ am
   Artikel. Den Einnahmeplan trägt man selbst ein. Noch einmal: Dienst `artikel` mit `aktion: nachschlagen`.
+- **EAN** (ab 1.8.0): geht genauso wie die PZN – für Nahrungsergänzung und anderes ohne PZN.
 - **Packungsfotos** (ab 1.4.0, mit peBs Assistent ab 1.76.0): Fotos von Packungen und Etiketten im Assistenten hochladen.
   Claude liest Name, Inhalt, Haltbarkeit, Charge und PZN; der Assistent gibt sie an `pebs_medikamente.packung` weiter. Dort
   wird daraus ein Vorschlag unter „Zu entscheiden“ (Dienste `assistent_offen`, `assistent_entscheiden`): zum passenden

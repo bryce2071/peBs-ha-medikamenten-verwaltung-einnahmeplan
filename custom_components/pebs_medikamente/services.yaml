@@ -80,6 +80,9 @@ artikel:
     pzn:
       selector:
         text:
+    ean:
+      selector:
+        text:
     verfall:
       selector:
         date:
@@ -144,6 +147,9 @@ buchen:
       selector:
         text:
     pzn:
+      selector:
+        text:
+    ean:
       selector:
         text:
 einnahme:
