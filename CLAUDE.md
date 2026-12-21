@@ -67,6 +67,8 @@
   für die Seitenleiste. `frontend/pebs-medikamente-dm.js` ist der Data-Matrix-Leser aus peBs Dexcom Sensorbestand
   (`dexcom-dm.js`); Verbesserungen dort hierher übernehmen. Ohne eigene `VERSION` (die Action „Release“ prüft jede
   Versionsnummer in `frontend/*.js`).
+- „Bearbeiten“ schickt ab 1.8.2 nur geänderte Felder (`_edit.anfang`), damit ein offenes Formular Claudes Angaben nicht
+  überschreibt.
 - Neue Funktionen in der Karte immer auch in der zugeklappten Erklärung „So funktioniert's“ des Reiters beschreiben.
 - Reiter „Einnahmeplan“ ab 1.5.0 (`plan`): Anzeige aus `artikel[].verbrauch.plan` (`_planDaten`, `_planHtml`, `_planText`);
   Tageszeiten in `TAGESZEITEN`. Die Karte bewertet den Plan nicht. Ab 1.6.0 Ansichten in
