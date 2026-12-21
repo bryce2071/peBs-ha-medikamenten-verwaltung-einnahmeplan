@@ -81,7 +81,7 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   `custom:dexcom-karte`, die Seite **Dexcom** in der Seitenleiste und die Sensoren `sensor.dexcom_bestand`,
   `sensor.dexcom_sensor_ende` und `sensor.dexcom_lieferung`. Siehe [Umzug von peBs Dexcom Sensorbestand](#umzug-von-pebs-dexcom-sensorbestand).
 - **Einnahmeplan** (ab 1.5.0): Reiter mit dem ganzen Plan je Person – morgens, mittags, nachmittags, abends, nachts, mit
-  Wochentagen und Notiz, darunter alles ohne feste Uhrzeit; als Text zum Kopieren und Teilen. Ab 1.6.0 Umschalter
+  Wochentagen und Notiz, darunter zugeklappt alles ohne feste Uhrzeit und Pausiertes; als Text zum Kopieren und Teilen. Ab 1.6.0 Umschalter
   Alle Tage, Mo–Fr und Wochenende: Uhrzeit antippen und nur für diese Tage ändern.
 - **Karte** `custom:pebs-medikamente-karte` (wird automatisch geladen) und eigene Seite **Medikamente** in der
   Seitenleiste. Reiter Heute, Einnahmeplan, Bestand, Sensoren (mit Dexcom), Nachbestellen, Verlauf, Einstellungen – jeweils mit

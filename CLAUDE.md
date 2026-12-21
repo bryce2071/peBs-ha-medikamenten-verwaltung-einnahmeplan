@@ -67,7 +67,7 @@
   Versionsnummer in `frontend/*.js`).
 - Neue Funktionen in der Karte immer auch in der zugeklappten Erklärung „So funktioniert's“ des Reiters beschreiben.
 - Reiter „Einnahmeplan“ ab 1.5.0 (`plan`): Anzeige aus `artikel[].verbrauch.plan` (`_planDaten`, `_planHtml`, `_planText`);
-  Tageszeiten in `TAGESZEITEN`. Die Karte bewertet den Plan nicht. Ab 1.6.0 Ansichten in
+  Tageszeiten in `TAGESZEITEN`. Die Karte bewertet den Plan nicht. „Ohne feste Uhrzeit“ und „Pausiert“ sind ab 1.6.1 zugeklappt (`zuBlock`, `_planAuf`). Ab 1.6.0 Ansichten in
   `PLAN_TAGE`; `planAendern` ändert eine Einnahme nur an diesen Tagen und speichert über `artikel` › `aendern`.
 - `tests/ha_attrappe.py` bildet die genutzten Home-Assistant-Schnittstellen nach (Kopie aus peBs Assistent, angepasst).
 - Dexcom-Teil ab 1.1.0 (`dexcom/`, früher die Integration peBs Dexcom Sensorbestand, Repo

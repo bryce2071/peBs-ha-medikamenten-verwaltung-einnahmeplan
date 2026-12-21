@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2386,6 +2386,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     this._meldungText = null;
     this._gesternAuf = true;
     this._demnaechstAuf = false;
+    this._planAuf = new Set(); // Einnahmeplan: aufgeklappte Blöcke („ohne:…“, „pause:…“) – anfangs alle zu
     this._d = null;
     this._fehler = null;
     this.shadowRoot.addEventListener("click", (ev) => this._klick(ev));
@@ -2915,14 +2916,16 @@ class PebsMedikamenteKarte extends HTMLElement {
     const fehlt = (x) => `<div class="p-zeile" data-anker="pf:${x.a.id}:${x.i}"><ha-icon class="a-icon" icon="${x.a.icon}"></ha-icon><div class="z-text"><b>${esc(x.a.name)}</b> · ${esc(mengeText(x.menge, x.a.einheit))}<div class="dezent">sonst ${esc(x.zeit)}</div></div><button class="knopf klein flach" data-aktion="planzeit" data-id="${x.a.id}" data-i="${x.i}" data-dazu="1"><ha-icon icon="mdi:plus"></ha-icon>Uhrzeit</button></div>${this._planFormHtml(x)}`;
     const einfach = (a, text) => `<div class="p-zeile"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b><div class="dezent">${esc(text)}</div>${notiz(a)}</div>${stift(a)}</div>`;
     const block = (icon, titel, inhalt) => `<div class="p-block${inhalt ? "" : " p-leer"}"><div class="p-kopf"><ha-icon icon="${icon}"></ha-icon><span>${titel}</span>${inhalt ? "" : '<span class="dezent">nichts</span>'}</div>${inhalt}</div>`;
+    // ab 1.6.1: zugeklappt, mit Zahl und Pfeil – offen bleibt, was man in dieser Sitzung aufklappt
+    const zuBlock = (key, icon, titel, liste) => `<details class="p-block p-zu" data-anker="${esc(key)}"${this._planAuf.has(key) ? " open" : ""}><summary class="p-kopf" data-aktion="plan-auf" data-wert="${esc(key)}"><ha-icon icon="${icon}"></ha-icon><span>${titel} (${liste.length})</span><ha-icon class="p-pfeil" icon="mdi:chevron-down"></ha-icon></summary>${liste.map((a) => einfach(a, a.verbrauch_text)).join("")}</details>`;
     const alle = this._planDaten(); // Kopieren und Teilen: immer der ganze Plan
     for (const [k, p] of personen) {
       const name = this._personName(k);
       html += `<div data-anker="plan:${esc(k)}">${name || personen.size > 1 ? `<h4><ha-icon icon="mdi:account"></ha-icon>${esc(name || "Ohne Person")}</h4>` : ""}`;
       html += TAGESZEITEN.map(([t, text, icon]) => block(icon, text, p.zeiten[t].map(zeile).join(""))).join("");
       if (p.fehlt.length) html += block("mdi:calendar-remove-outline", `${g.text}: nicht eingetragen`, p.fehlt.map(fehlt).join(""));
-      if (p.ohne.length) html += block("mdi:calendar-blank-outline", "Ohne feste Uhrzeit", p.ohne.map((a) => einfach(a, a.verbrauch_text)).join(""));
-      if (p.pause.length) html += block("mdi:pause-circle-outline", "Pausiert", p.pause.map((a) => einfach(a, a.verbrauch_text)).join(""));
+      if (p.ohne.length) html += zuBlock(`ohne:${k}`, "mdi:calendar-blank-outline", "Ohne feste Uhrzeit", p.ohne);
+      if (p.pause.length) html += zuBlock(`pause:${k}`, "mdi:pause-circle-outline", "Pausiert", p.pause);
       html += `${PebsWeitergeben.knoepfe(this, { id: `plan:${k}`, titel: `Einnahmeplan${name ? ` ${name}` : ""}`, text: this._planText(alle.get(k) || p), quelle: HERKUNFT, tags: ["Medikamente"] })}</div>`;
     }
     return html + this._hilfe("plan", "So funktioniert's", [
@@ -2932,7 +2935,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Erinnerung und Abbuchung richten sich sofort nach der neuen Uhrzeit. Hast du die Einnahme heute schon genommen und legst sie auf später am selben Tag, erscheint sie heute noch einmal – dann „Nicht nehmen“ antippen.`,
       `<b>Tageszeiten</b> ergeben sich aus der Uhrzeit: ${TAGESZEITEN.map(([, text, , von, bis]) => `${text.toLowerCase()} ${von}–${bis}`).join(", ")} Uhr.`,
       `<b>Wochentage</b>: Gilt eine Einnahme nicht jeden Tag, sind die Tage mit Einnahme farbig und die ohne blass.`,
-      `<b>Ohne feste Uhrzeit</b>: Wechsel alle paar Tage, fest pro Tag, aus einem Sensor oder nach Bedarf. Pausierte Artikel stehen ganz unten, beendete („bis“ vorbei) nicht mehr.`,
+      `<b>Ohne feste Uhrzeit</b>: Wechsel alle paar Tage, fest pro Tag, aus einem Sensor oder nach Bedarf. Pausierte Artikel stehen ganz unten, beendete („bis“ vorbei) nicht mehr. Beide Blöcke sind zugeklappt (seit 1.6.1): Antippen klappt sie auf, die Zahl sagt, wie viele Artikel darin stehen.`,
       `Der <b>Stift</b> öffnet den Artikel: Dort lassen sich Uhrzeit, Menge und Wochentage ändern. Was als <b>Notiz</b> eingetragen ist (z. B. „zum Essen“), steht hier unter dem Artikel.`,
       `<b>Kopieren</b> und <b>Teilen</b> geben den Plan als Text weiter, z. B. für den Arztbesuch.`,
       `Die Karte zeigt nur, was eingetragen ist. Sie prüft nicht, ob der Plan zur Verordnung oder zum Beipackzettel passt.`,
@@ -3457,6 +3460,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       // Aufklappen selbst übernimmt der Browser; nur den Zustand merken
       if (a === "gestern") this._gesternAuf = !el.parentElement.open;
       if (a === "demnaechst") this._demnaechstAuf = !el.parentElement.open;
+      if (a === "plan-auf") this._planAuf[el.parentElement.open ? "delete" : "add"](el.dataset.wert);
       if (a === "edit-mehr") this._editMehr = !el.parentElement.open;
       return;
     }
@@ -3802,6 +3806,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       .einnahme.st-genommen .z-text b, .einnahme.st-nicht .z-text b { font-weight: 500; }
       .einnahme.st-nicht .z-text { color: var(--ink2); }
       .e-knoepfe { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-left: auto; }
+      details.p-zu > summary { cursor: pointer; list-style: none; } details.p-zu > summary::-webkit-details-marker { display: none; }
+      .p-zu .p-pfeil { margin-left: auto; transition: transform .2s; } .p-zu[open] .p-pfeil { transform: rotate(180deg); }
       details.gestern { border: 1px dashed var(--rand); border-radius: 12px; padding: 4px 10px; margin: 8px 0; }
       details.gestern > summary { cursor: pointer; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding: 4px 0; list-style: none; } details.gestern > summary ha-icon { --mdc-icon-size: 16px; color: var(--ink2); }
       details.gestern > summary::-webkit-details-marker { display: none; }
