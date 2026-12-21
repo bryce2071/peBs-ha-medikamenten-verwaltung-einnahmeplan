@@ -109,6 +109,7 @@
         "kopieren": "Copy for another person",
         "pausieren": "Pause",
         "fortsetzen": "Resume",
+        "nachschlagen": "Look up PZN",
         "antwort": "Take values from Claude's answer",
         "entfernen": "Remove"
       }
@@ -926,6 +927,80 @@
         "mails": {
           "name": "Mails",
           "description": "List with uid, datum, von, betreff, text."
+        }
+      }
+    },
+    "packung": {
+      "name": "Pack photo",
+      "description": "For peBs Assistent: remember details from a pack photo as a suggestion (booked only after confirmation).",
+      "fields": {
+        "dokument": {
+          "name": "Document",
+          "description": "Document ID in peBs Assistent."
+        },
+        "paperless_id": {
+          "name": "Paperless ID",
+          "description": "ID of the photo in Paperless-ngx."
+        },
+        "titel": {
+          "name": "Title",
+          "description": "Title of the photo."
+        },
+        "hochgeladen": {
+          "name": "Uploaded",
+          "description": "Photos of the same pack within 60 minutes become one suggestion."
+        },
+        "packung": {
+          "name": "Pack",
+          "description": "name, art, einheit, packung (contents), packungen, pzn, gtin, ref, charge, verfall, seriennummer, wirkstoff, staerke, zweck, fuer."
+        }
+      }
+    },
+    "assistent_offen": {
+      "name": "Open pack photos",
+      "description": "For the decisions list in peBs Assistent: recognised pack photos with a suggestion."
+    },
+    "assistent_entscheiden": {
+      "name": "Decide on pack photo",
+      "description": "Add a pack to the stock, create an item, discard or restore.",
+      "fields": {
+        "gruppe": {
+          "name": "Group",
+          "description": "packungen"
+        },
+        "id": {
+          "name": "Entry",
+          "description": "ID of the entry."
+        },
+        "aktion": {
+          "name": "Action",
+          "description": "buchen (as suggested), eintragen (with values), verwerfen or wiederherstellen."
+        },
+        "werte": {
+          "name": "Values",
+          "description": "artikel (ID or “neu:person.…”), menge, verfall, name, art, einnahme."
+        },
+        "trotzdem": {
+          "name": "Anyway",
+          "description": "Save anyway after a question."
+        }
+      }
+    },
+    "claude_antwort": {
+      "name": "Answer from Claude",
+      "description": "For peBs Assistent: Claude's answer for an item created with a PZN only – the details are filled in.",
+      "fields": {
+        "ziel": {
+          "name": "Item",
+          "description": "ID of the item."
+        },
+        "auftrag": {
+          "name": "Request",
+          "description": "ID of the question in peBs Assistent."
+        },
+        "antwort": {
+          "name": "Answer",
+          "description": "Text with lines such as “Name: …”, “Packungsgröße: 100 Tabletten”."
         }
       }
     }

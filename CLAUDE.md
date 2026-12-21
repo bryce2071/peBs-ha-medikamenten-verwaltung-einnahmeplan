@@ -46,6 +46,19 @@
   `text` der Antwort am Rezept. Ändern sich Dienst, Felder oder Antwort, dort (`kern.py`, `_rezept_weitergeben`)
   mitziehen. Die Karte liest offene Rezepte aus `sensor.pebs_assistent_rezepte` (Attribut `rezepte`) und fragt Claude
   über `pebs_assistent.frage` (Herkunft „peBs Medikamente“, Schlüssel wie im Baustein „Weitergeben“).
+- Nur mit PZN anlegen ab 1.4.0: `artikel` (anlegen) ohne `name`, aber mit `pzn` → vorläufiger Name „PZN …“,
+  `a["nachschlagen"]` (status laeuft|fertig|nicht_gefunden|fehler, seit, text, packung_buchen) und Frage an
+  `pebs_assistent.frage` mit `antwort_an` {domain, ziel}; der Assistent ruft mit Claudes Antwort `claude_antwort` auf
+  (ziel, auftrag, antwort). Regeln für Claude: `logik.PZN_TEXT`. „aendern“ nimmt den Hinweis weg. Solange es läuft,
+  keine Meldung zum Nachbestellen. Verbrauch ist „nach Bedarf“ – nie einen Einnahmeplan raten.
+- Packungsfotos ab 1.4.0: Der Assistent (ab 1.76.0) ruft nach der Auswertung `packung` auf (dokument, paperless_id, titel,
+  hochgeladen, packung – Felder wie `logik.packung_pruefen`). `daten["packungen"]` hält je Packung einen Vorschlag (status
+  offen|gebucht|verworfen, `fotos`, `packung`); weitere Fotos derselben Packung (`gleiche_packung`, `PACKUNG_FENSTER_MIN`)
+  ergänzen ihn, ein schon entschiedenes Dokument kommt nicht wieder. Angezeigt und entschieden wird nur im Assistenten
+  („Zu entscheiden“: `assistent_offen`/`assistent_entscheiden`, Feld `dokumente` = Paperless-Kennungen aller Fotos).
+  Vorausgewählt wird ein Artikel nur bei PZN, gemerktem Code (`a["codes"]`: gtin/ref nach dem ersten Buchen) oder
+  `_name_passt` mit gleicher Kategorie. Ändern sich Dienst oder Felder, im Assistenten (`logik.PACKUNG_ANLEITUNG`,
+  `packung_pruefen`, `kern._packung_melden`) mitziehen.
 - Karte `frontend/pebs-medikamente-karte.js`: oben eigene Hilfen, dann die Bausteine „gleich in allen peBs-Karten“
   (Rückmeldung beim Speichern, Aktualisieren-Knopf, ✕ zum Leeren, Markieren, Weitergeben) unverändert aus der Karte
   des peBs Assistenten – ändern sie sich dort, hier ersetzen; danach die Karte selbst und `<pebs-medikamente-panel>`

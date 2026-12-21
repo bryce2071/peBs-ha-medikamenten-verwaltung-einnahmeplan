@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2488,6 +2488,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       const k = a.verfall_tage < 0 ? "muss voll" : a.verfall_tage <= 30 ? "sollte" : "";
       teile.push(`<span class="chip ${k}"><ha-icon icon="mdi:calendar-alert"></ha-icon>${a.verfall_tage < 0 ? "verfallen" : "Verfall"} ${esc(datumText(a.verfall))}</span>`);
     }
+    if (a.nachschlagen?.status === "laeuft") teile.push(`<span class="chip akzent"><ha-icon icon="mdi:robot-outline"></ha-icon>Claude schlägt nach …</span>`);
+    else if (a.nachschlagen) teile.push(`<span class="chip sollte"><ha-icon icon="mdi:robot-outline"></ha-icon>${a.nachschlagen.status === "fertig" ? "bitte prüfen" : "nicht gefunden"}</span>`);
     const r = this._rezeptOffen(a);
     if (r) teile.push(`<span class="chip gut"><ha-icon icon="mdi:file-document-check-outline"></ha-icon>Rezept liegt vor${r.einloesbar_bis ? ` (bis ${esc(datumText(r.einloesbar_bis))})` : ""}</span>`);
     if (a.bestand_entity) teile.push(`<span class="chip"><ha-icon icon="mdi:link-variant"></ha-icon>aus ${esc(a.bestand_entity)}</span>`);
@@ -2578,6 +2580,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     unter.push(`${z.artikel || 0} ${z.artikel === 1 ? "Artikel" : "Artikel"}`);
     if (z.nachbestellen) unter.push(`<button class="link" data-aktion="tab" data-wert="nachbestellen"><span class="${z.knapp ? "rot" : "orange"}">${z.nachbestellen} nachbestellen</span></button>`);
     if (z.pruefen) unter.push(`<button class="link" data-aktion="tab" data-wert="heute"><span class="orange">${z.pruefen} Rezept${z.pruefen === 1 ? "" : "e"} zuordnen</span></button>`);
+    if (z.packungen) unter.push(`<button class="link" data-aktion="packungen"><span class="orange">${z.packungen} Packungsfoto${z.packungen === 1 ? "" : "s"} bestätigen</span></button>`);
     if (z.naechste_einnahme) unter.push(`nächste Einnahme ${esc(zeitText(z.naechste_einnahme))}`);
     if (!(d.einstellungen.notify || []).length) unter.push(`<button class="link" data-aktion="tab" data-wert="einstellungen">kein Handy für Erinnerungen</button>`);
     return `<div class="kopf" data-anker="kopf">
@@ -2817,6 +2820,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b>, <b>Gewechselt</b>. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen.`,
       `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die Dexcom-Sensoren aus dem Reiter Sensoren (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
       `<b>Packung scannen</b> (oben): Foto vom quadratischen Code auf der Packung. Gelesen werden PZN, Verfall, Charge und Seriennummer – dieselbe Packung lässt sich nur einmal buchen. Passt die PZN zu einem Artikel, reicht „Buchen“.`,
+      this._d?.assistent && `<b>Neuer Artikel nur mit PZN (neu in 1.4):</b> „+ Artikel“, die 8 Ziffern der PZN eintragen, Person wählen, „Speichern“ – mehr nicht. Claude sucht im Internet Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet und trägt sie ein (meist nach ein bis drei Minuten, sonst mit dem nächsten geplanten Lauf). Als Bestand zählt eine volle Packung, wenn du nichts einträgst. Danach steht „bitte prüfen“ am Artikel: mit der Packung vergleichen, „Stimmt so“ – und den Einnahmeplan unter „Bearbeiten“ ergänzen, den kann Claude nicht wissen.`,
+      this._d?.assistent && `<b>Packung fotografieren und hochladen (neu in 1.4):</b> Lädst du im peBs Assistenten Fotos von Packungen oder Etiketten hoch, liest Claude Name, Inhalt, Haltbarkeit, Charge und PZN. Danach steht die Packung dort unter „Zu tun“ › „Zu entscheiden“: zum passenden Artikel buchen oder als neuen Artikel anlegen, mit Person und Menge zum Prüfen. Mehrere Fotos derselben Packung (innerhalb einer Stunde) werden ein Vorschlag. Gebucht wird erst, wenn du bestätigst. Oben springt „Packungsfotos bestätigen“ dorthin; zurücknehmen geht 7 Tage lang im Verlauf.`,
       this._d?.assistent && `<b>Claude nachschlagen</b> (aufgeklappt): Claude sucht über den peBs Assistenten Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet – die Antwort steht unter dem Artikel, „Angaben übernehmen“ trägt sie ein.`,
     ]);
   }
@@ -2883,6 +2888,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <button class="link" data-aktion="verlauf-artikel" data-id="${a.id}">Alle im Verlauf</button>` : "";
     const wg = PebsWeitergeben.knoepfe(this, { id: `art:${a.id}`, titel: `${a.name}${a.person_name ? ` (${a.person_name})` : ""}`, text: this._artikelText(a), quelle: HERKUNFT, tags: ["Medikamente"] });
     return `<div class="details">
+      ${this._nachschlagenHtml(a)}
       <div class="infos">${infos}</div>
       <div class="knoepfe">${k.join("")}</div>
       ${this._formAuf?.id === a.id ? this._kleinFormHtml(a) : ""}
@@ -2890,6 +2896,20 @@ class PebsMedikamenteKarte extends HTMLElement {
       ${bliste}
       ${wg}
     </div>`;
+  }
+
+  /* Nur mit PZN angelegt (ab 1.4): Stand des Nachschlagens und was noch fehlt. */
+  _nachschlagenHtml(a) {
+    const n = a.nachschlagen;
+    if (!n) return "";
+    const nochmal = `<button class="knopf klein flach" data-aktion="pzn-nochmal" data-id="${a.id}"><ha-icon icon="mdi:refresh"></ha-icon>Noch einmal nachschlagen</button>`;
+    if (n.status === "laeuft") {
+      const lange = Date.now() - new Date(n.seit).getTime() > 15 * 60000;
+      return `<div class="vorschlag"><ha-icon icon="mdi:robot-outline"></ha-icon><div>Claude schlägt die PZN nach (seit ${esc(zeitText(n.seit))}). Bezeichnung, Packungsgröße und Wirkstoff tragen sich selbst ein.${lange ? ` Das dauert länger als sonst.<div>${nochmal}</div>` : ""}</div></div>`;
+    }
+    const plan = n.status === "fertig" && a.verbrauch?.art === "bedarf" ? " Nimmst du es regelmäßig, trag unter „Bearbeiten“ noch den Einnahmeplan ein." : "";
+    return `<div class="vorschlag"><ha-icon icon="mdi:robot-outline"></ha-icon><div>${esc(n.text)}${plan}
+      <div class="knoepfe"><button class="knopf klein" data-aktion="bearbeiten" data-id="${a.id}"><ha-icon icon="mdi:pencil"></ha-icon>Bearbeiten</button>${n.status === "fertig" ? `<button class="knopf klein flach" data-aktion="pzn-ok" data-id="${a.id}"><ha-icon icon="mdi:check"></ha-icon>Stimmt so</button>` : nochmal}</div></div></div>`;
   }
 
   _claudeAntwort(a) {
@@ -3171,23 +3191,25 @@ class PebsMedikamenteKarte extends HTMLElement {
     } else {
       v = `<div class="dezent">Nur von Hand („Verbraucht“). Die Reichweite schätzt die Karte aus dem Verlauf – oder ein Mindestbestand löst „nachbestellen“ aus.</div>`;
     }
+    const nurPzn = !e.id && d.assistent; // ab 1.4: neuer Artikel nur mit PZN – Claude schlägt den Rest nach
     const bestandEnt = this._entities((id) => id.startsWith("sensor.") && !Number.isNaN(Number(this._hass.states[id].state)));
     return `<div class="edit" data-anker="edit">
       <div class="unterkopf zeile"><ha-icon icon="mdi:pill"></ha-icon><b>${e.id ? "Artikel bearbeiten" : "Neuer Artikel"}</b><button class="rund" data-aktion="edit-zu" title="Schließen"><ha-icon icon="mdi:close"></ha-icon></button></div>
-      ${zeile("Name", feld("name", "text", ' placeholder="mit Stärke, z. B. Beispielin 5 mg"'))}
+      ${nurPzn ? zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern von der Packung"'), "<b>Nur die PZN eintragen und speichern reicht:</b> Claude sucht Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet im Internet und trägt sie ein. Den Einnahmeplan ergänzt du danach.") : ""}
+      ${zeile("Name", feld("name", "text", ` placeholder="${nurPzn ? "leer lassen, wenn du die PZN einträgst" : "mit Stärke, z. B. Beispielin 5 mg"}"`))}
       ${zeile("Person", sel("person", personen), "je Person ein eigener Bestand")}
       ${zeile("Kategorie", sel("art", kategorien))}
       ${zeile("Einheit", `${feld("einheit", "text", ' list="pm-einheiten"')}<datalist id="pm-einheiten">${(d.einheiten || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`)}
       ${zeile("Packungsgröße", `<span class="formzeile">${feld("packung", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} je Packung</span></span>`)}
       ${w.art === "insulin" ? zeile("Konzentration", `<span class="formzeile">${feld("konzentration", "text", ' inputmode="decimal" placeholder="100"')}<span class="dezent">IE je ml (U100 = 100) – für Rezepte in ml</span></span>`) : ""}
-      ${e.id ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`)}
+      ${e.id ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`, nurPzn ? "nur mit PZN: leer = eine volle Packung, 0 = noch keine" : "")}
       ${zeile("Verbrauch", sel("verbrauch_art", verbrauch))}
       ${v}
       ${zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:erinnern"${w.erinnern ? " checked" : ""}>Push zur Einnahmezeit bzw. beim Wechsel</label>`)}
       <details class="mehr" data-anker="edit-mehr"${this._editMehr ? " open" : ""}><summary data-aktion="edit-mehr">Mehr: Nachbestellen, PZN, Verfall, Wirkstoff, Bestand aus Sensor …</summary>
         ${zeile("Vorlauf", `<span class="formzeile">${feld("vorlauf", "text", ' inputmode="numeric" placeholder="Standard"')}<span class="dezent">Tage vor dem Ende nachbestellen</span></span>`)}
         ${zeile("Mindestbestand", `<span class="formzeile">${feld("mindestbestand", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} – darunter immer nachbestellen</span></span>`)}
-        ${zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern, mehrere mit Komma"'))}
+        ${nurPzn ? "" : zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern, mehrere mit Komma"'))}
         ${zeile("Verfall", feld("verfall", "date"))}
         ${zeile("Wirkstoff", feld("wirkstoff"))}
         ${zeile("Stärke", feld("staerke", "text", ' placeholder="z. B. 5 mg"'))}
@@ -3213,7 +3235,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       pzn: w.pzn, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(),
     };
     if (w.verbrauch_art === "intervall" && w.letzter_wechsel) daten.letzter_wechsel = w.letzter_wechsel;
-    if (!e.id) daten.bestand = zahlLesen(w.bestand) || 0;
+    if (!e.id) daten.bestand = zahlLesen(w.bestand);
     return daten;
   }
 
@@ -3347,6 +3369,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "edit-speichern": {
         const e = this._edit;
         const daten = { aktion: e.id ? "aendern" : "anlegen", ...(e.id ? { id: e.id } : {}), ...this._editDaten() };
+        // Nur PZN: der vorgegebene Einnahmeplan (08:00, 1 Tablette) gilt nicht – er wäre geraten und bucht ab
+        if (!e.id && !String(daten.name || "").trim() && String(daten.pzn || "").trim() && daten.verbrauch.art === "plan"
+          && JSON.stringify(e.plan) === JSON.stringify(this._neuWerte().plan)) daten.verbrauch = { art: "bedarf" };
         const r = await this._mitKnopf(el, "artikel", daten, {}, (antwort) => {
           this._edit = null;
           this._auf = antwort.id;
@@ -3443,6 +3468,11 @@ class PebsMedikamenteKarte extends HTMLElement {
         this._render();
         return;
       }
+      case "packungen": { // Vorschläge aus Packungsfotos stehen im peBs Assistenten unter „Zu entscheiden“ (ab 1.4)
+        const ok = await window.pebsAssistent?.oeffnen?.(this._hass, { ansicht: "entscheiden", ziel: "pebs_medikamente", gruppe: "packungen", zurueck: location.pathname + location.search, zurueckText: "Zurück zu Medikamente", herkunft: "peBs Medikamente" });
+        if (!ok) this._meldung("Die Packungsfotos stehen im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ – dessen Karte ist hier nicht zu finden.", true);
+        return;
+      }
       case "scannen":
         this.shadowRoot.querySelector('input[data-feld="foto"]').click();
         return;
@@ -3475,6 +3505,12 @@ class PebsMedikamenteKarte extends HTMLElement {
         this._render();
         return;
       }
+      case "pzn-nochmal":
+        await this._mitKnopf(el, "artikel", { aktion: "nachschlagen", id }, { ok: "✓ Gefragt" }, (r) => this._meldung((r.hinweise || []).join(" ")));
+        return;
+      case "pzn-ok":
+        await this._mitKnopf(el, "artikel", { aktion: "aendern", id }, { ok: "✓ Geprüft" });
+        return;
       case "nachschlagen":
         return this._nachschlagen(el, art);
       case "antwort":

@@ -57,6 +57,17 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 - **Packung scannen**: Foto vom quadratischen Code (securPharm-Data-Matrix, IFA- und GS1-Format) oder PZN eintippen.
   Gelesen werden PZN, Verfall, Charge und Seriennummer; mit Seriennummer lässt sich dieselbe Packung nur einmal buchen.
   Der Code wird im Gerät gelesen (BarcodeDetector über https, sonst ein eigener Leser ohne fremde Bibliotheken).
+- **Neuer Artikel nur mit PZN** (ab 1.4.0, mit peBs Assistent ab 1.76.0): „+ Artikel“, PZN eintragen, speichern. Claude
+  schlägt Bezeichnung, Kategorie, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet im Internet nach; der Assistent
+  gibt die Antwort an `pebs_medikamente.claude_antwort`, und die Angaben tragen sich selbst ein. Ohne Angabe zählt eine
+  volle Packung als Bestand. Übernommen wird nur, wenn die Antwort dieselbe PZN nennt; danach steht „bitte prüfen“ am
+  Artikel. Den Einnahmeplan trägt man selbst ein. Noch einmal: Dienst `artikel` mit `aktion: nachschlagen`.
+- **Packungsfotos** (ab 1.4.0, mit peBs Assistent ab 1.76.0): Fotos von Packungen und Etiketten im Assistenten hochladen.
+  Claude liest Name, Inhalt, Haltbarkeit, Charge und PZN; der Assistent gibt sie an `pebs_medikamente.packung` weiter. Dort
+  wird daraus ein Vorschlag unter „Zu entscheiden“ (Dienste `assistent_offen`, `assistent_entscheiden`): zum passenden
+  Artikel buchen (PZN, gemerkte GTIN/REF oder Name mit gleicher Stärke und Größe) oder neu anlegen – mit Person, Menge,
+  Haltbarkeit und Einnahme. Mehrere Fotos derselben Packung innerhalb einer Stunde werden ein Vorschlag. Kam in den letzten
+  14 Tagen schon ein Zugang dazu, steht das dabei. Gebucht wird erst nach Bestätigung.
 - **Claude nachschlagen** (mit peBs Assistent): Claude sucht Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet;
   „Angaben übernehmen“ trägt sie beim Artikel ein. Unter jedem Artikel außerdem der Baustein „Weitergeben“ (Kopieren,
   Teilen, Als Aufgabe, Claude fragen) wie in allen peBs-Karten.

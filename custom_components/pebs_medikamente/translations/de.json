@@ -109,6 +109,7 @@
         "kopieren": "Für andere Person kopieren",
         "pausieren": "Pausieren",
         "fortsetzen": "Fortsetzen",
+        "nachschlagen": "PZN nachschlagen lassen",
         "antwort": "Angaben aus Claudes Antwort übernehmen",
         "entfernen": "Entfernen"
       }
@@ -926,6 +927,80 @@
         "mails": {
           "name": "Mails",
           "description": "Liste mit uid, datum, von, betreff, text."
+        }
+      }
+    },
+    "packung": {
+      "name": "Packungsfoto",
+      "description": "Für den peBs Assistenten: Angaben von einem Packungsfoto als Vorschlag vormerken (gebucht wird erst nach Bestätigung unter „Zu entscheiden“).",
+      "fields": {
+        "dokument": {
+          "name": "Dokument",
+          "description": "Kennung des Dokuments im peBs Assistenten."
+        },
+        "paperless_id": {
+          "name": "Paperless-Kennung",
+          "description": "Kennung des Fotos in Paperless-ngx."
+        },
+        "titel": {
+          "name": "Titel",
+          "description": "Titel des Fotos."
+        },
+        "hochgeladen": {
+          "name": "Hochgeladen",
+          "description": "Fotos derselben Packung innerhalb von 60 Minuten werden ein Vorschlag."
+        },
+        "packung": {
+          "name": "Packung",
+          "description": "name, art, einheit, packung (Inhalt), packungen, pzn, gtin, ref, charge, verfall, seriennummer, wirkstoff, staerke, zweck, fuer."
+        }
+      }
+    },
+    "assistent_offen": {
+      "name": "Offene Packungsfotos",
+      "description": "Für „Zu entscheiden“ im peBs Assistenten: erkannte Packungsfotos mit Vorschlag."
+    },
+    "assistent_entscheiden": {
+      "name": "Packungsfoto entscheiden",
+      "description": "Packung zum Bestand buchen, als Artikel anlegen, verwerfen oder wiederherstellen.",
+      "fields": {
+        "gruppe": {
+          "name": "Gruppe",
+          "description": "packungen"
+        },
+        "id": {
+          "name": "Eintrag",
+          "description": "Kennung des Eintrags."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "buchen (wie vorgeschlagen), eintragen (mit Werten), verwerfen oder wiederherstellen."
+        },
+        "werte": {
+          "name": "Werte",
+          "description": "artikel (Kennung oder „neu:person.…“), menge, verfall, name, art, einnahme."
+        },
+        "trotzdem": {
+          "name": "Trotzdem",
+          "description": "Nach einer Rückfrage trotzdem speichern."
+        }
+      }
+    },
+    "claude_antwort": {
+      "name": "Antwort von Claude",
+      "description": "Für den peBs Assistenten: Claudes Antwort zu einem Artikel, der nur mit PZN angelegt wurde – die Angaben werden eingetragen.",
+      "fields": {
+        "ziel": {
+          "name": "Artikel",
+          "description": "Kennung des Artikels."
+        },
+        "auftrag": {
+          "name": "Auftrag",
+          "description": "Kennung der Frage im peBs Assistenten."
+        },
+        "antwort": {
+          "name": "Antwort",
+          "description": "Text mit Zeilen wie „Name: …“, „Packungsgröße: 100 Tabletten“."
         }
       }
     }

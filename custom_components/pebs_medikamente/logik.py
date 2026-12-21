@@ -1136,6 +1136,126 @@ def scan_zuordnen(code: dict[str, Any], artikel: list[dict[str, Any]]) -> list[s
     return [a["id"] for a in artikel if pzn and pzn in (a.get("pzn") or [])]
 
 
+# ---------------------------------------------------------------- Packungsfotos aus dem peBs Assistenten (ab 1.4.0)
+
+PACKUNG_FENSTER_MIN = 60  # Fotos derselben Packung: so weit dürfen sie beim Hochladen auseinander liegen
+PACKUNG_DOPPELT_TAGE = 14  # so lange weist ein Vorschlag auf einen schon gebuchten Zugang hin
+PACKUNGEN_MAX = 200
+_TAGESZEIT = {"morgens": "08:00", "frueh": "08:00", "mittags": "12:00", "nachmittags": "16:00", "abends": "20:00",
+              "nachts": "22:00"}
+
+
+def _ziffern(wert: Any, laenge: int) -> str:
+    return re.sub(r"[^0-9A-Za-z./-]", "", str(wert or ""))[:laenge]
+
+
+def packung_pruefen(roh: Any) -> tuple[dict[str, Any] | None, str]:
+    """Angaben zu einer fotografierten Packung (Feld „packung“ der Auswertung im peBs Assistenten) bereinigen."""
+    if not isinstance(roh, dict):
+        return None, "packung fehlt."
+    name = txt(roh.get("name"), 80)
+    pzn = pzn_sauber(roh.get("pzn"))
+    if not name:
+        return None, "Zur Packung fehlt der Name."
+    art = str(roh.get("art") or "").strip().lower()
+    art = art if art in ARTEN else "medikament" if pzn else "zubehoer"
+    einheit = txt(roh.get("einheit"), 20)
+    einheit = next((e for e in EINHEITEN if _ascii(e) == _ascii(einheit)), "") or _einheit_wort(einheit) or \
+        ARTEN[art]["einheit"]
+    return {
+        "name": name, "art": art, "einheit": einheit,
+        "packung": zahl(roh.get("packung"), minimum=0, maximum=100000) or None,
+        "packungen": max(1, int(zahl(roh.get("packungen"), minimum=1, maximum=50) or 1)),
+        "pzn": pzn, "gtin": _ziffern(roh.get("gtin"), 14), "ref": _ziffern(roh.get("ref"), 30),
+        "charge": txt(roh.get("charge"), 20), "seriennummer": txt(roh.get("seriennummer"), 20),
+        "verfall": datum_iso(roh.get("verfall")), "wirkstoff": txt(roh.get("wirkstoff"), 80),
+        "staerke": txt(roh.get("staerke"), 40), "zweck": txt(roh.get("zweck"), 200), "fuer": txt(roh.get("fuer"), 60),
+        "hinweis": txt(roh.get("hinweis"), 300), "unsicher": str(roh.get("sicherheit") or "").lower() != "hoch",
+    }, ""
+
+
+def _masse(text: Any) -> set[str]:
+    """Längen und Füllmengen im Namen („6 mm/80 cm“) – ein anderes Maß ist ein anderer Artikel."""
+    return {f"{float(w.replace(',', '.')):g}{e}" for w, e in
+            re.findall(r"(\d+(?:[.,]\d+)?)\s*(mm|cm|ml)(?![a-z])", _ascii(text))}
+
+
+def _codes(p: dict[str, Any]) -> set[str]:
+    return {f"{k}:{p[k]}" for k in ("gtin", "ref") if p.get(k)}
+
+
+def _name_passt(a: str, b: str) -> bool:
+    """Gleiches Mittel laut Namen: Stärke und Maße widersprechen sich nicht, alle Wörter des kürzeren stehen im anderen."""
+    for lesen in (_staerken, _masse):
+        x, y = lesen(a), lesen(b)
+        if x and y and not (x <= y or y <= x):
+            return False
+    wa, wb = _woerter(a), _woerter(b)
+    if not wa or not wb:
+        return bool(_ascii(a).strip()) and _ascii(a).strip() == _ascii(b).strip()
+    kurz, lang = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    return kurz <= lang and (len(kurz) > 1 or len(lang) == 1 or bool(_staerken(a) & _staerken(b)))
+
+
+def _voller_name(p: dict[str, Any]) -> str:
+    return f"{p.get('name') or ''} {p.get('staerke') or ''}"
+
+
+def packung_artikel(p: dict[str, Any], artikel: list[dict[str, Any]], person: str = "") -> list[str]:
+    """Artikel, die sicher zu dieser Packung passen (PZN, gemerkte GTIN/REF, sonst Name mit gleicher Kategorie) –
+    die der Person zuerst."""
+    codes = _codes(p)
+    genau = [a for a in artikel if (p.get("pzn") and p["pzn"] in (a.get("pzn") or [])) or
+             codes & set(a.get("codes") or [])]
+    treffer = genau or [a for a in artikel if a.get("art") == p.get("art") and
+                        _name_passt(_voller_name(p), _voller_name(a))]
+    return [a["id"] for a in sorted(treffer, key=lambda a: (a.get("person") or "") != person)]
+
+
+def gleiche_packung(p: dict[str, Any], q: dict[str, Any]) -> bool:
+    """Zeigen zwei Fotos dieselbe Packung (Vorderseite, Etikett, Strichcode)? Widerspricht sich eine Angabe: nein."""
+    for k in ("pzn", "gtin", "charge", "seriennummer", "verfall"):
+        if p.get(k) and q.get(k) and p[k] != q[k]:
+            return False
+    if (p.get("pzn") and p["pzn"] == q.get("pzn")) or (p.get("gtin") and p["gtin"] == q.get("gtin")):
+        return True
+    return p.get("art") == q.get("art") and _name_passt(_voller_name(p), _voller_name(q))
+
+
+def packung_ergaenzen(alt: dict[str, Any], neu: dict[str, Any]) -> None:
+    """Weiteres Foto derselben Packung: fehlende Angaben ergänzen; nicht zusammenzählen."""
+    for k, v in neu.items():
+        if k == "packungen":
+            alt[k] = max(int(alt.get(k) or 1), int(v or 1))
+        elif k == "unsicher":
+            alt[k] = bool(alt.get(k)) and bool(v)
+        elif v and not alt.get(k):
+            alt[k] = v
+
+
+def packung_menge(p: dict[str, Any], a: dict[str, Any] | None = None) -> float | None:
+    """Menge zum Buchen: Packungen × Inhalt, in der Einheit des Artikels."""
+    if a is not None:
+        return menge_umrechnen({"packungen": p.get("packungen") or 1, "je": p.get("packung"),
+                                "einheit": p.get("einheit")}, a)
+    return round(float(p.get("packungen") or 1) * float(p["packung"]), 3) if p.get("packung") else None
+
+
+def einnahme_zeiten(text: Any) -> tuple[list[dict[str, Any]], str]:
+    """„08:00, 20:00“ oder „morgens und abends“ → Einnahmeplan mit je 1 Stück. → (Plan, Fehler)"""
+    plan: list[dict[str, Any]] = []
+    for teil in re.split(r"[,;+]|\bund\b", str(text or "")):
+        t = teil.strip()
+        if not t:
+            continue
+        uhr = _TAGESZEIT.get(_ascii(t).strip()) or zeit_lesen(t.lower().replace("uhr", "").strip())
+        if not uhr:
+            return [], f"Einnahme: „{txt(t, 30)}“ verstehe ich nicht – bitte Uhrzeiten wie 08:00, 20:00."
+        if not any(x["zeit"] == uhr for x in plan):
+            plan.append({"zeit": uhr, "menge": 1})
+    return plan, ""
+
+
 # ---------------------------------------------------------------- Antwort von Claude
 
 _ANTWORT = {
@@ -1145,6 +1265,7 @@ _ANTWORT = {
     "staerke": ("staerke", "wirkstaerke", "dosisstaerke"),
     "zweck": ("anwendungsgebiet", "anwendungsgebiete", "anwendung", "zweck", "indikation", "wofuer"),
     "pzn": ("pzn",),
+    "art": ("kategorie",),
 }
 NACHSCHLAGEN_TEXT = (
     "Bitte schlag zu diesem Artikel nach (Packungsbeilage, Hersteller- oder Apothekenseiten): Packungsgröße mit "
@@ -1153,6 +1274,31 @@ NACHSCHLAGEN_TEXT = (
     "Anwendungsgebiet: … (ein Satz)\nPZN: … (falls bekannt)\n"
     "Darunter kurz, woher die Angaben stammen. Nichts erfinden – was du nicht sicher findest, weglassen."
 )
+
+
+# ab 1.4.0: neuer Artikel nur mit PZN – die Antwort trägt die Integration selbst ein
+PZN_TEXT = (
+    "Schlag die Packung mit dieser PZN im Internet nach (Online-Apotheken, Hersteller, Packungsbeilage) – such nach "
+    "„PZN <Nummer>“ und nimm nur Seiten, die genau diese PZN nennen. Antworte zuerst genau mit diesen Zeilen:\n"
+    "PZN: <Nummer von der Seite>\nName: <Handelsname mit Stärke, ohne Packungsgröße, höchstens 80 Zeichen>\n"
+    "Kategorie: <Medikament | Insulin | Teststreifen | CGM-Sensor | Infusionsset | Reservoir | Pen-Nadeln | Lanzetten | "
+    "Pflaster | Sonstiges>\nPackungsgröße: <Zahl> <Einheit, z. B. Tabletten, Kapseln, Stück, ml>\nWirkstoff: …\n"
+    "Stärke: …\nAnwendungsgebiet: … (ein Satz)\n"
+    "Darunter kurz, woher die Angaben stammen. Nichts erfinden: Was du nicht sicher findest, weglassen; findest du die PZN "
+    "nicht, lass die Zeile Name weg und sag das. Die Angaben werden automatisch eingetragen."
+)
+
+
+def kategorie_lesen(text: Any) -> str:
+    """„Kategorie: CGM-Sensor“ → „cgm“ (leer, wenn unbekannt)."""
+    t = re.sub(r"[^a-z]", "", _ascii(text))
+    if not t:
+        return ""
+    for k, v in ARTEN.items():
+        namen = [k, *re.split(r"[/]", _ascii(v["text"]))]
+        if any((n := re.sub(r"[^a-z]", "", x)) and (t == n or (len(n) > 4 and t.startswith(n))) for x in namen):
+            return k
+    return ""
 
 
 def antwort_werte(text: Any) -> dict[str, Any]:
@@ -1184,6 +1330,8 @@ def antwort_werte(text: Any) -> dict[str, Any]:
             aus.pop("pzn")
     if "zweck" in aus:
         aus["zweck"] = aus["zweck"][:200]
+    if art := kategorie_lesen(aus.pop("art", "")):
+        aus["art"] = art
     return aus
 
 
@@ -1253,3 +1401,9 @@ def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
     alt = jetzt - timedelta(days=BUCHUNGEN_TAGE)
     for k in [k for k, v in daten["rezepte"].items() if (zeitpunkt(v.get("z"), tz) or jetzt) < alt]:
         daten["rezepte"].pop(k, None)
+    packungen = daten.get("packungen") or {}
+    for k in [k for k, v in packungen.items() if (zeitpunkt(v.get("z"), tz) or jetzt) < alt]:
+        packungen.pop(k, None)
+    for k in sorted(packungen, key=lambda x: (packungen[x].get("status") == "offen", packungen[x].get("z") or ""))[
+            :max(0, len(packungen) - PACKUNGEN_MAX)]:
+        packungen.pop(k, None)

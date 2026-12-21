@@ -20,9 +20,13 @@ from .const import (
     AKTION_EREIGNIS,
     AKTION_PRAEFIX,
     ASSISTENT_DOMAIN,
+    ASSISTENT_FRAGE,
     ASSISTENT_REZEPTE,
     BUCHUNGEN_KARTE,
+    DOMAIN,
     ERSTER_TAKT_S,
+    HERKUNFT,
+    NAME,
     NACHBESTELLEN_ALLE_MIN,
     OPT_SEITENLEISTE,
     PANEL_PFAD,
@@ -46,7 +50,7 @@ STATUS_TEXT = {"genommen": "genommen", "nicht": "nicht genommen", "auto": "fäll
 
 def _leer() -> dict[str, Any]:
     return {"artikel": {}, "buchungen": [], "einnahmen": {}, "pruefen": {}, "rezepte": {}, "gemeldet": {},
-            "serien": {}, "stand": {}, "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
+            "serien": {}, "stand": {}, "packungen": {}, "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
 
 
 class Medikamente:
@@ -341,6 +345,8 @@ class Medikamente:
         for a in self._aktive():
             if a.get("bestand_entity"):
                 continue  # meldet die andere Integration selbst
+            if (a.get("nachschlagen") or {}).get("status") == "laeuft":
+                continue  # nur mit PZN angelegt – Packungsgröße und Bestand kommen gleich
             r = self._reichweite(a, jetzt)
             liste.append({"id": a["id"], "stand": r["stand"], "text": r["text"], "bestellt": a.get("bestellt"),
                           "name": a["name"], "person": a.get("person") or ""})
@@ -519,7 +525,7 @@ class Medikamente:
         if funktion is None:
             return {"ok": False, "fehler": f"Unbekannter Dienst {name}."}
         ergebnis = await funktion(daten)
-        if ergebnis.get("ok") and name not in ("scan", "liste", "test_push"):
+        if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen"):
             self._speichern()
         return ergebnis
 
@@ -534,6 +540,10 @@ class Medikamente:
             if len(d["artikel"]) >= L.MAX_ARTIKEL:
                 return {"ok": False, "fehler": f"Höchstens {L.MAX_ARTIKEL} Artikel."}
             felder = {k: v for k, v in p.items() if k not in ("aktion", "id")}
+            nur_pzn = not L.txt(p.get("name"), 80) and bool(str(p.get("pzn") or "").strip())
+            if nur_pzn:  # ab 1.4.0: Claude schlägt den Rest nach
+                if fehler := self._nur_pzn_pruefen(felder):
+                    return {"ok": False, "fehler": fehler}
             a, fehler, hinweise = L.artikel_pruefen(felder, None, jetzt=jetzt, personen=set(self._personen()))
             if a is None:
                 return {"ok": False, "fehler": fehler}
@@ -542,6 +552,9 @@ class Medikamente:
             d["artikel"][a["id"]] = a
             if anfang and not a.get("bestand_entity"):
                 self._buchen(a, anfang, "anfang", jetzt=jetzt, quelle="karte", text="Anfangsbestand")
+            if nur_pzn:
+                a["nachschlagen"] = {"packung_buchen": L.zahl(p.get("bestand")) is None}
+                hinweise.append(await self._pzn_nachschlagen(a, jetzt))
             return {"ok": True, "id": a["id"], "hinweise": hinweise}
         a = self._artikel(p.get("id"))
         if a is None:
@@ -551,6 +564,8 @@ class Medikamente:
             neu, fehler, hinweise = L.artikel_pruefen(felder, a, jetzt=jetzt, personen=set(self._personen()))
             if neu is None:
                 return {"ok": False, "fehler": fehler}
+            if (neu.get("nachschlagen") or {}).get("status") != "laeuft":
+                neu.pop("nachschlagen", None)  # von Hand bearbeitet – der Hinweis „bitte prüfen“ ist erledigt
             d["artikel"][a["id"]] = neu
             return {"ok": True, "id": a["id"], "hinweise": hinweise}
         if aktion == "kopieren":
@@ -562,6 +577,13 @@ class Medikamente:
             neu = L.artikel_kopie(a, person, jetzt=jetzt)
             d["artikel"][neu["id"]] = neu
             return {"ok": True, "id": neu["id"], "hinweise": []}
+        if aktion == "nachschlagen":
+            if not a.get("pzn"):
+                return {"ok": False, "fehler": "Der Artikel hat keine PZN."}
+            a["nachschlagen"] = {"packung_buchen": bool((a.get("nachschlagen") or {}).get("packung_buchen"))}
+            hinweis = await self._pzn_nachschlagen(a, jetzt)
+            ok = a["nachschlagen"]["status"] == "laeuft"
+            return {"ok": True, "id": a["id"], "hinweise": [hinweis]} if ok else {"ok": False, "fehler": hinweis}
         if aktion == "pausieren":
             a["pausiert"] = True
             a["geaendert"] = L.iso(jetzt)
@@ -571,22 +593,7 @@ class Medikamente:
             a["geaendert"] = L.iso(jetzt)
             return {"ok": True, "id": a["id"]}
         if aktion == "antwort":
-            werte = L.antwort_werte(p.get("text"))
-            namen = {"packung": "Packungsgröße", "einheit": "Einheit", "wirkstoff": "Wirkstoff", "staerke": "Stärke",
-                     "zweck": "Anwendungsgebiet", "pzn": "PZN"}
-            uebernommen = []
-            for feld in ("packung", "wirkstoff", "staerke", "zweck"):
-                if werte.get(feld) and werte[feld] != a.get(feld):
-                    a[feld] = werte[feld]
-                    uebernommen.append(namen[feld])
-            if werte.get("packung") and werte.get("einheit") and not L.zahl(a.get("bestand")) and \
-                    werte["einheit"] != a.get("einheit"):
-                a["einheit"] = werte["einheit"]  # nur, solange noch nichts im Bestand ist
-                uebernommen.append(namen["einheit"])
-            neue = [x for x in werte.get("pzn") or [] if x not in (a.get("pzn") or [])]
-            if neue:
-                a["pzn"] = [*(a.get("pzn") or []), *neue][:10]
-                uebernommen.append(namen["pzn"])
+            uebernommen = self._angaben_uebernehmen(a, L.antwort_werte(p.get("text")))
             if not uebernommen:
                 return {"ok": False, "fehler": "In der Antwort stehen keine neuen Angaben zum Übernehmen."}
             a["geaendert"] = L.iso(jetzt)
@@ -600,7 +607,95 @@ class Medikamente:
                     pr["vorschlag"] = {}
             return {"ok": True, "id": a["id"]}
         return {"ok": False, "fehler": "Unbekannte Aktion (anlegen, aendern, kopieren, pausieren, fortsetzen, "
-                                       "antwort, entfernen)."}
+                                       "nachschlagen, antwort, entfernen)."}
+
+    # ---- Neuer Artikel nur mit PZN (ab 1.4.0): Claude schlägt über den peBs Assistenten nach
+
+    def _nur_pzn_pruefen(self, felder: dict[str, Any]) -> str:
+        """Artikel ohne Namen, nur mit PZN: vorläufigen Namen setzen. → Fehler oder leer."""
+        pzn = L.pzn_liste(felder.get("pzn"))
+        if not pzn:
+            return "Diese PZN stimmt nicht (Prüfziffer) – bitte die 8 Ziffern noch einmal vergleichen."
+        if not self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_FRAGE):
+            return "Nur mit der PZN geht es mit dem peBs Assistenten – ohne ihn bitte den Namen eintragen."
+        person = str(felder.get("person") or "")
+        gleich = next((a for a in self.daten["artikel"].values() if (a.get("person") or "") == person and
+                       set(pzn) & set(a.get("pzn") or [])), None)
+        if gleich:
+            return f"Diese PZN gibt es schon: {self._mit_person(gleich)} – neue Packungen dort über „+ Zugang“ buchen."
+        felder["name"] = f"PZN {pzn[0]}"
+        felder.setdefault("verbrauch", {"art": "bedarf"})
+        return ""
+
+    async def _pzn_nachschlagen(self, a: dict[str, Any], jetzt: datetime) -> str:
+        """Claude (Aufgabe des peBs Assistenten) nach der PZN fragen; die Antwort kommt über claude_antwort."""
+        n = a.setdefault("nachschlagen", {})
+        n.update(status="laeuft", seit=L.iso(jetzt), text="")
+        try:
+            r = await self.hass.services.async_call(ASSISTENT_DOMAIN, ASSISTENT_FRAGE, {
+                "herkunft": HERKUNFT, "schluessel": f"pzn-{a['id']}", "titel": f"PZN {a['pzn'][0]} nachschlagen",
+                "kontext": f"PZN: {a['pzn'][0]}", "text": L.PZN_TEXT, "wann": "sofort", "pfad": self._link("bestand"),
+                "antwort_an": {"domain": DOMAIN, "ziel": a["id"]}}, blocking=True, return_response=True)
+        except Exception as err:  # noqa: BLE001 - der Artikel ist angelegt, nur das Nachschlagen ging nicht
+            _LOGGER.warning("peBs Medikamente: PZN nachschlagen ging nicht: %s", err)
+            r = {"ok": False, "fehler": str(err)}
+        if not isinstance(r, dict) or not r.get("ok"):
+            fehler = L.txt((r or {}).get("fehler"), 200) if isinstance(r, dict) else ""
+            n.update(status="fehler", text=f"Nachschlagen ging nicht: {fehler or 'keine Antwort'}")
+            return n["text"]
+        return "Claude schlägt die PZN nach – Bezeichnung, Packungsgröße und Wirkstoff trägt sich gleich selbst ein."
+
+    def _angaben_uebernehmen(self, a: dict[str, Any], werte: dict[str, Any]) -> list[str]:
+        """Angaben aus Claudes Antwort beim Artikel eintragen → Namen der geänderten Felder."""
+        namen = {"packung": "Packungsgröße", "einheit": "Einheit", "wirkstoff": "Wirkstoff", "staerke": "Stärke",
+                 "zweck": "Anwendungsgebiet", "pzn": "PZN"}
+        uebernommen = []
+        if werte.get("name") and re.fullmatch(r"PZN \d{8}", a.get("name") or ""):  # nur der vorläufige Name
+            a["name"] = L.txt(werte["name"], 80)
+            uebernommen.append("Name")
+            if werte.get("art") and werte["art"] != a.get("art"):
+                a["art"] = werte["art"]
+                uebernommen.append("Kategorie")
+        for feld in ("packung", "wirkstoff", "staerke", "zweck"):
+            if werte.get(feld) and werte[feld] != a.get(feld):
+                a[feld] = werte[feld]
+                uebernommen.append(namen[feld])
+        if werte.get("packung") and werte.get("einheit") and not L.zahl(a.get("bestand")) and \
+                werte["einheit"] != a.get("einheit"):
+            a["einheit"] = werte["einheit"]  # nur, solange noch nichts im Bestand ist
+            uebernommen.append(namen["einheit"])
+        neue = [x for x in werte.get("pzn") or [] if x not in (a.get("pzn") or [])]
+        if neue:
+            a["pzn"] = [*(a.get("pzn") or []), *neue][:10]
+            uebernommen.append(namen["pzn"])
+        return uebernommen
+
+    async def _dienst_claude_antwort(self, p: dict[str, Any]) -> dict[str, Any]:
+        """peBs Assistent: Claudes Antwort zu einer nachgeschlagenen PZN – eintragen, was gefunden wurde."""
+        a = self._artikel(p.get("ziel"))
+        n = (a or {}).get("nachschlagen") or {}
+        if a is None or n.get("status") not in ("laeuft", "fehler"):
+            return {"ok": False, "fehler": "Zu diesem Artikel wird nichts nachgeschlagen."}
+        jetzt = dt_util.now()
+        werte = L.antwort_werte(p.get("antwort"))
+        falsch = bool(werte.get("pzn")) and not set(werte["pzn"]) & set(a.get("pzn") or [])
+        if falsch or not werte.get("name"):
+            n.update(status="nicht_gefunden", seit=L.iso(jetzt),
+                     text="Claude fand eine andere PZN – nichts übernommen." if falsch else
+                          "Claude hat zu dieser PZN nichts Sicheres gefunden – bitte Name und Packungsgröße eintragen.")
+            return {"ok": True, "text": n["text"]}
+        werte.pop("pzn", None)
+        for feld in ("packung", "wirkstoff", "staerke", "zweck"):
+            if a.get(feld):  # inzwischen von Hand eingetragen – bleibt
+                werte.pop(feld, None)
+        uebernommen = self._angaben_uebernehmen(a, werte)
+        if n.get("packung_buchen") and a.get("packung") and not a.get("bestand_entity") and not a.get("bestand"):
+            self._buchen(a, float(a["packung"]), "anfang", jetzt=jetzt, quelle="karte", text="Anfangsbestand: 1 Packung")
+            uebernommen.append("Bestand (1 Packung)")
+        a["geaendert"] = L.iso(jetzt)
+        a["nachschlagen"] = {"status": "fertig", "seit": L.iso(jetzt),
+                             "text": f"Von Claude eingetragen: {', '.join(uebernommen)}. Bitte mit der Packung vergleichen."}
+        return {"ok": True, "text": f"{self._mit_person(a)}: {', '.join(uebernommen)} eingetragen."}
 
     async def _dienst_buchen(self, p: dict[str, Any]) -> dict[str, Any]:
         a = self._artikel(p.get("artikel"))
@@ -794,6 +889,218 @@ class Medikamente:
         return {"ok": True, "code": code, "treffer": L.scan_zuordnen(code, list(self.daten["artikel"].values())),
                 "doppelt": doppelt or None}
 
+    # ------------------------------------------------------------ Packungsfotos aus dem peBs Assistenten (ab 1.4.0)
+
+    async def _dienst_packung(self, p: dict[str, Any]) -> dict[str, Any]:
+        """peBs Assistent: Angaben von einem Packungsfoto. Gebucht wird nichts – daraus wird ein Vorschlag, den man im
+        Assistenten unter „Zu entscheiden“ bestätigt. Mehrere Fotos derselben Packung werden ein Vorschlag."""
+        d = self.daten["packungen"]
+        dok = L.txt(p.get("dokument"), 40)
+        angaben, fehler = L.packung_pruefen(p.get("packung"))
+        if not dok or angaben is None:
+            return {"ok": False, "fehler": fehler or "Kennung des Dokuments fehlt."}
+        jetzt = dt_util.now()
+        foto = {"dokument": dok, "titel": L.txt(p.get("titel"), 120),
+                "paperless_id": int(L.zahl(p.get("paperless_id"), minimum=1) or 0) or None}
+        da = next((x for x in d.values() if any(f["dokument"] == dok for f in x["fotos"])), None)
+        if da is not None and da["status"] != "offen":
+            return {"ok": True, "offen": False, "eintrag": da["id"], "text": da.get("text") or "Schon entschieden."}
+        zp = L.zeitpunkt(p.get("hochgeladen"), jetzt.tzinfo) or jetzt
+        if da is None:
+            serie = angaben["seriennummer"]
+            if serie and serie in self.daten["serien"]:
+                return {"ok": True, "offen": False, "text": "Diese Packung ist schon gebucht (gleiche Seriennummer)."}
+            da = next((x for x in d.values() if x["status"] == "offen" and L.gleiche_packung(x["packung"], angaben) and
+                       abs((L.zeitpunkt(x["hochgeladen"], jetzt.tzinfo) or jetzt) - zp) <= timedelta(
+                           minutes=L.PACKUNG_FENSTER_MIN)), None)
+            if da is not None:
+                da["fotos"].append(foto)
+                L.packung_ergaenzen(da["packung"], angaben)
+        elif len(da["fotos"]) == 1:  # neu ausgewertet
+            da.update(packung=angaben, fotos=[foto])
+        else:
+            L.packung_ergaenzen(da["packung"], angaben)
+        if da is None:
+            da = {"id": L.neue_id("f"), "z": L.iso(jetzt), "hochgeladen": L.iso(zp), "status": "offen",
+                  "packung": angaben, "fotos": [foto]}
+            d[da["id"]] = da
+        return {"ok": True, "offen": True, "eintrag": da["id"], "text": "Packung erkannt – unter „Zu entscheiden“ bestätigen."}
+
+    def _packung_vorschlag(self, x: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+        """Eindeutig passender Artikel und Person zu einem Vorschlag."""
+        p = x["packung"]
+        person = L.person_finden(p.get("fuer"), self._personen())
+        ids = L.packung_artikel(p, self._aktive(), person)
+        if person:
+            ids = [i for i in ids if self.daten["artikel"][i].get("person") == person]
+        return (self.daten["artikel"][ids[0]] if len(ids) == 1 else None), person
+
+    def _mit_person(self, a: dict[str, Any]) -> str:
+        name = self._person_name(a.get("person") or "")
+        return a["name"] + (f" ({name})" if name else "")
+
+    def _packung_eintrag(self, x: dict[str, Any], jetzt: datetime) -> dict[str, Any]:
+        p = x["packung"]
+        a, person = self._packung_vorschlag(x)
+        verknuepft = bool(a and a.get("bestand_entity"))
+        artikel = [y for y in self._sortiert() if not y.get("bestand_entity")]
+        menge = L.packung_menge(p, a)
+        einheit = (a or p).get("einheit")
+        hinweise = []
+        if verknuepft:
+            hinweise.append(f"Der Bestand von {self._mit_person(a)} kommt aus {a['bestand_entity']} – bitte dort buchen.")
+        elif a:
+            hinweise.append(f"Passt zu {self._mit_person(a)}, im Bestand: {L.menge_text(a.get('bestand') or 0, einheit)}.")
+            alt = jetzt - timedelta(days=L.PACKUNG_DOPPELT_TAGE)
+            b = next((y for y in reversed(self.daten["buchungen"]) if y.get("artikel") == a["id"] and
+                      y.get("art") in ("zugang", "rezept", "anfang") and not y.get("storniert") and
+                      (L.zeitpunkt(y.get("z"), jetzt.tzinfo) or jetzt) >= alt), None)
+            if b:
+                hinweise.append(f"Achtung: Am {L.datum_text(str(b['z'])[:10])} kamen schon "
+                                f"{L.menge_text(b['menge'], einheit)} dazu – ist das eine weitere Packung?")
+        else:
+            hinweise.append("Kein eindeutig passender Artikel – neu anlegen oder einen vorhandenen wählen.")
+        if p.get("hinweis"):
+            hinweise.append(p["hinweis"])
+        tabelle = [{"name": n, "wert": w, "unsicher": bool(p.get("unsicher"))} for n, w in (
+            ("Inhalt", f"{p['packungen']} × {L.menge_text(p['packung'], p['einheit'])}" if p.get("packung") else ""),
+            ("Haltbar bis", L.datum(p["verfall"]).strftime("%d.%m.%Y") if p.get("verfall") else ""),
+            ("Charge", p.get("charge")), ("PZN", p.get("pzn")), ("Artikelnummer", p.get("ref")),
+            ("Wirkstoff", " ".join(y for y in (p.get("wirkstoff"), p.get("staerke")) if y))) if w]
+        optionen = [{"wert": "", "name": "Bitte wählen …"}]
+        optionen += [{"wert": f"neu:{k}", "name": f"Neuer Artikel für {v}"}
+                     for k, v in sorted(self._personen().items(), key=lambda y: y[1])]
+        optionen.append({"wert": "neu:", "name": "Neuer Artikel ohne Person"})
+        optionen += [{"wert": y["id"], "name": f"Zu: {self._mit_person(y)}"} for y in artikel]
+        gewaehlt = a["id"] if a and not verknuepft else f"neu:{person}" if person else ""
+        nur_neu = "nur bei einem neuen Artikel"
+        felder = [
+            {"key": "artikel", "name": "Artikel", "typ": "auswahl", "pflicht": True, "wert": gewaehlt,
+             "optionen": optionen},
+            {"key": "menge", "name": f"Menge ({einheit})", "typ": "zahl", "pflicht": True, "wert": menge, "min": 0.01,
+             "schritt": 1 if menge is None or float(menge).is_integer() else 0.01,
+             "hinweis": "alles zusammen, in der Einheit des Artikels"},
+            {"key": "verfall", "name": "Haltbar bis", "typ": "datum", "wert": p.get("verfall") or ""},
+            {"key": "name", "name": "Name", "typ": "text", "wert": p["name"], "hinweis": nur_neu},
+            {"key": "art", "name": "Kategorie", "typ": "auswahl", "wert": p["art"], "hinweis": nur_neu,
+             "optionen": [{"wert": k, "name": v["text"]} for k, v in L.ARTEN.items()]},
+            {"key": "einnahme", "name": "Einnahme um", "typ": "text", "wert": "",
+             "hinweis": f"{nur_neu}: z. B. 08:00, 20:00 (je 1) – leer = nach Bedarf"},
+        ]
+        aktionen: list[dict[str, Any]] = []
+        if a and not verknuepft and menge:
+            aktionen.append({"key": "buchen", "name": f"{L.menge_text(menge, einheit)} zum Bestand buchen",
+                             "icon": "mdi:plus", "haupt": True})
+            aktionen.append({"key": "eintragen", "name": "Ändern", "icon": "mdi:pencil", "formular": True})
+        else:
+            aktionen.append({"key": "eintragen", "name": "Zum Bestand buchen" if a and not verknuepft else
+                             "Als Artikel anlegen", "icon": "mdi:pill", "formular": True, "haupt": True})
+        aktionen.append({"key": "verwerfen", "name": "Verwerfen", "icon": "mdi:close"})
+        fotos = x["fotos"]
+        aus = {"id": x["id"], "datum": str(x["hochgeladen"])[:10], "titel": p["name"],
+               "unter": f"{L.ARTEN[p['art']]['text']} · {len(fotos)} Foto{'s' if len(fotos) != 1 else ''}",
+               "hinweis": "\n".join(hinweise), "tabelle": tabelle, "tabelle_titel": "Vom Foto gelesen",
+               "dokument": fotos[0]["dokument"], "paperless_id": fotos[0]["paperless_id"],
+               "dokumente": [f["paperless_id"] for f in fotos if f["paperless_id"]],
+               "felder": felder, "aktionen": aktionen}
+        if len(fotos) > 1:
+            aus["details_titel"] = f"{len(fotos)} Fotos dieser Packung"
+            aus["details"] = [{"id": f["dokument"], "titel": f["titel"] or "Foto", "dokument": f["dokument"],
+                               "paperless_id": f["paperless_id"]} for f in fotos]
+        return aus
+
+    async def _dienst_assistent_offen(self, _p: dict[str, Any]) -> dict[str, Any]:
+        """„Zu entscheiden“ im peBs Assistenten: erkannte Packungsfotos."""
+        jetzt = dt_util.now()
+        alle = sorted(self.daten["packungen"].values(), key=lambda x: x["hochgeladen"], reverse=True)
+        alt = jetzt - timedelta(days=30)
+        weg = [{"id": x["id"], "datum": str(x["hochgeladen"])[:10], "titel": x["packung"]["name"], "unter": "verworfen",
+                "aktionen": [{"key": "wiederherstellen", "name": "Wiederherstellen", "icon": "mdi:restore"}]}
+               for x in alle if x["status"] == "verworfen" and
+               (L.zeitpunkt(x.get("entschieden"), jetzt.tzinfo) or jetzt) >= alt]
+        return {"ok": True, "name": NAME, "gruppen": [{
+            "key": "packungen", "titel": "Packungen in den Bestand", "icon": "mdi:pill",
+            "text": "Fotos von Medikamenten und Diabetesbedarf, die du hochgeladen hast – mehrere Fotos derselben "
+                    "Packung stehen zusammen.\nGebucht wird erst, wenn du bestätigst. „Ändern“ bzw. „Als Artikel "
+                    "anlegen“ zeigt Person, Menge, Haltbarkeit und Einnahme.\nEine Buchung lässt sich in peBs "
+                    "Medikamente im Verlauf 7 Tage lang zurücknehmen.",
+            "leer": "Keine Packungsfotos offen.",
+            "eintraege": [self._packung_eintrag(x, jetzt) for x in alle if x["status"] == "offen"],
+            "verworfen": weg}]}
+
+    async def _dienst_assistent_entscheiden(self, p: dict[str, Any]) -> dict[str, Any]:
+        x = self.daten["packungen"].get(str(p.get("id") or ""))
+        if x is None:
+            return {"ok": False, "fehler": "Diesen Eintrag gibt es nicht (mehr)."}
+        aktion = str(p.get("aktion") or "").strip().lower()
+        jetzt = dt_util.now()
+        if aktion == "wiederherstellen" and x["status"] == "verworfen":
+            x["status"] = "offen"
+            return {"ok": True, "text": "Wiederhergestellt."}
+        if x["status"] != "offen":
+            return {"ok": False, "fehler": x.get("text") or "Schon entschieden."}
+        if aktion == "verwerfen":
+            x.update(status="verworfen", entschieden=L.iso(jetzt), text="In peBs Medikamente verworfen.")
+            return {"ok": True, "text": "Verworfen – nichts gebucht."}
+        if aktion not in ("buchen", "eintragen"):
+            return {"ok": False, "fehler": "Unbekannte Aktion (buchen, eintragen, verwerfen, wiederherstellen)."}
+        pk = x["packung"]
+        werte = p.get("werte") if isinstance(p.get("werte"), dict) else {}
+        if aktion == "buchen":  # wie vorgeschlagen, ohne Formular
+            a, _person = self._packung_vorschlag(x)
+            ziel, menge, verfall = (a or {}).get("id") or "", L.packung_menge(pk, a), pk.get("verfall")
+        else:
+            ziel, verfall = str(werte.get("artikel") or ""), werte.get("verfall")
+            menge = L.zahl(werte.get("menge"), minimum=0, maximum=1000000)
+        if not ziel:
+            return {"ok": False, "fehler": "Bitte einen Artikel wählen."}
+        if not menge:
+            return {"ok": False, "fehler": "Bitte die Menge eintragen."}
+        if ziel.startswith("neu:"):
+            r = await self._packung_anlegen(pk, ziel[4:], menge, verfall, werte, bool(p.get("trotzdem")))
+        else:
+            r = await self._dienst_buchen({
+                "artikel": ziel, "art": "zugang", "menge": menge, "verfall": verfall, "charge": pk.get("charge"),
+                "seriennummer": pk.get("seriennummer"), "pzn": pk.get("pzn"), "text": "Packungsfoto"})
+        if not r.get("ok"):
+            return r
+        a = self.daten["artikel"][r.get("id") or ziel]
+        for feld in ("wirkstoff", "staerke", "zweck"):
+            if pk.get(feld) and not a.get(feld):
+                a[feld] = pk[feld]
+        if pk.get("packung") and not a.get("packung") and \
+                (pk["einheit"] == a.get("einheit") or not {pk["einheit"], a.get("einheit")} & L.MESS):
+            a["packung"] = pk["packung"]
+        a["codes"] = sorted({*(a.get("codes") or []), *L._codes(pk)})[:20]  # noqa: SLF001 – beim nächsten Foto sicher
+        text = (f"Angelegt: {self._mit_person(a)} mit {L.menge_text(menge, a['einheit'])}" if r.get("id") else
+                f"+{L.menge_text(menge, a['einheit'])} {self._mit_person(a)} – jetzt "
+                f"{L.menge_text(a['bestand'], a['einheit'])}")
+        x.update(status="gebucht", entschieden=L.iso(jetzt), artikel=a["id"], text=text)
+        return {"ok": True, "text": text}
+
+    async def _packung_anlegen(self, pk: dict[str, Any], person: str, menge: float, verfall: Any,
+                               werte: dict[str, Any], trotzdem: bool) -> dict[str, Any]:
+        art = str(werte.get("art") or pk["art"])
+        name = L.txt(werte.get("name"), 80) or pk["name"]
+        gleich = next((a for a in self.daten["artikel"].values() if (a.get("person") or "") == person and
+                       a["name"].strip().lower() == name.lower()), None)
+        if gleich and not trotzdem:
+            return {"ok": False, "frage": True, "fehler": f"{self._mit_person(gleich)} gibt es schon. Trotzdem einen "
+                                                          "zweiten Artikel anlegen?"}
+        plan, fehler = L.einnahme_zeiten(werte.get("einnahme"))
+        if fehler:
+            return {"ok": False, "fehler": fehler}
+        verbrauch: dict[str, Any] = {"art": "bedarf"}
+        if plan:
+            verbrauch = {"art": "plan", "plan": plan}
+        elif (L.ARTEN.get(art) or {}).get("verbrauch") == "intervall":
+            verbrauch = {"art": "intervall", "tage": L.ARTEN[art]["tage"], "menge": 1, "automatisch": False}
+        return await self._dienst_artikel({
+            "aktion": "anlegen", "name": name, "art": art, "person": person, "einheit": pk["einheit"],
+            "packung": pk.get("packung"), "bestand": menge, "verbrauch": verbrauch, "verfall": verfall,
+            "pzn": pk.get("pzn"), "wirkstoff": pk.get("wirkstoff"), "staerke": pk.get("staerke"),
+            "zweck": pk.get("zweck")})
+
     def _storno(self, b: dict[str, Any], a: dict[str, Any], *, jetzt: datetime, quelle: str,
                 text: str) -> dict[str, Any]:
         r = self._buchen(a, -float(b["menge"]), "rueckgaengig", jetzt=jetzt, quelle=quelle, storno=b["id"],
@@ -972,6 +1279,7 @@ class Medikamente:
             "warn": [{"name": a["name"], "person": a["person_name"], "stand": a["stand"], "text": a["text"],
                       "reicht_bis": a["reicht_bis"], "bestellt": bool(a.get("bestellt"))} for a in warn],
             "pruefen": len(self.daten["pruefen"]),
+            "packungen": sum(1 for x in self.daten["packungen"].values() if x.get("status") == "offen"),
             "unbestaetigt": len([x for x in heute
                                  if x["status"] == "auto" and x["datum"] == jetzt.date().isoformat()]),
             "naechste_einnahme": naechste_zp,

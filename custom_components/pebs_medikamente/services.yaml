@@ -5,7 +5,7 @@ artikel:
       default: anlegen
       selector:
         select:
-          options: [anlegen, aendern, kopieren, pausieren, fortsetzen, antwort, entfernen]
+          options: [anlegen, aendern, kopieren, pausieren, fortsetzen, nachschlagen, antwort, entfernen]
           translation_key: artikel_aktion
     id:
       selector:
@@ -672,3 +672,63 @@ dexcom_mails_uebernehmen:
       required: true
       selector:
         object:
+
+packung:
+  fields:
+    dokument:
+      required: true
+      selector:
+        text:
+    paperless_id:
+      selector:
+        number:
+          min: 1
+          max: 100000000
+          mode: box
+    titel:
+      selector:
+        text:
+    hochgeladen:
+      selector:
+        datetime:
+    packung:
+      required: true
+      selector:
+        object:
+
+assistent_offen:
+
+assistent_entscheiden:
+  fields:
+    gruppe:
+      selector:
+        text:
+    id:
+      required: true
+      selector:
+        text:
+    aktion:
+      required: true
+      selector:
+        text:
+    werte:
+      selector:
+        object:
+    trotzdem:
+      selector:
+        boolean:
+
+claude_antwort:
+  fields:
+    ziel:
+      required: true
+      selector:
+        text:
+    auftrag:
+      selector:
+        text:
+    antwort:
+      required: true
+      selector:
+        text:
+          multiline: true
