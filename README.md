@@ -80,8 +80,10 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   Reklamationen und vorzeitig beendete Sensoren. Reiter **Sensoren** in der Karte, dazu wie bisher die Karte
   `custom:dexcom-karte`, die Seite **Dexcom** in der Seitenleiste und die Sensoren `sensor.dexcom_bestand`,
   `sensor.dexcom_sensor_ende` und `sensor.dexcom_lieferung`. Siehe [Umzug von peBs Dexcom Sensorbestand](#umzug-von-pebs-dexcom-sensorbestand).
+- **Einnahmeplan** (ab 1.5.0): Reiter mit dem ganzen Plan je Person – morgens, mittags, nachmittags, abends, nachts, mit
+  Wochentagen und Notiz, darunter alles ohne feste Uhrzeit; als Text zum Kopieren und Teilen.
 - **Karte** `custom:pebs-medikamente-karte` (wird automatisch geladen) und eigene Seite **Medikamente** in der
-  Seitenleiste. Reiter Heute, Bestand, Sensoren (mit Dexcom), Nachbestellen, Verlauf, Einstellungen – jeweils mit
+  Seitenleiste. Reiter Heute, Einnahmeplan, Bestand, Sensoren (mit Dexcom), Nachbestellen, Verlauf, Einstellungen – jeweils mit
   zugeklappter Erklärung „So funktioniert's“.
 
 ## Voraussetzungen
@@ -115,12 +117,12 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 
 ```yaml
 type: custom:pebs-medikamente-karte
-tab: heute          # optional: heute | bestand | nachbestellen | verlauf | einstellungen
+tab: heute          # optional: heute | plan | bestand | nachbestellen | verlauf | einstellungen
 person: person.max  # optional: nur diese Person
 titel: Medikamente  # optional
 ```
 
-Ein Link mit `?pebs_med=heute` (bzw. `bestand`, `sensoren`, `nachbestellen`, …) öffnet den Reiter – so öffnet ein Tipp
+Ein Link mit `?pebs_med=heute` (bzw. `plan`, `bestand`, `sensoren`, `nachbestellen`, …) öffnet den Reiter – so öffnet ein Tipp
 auf eine Push-Nachricht gleich die passende Stelle; `?dexcom_frage=<Sensor>` (Link der Dexcom-Meldung zu einem
 vorzeitig beendeten Sensor) öffnet den Reiter Sensoren mit der Frage.
 
