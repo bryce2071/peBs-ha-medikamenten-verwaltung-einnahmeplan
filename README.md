@@ -83,6 +83,8 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 - **Einnahmeplan** (ab 1.5.0): Reiter mit dem ganzen Plan je Person – morgens, mittags, nachmittags, abends, nachts, mit
   Wochentagen und Notiz, darunter zugeklappt alles ohne feste Uhrzeit und Pausiertes; als Text zum Kopieren und Teilen. Ab 1.6.0 Umschalter
   Alle Tage, Mo–Fr und Wochenende: Uhrzeit antippen und nur für diese Tage ändern.
+- **Gruppen zum Auf- und Zuklappen** (ab 1.7.0): im Bestand Medikamente, Hilfsmittel & Zubehör und Pausiert, im
+  Einnahmeplan „Ohne feste Uhrzeit“ und Pausiert. „Als Standard“ merkt je Benutzer, ob eine Gruppe offen oder zu ist.
 - **Karte** `custom:pebs-medikamente-karte` (wird automatisch geladen) und eigene Seite **Medikamente** in der
   Seitenleiste. Reiter Heute, Einnahmeplan, Bestand, Sensoren (mit Dexcom), Nachbestellen, Verlauf, Einstellungen – jeweils mit
   zugeklappter Erklärung „So funktioniert's“.

@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.6.1";
+const VERSION = "1.7.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -110,6 +110,18 @@ const uhr = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime())
 const zeitText = (iso) => (iso ? `${datumText(String(iso).slice(0, 10)) || ""} ${uhr(iso)}`.trim() : "");
 const lokalZeit = (iso) => { const d = iso ? new Date(iso) : new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+/* Zuklappbare Gruppen (ab 1.7): Titel, Symbol, anfangs offen? Den eigenen Standard merkt Home Assistant je Benutzer
+ * (frontend/set_user_data, Schlüssel BLOCK_SPEICHER) – er gilt so auf allen Geräten. */
+const BLOECKE = {
+  "bestand-med": ["Medikamente", "mdi:pill", true],
+  "bestand-hilf": ["Hilfsmittel & Zubehör", "mdi:medical-bag", false],
+  "bestand-pause": ["Pausiert", "mdi:pause-circle-outline", false],
+  "plan-ohne": ["Ohne feste Uhrzeit", "mdi:calendar-blank-outline", false],
+  "plan-pause": ["Pausiert", "mdi:pause-circle-outline", false],
+};
+const BLOCK_SPEICHER = "pebs_medikamente_gruppen";
+const bestandBlock = (a) => (a.pausiert ? "bestand-pause" : ["medikament", "insulin"].includes(a.art) ? "bestand-med" : "bestand-hilf");
+
 const zahlLesen = (t) => { const x = Number(String(t ?? "").replace(/\s/g, "").replace(",", ".")); return String(t ?? "").trim() === "" || Number.isNaN(x) ? null : x; };
 
 /* Code im Foto lesen: zuerst der eingebaute BarcodeDetector (nur https, Chrome/Android – auch PZN-Strichcodes), sonst
@@ -2386,7 +2398,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     this._meldungText = null;
     this._gesternAuf = true;
     this._demnaechstAuf = false;
-    this._planAuf = new Set(); // Einnahmeplan: aufgeklappte Blöcke („ohne:…“, „pause:…“) – anfangs alle zu
+    this._bloecke = new Map(); // Gruppen, die in dieser Sitzung auf- oder zugeklappt wurden: „<Gruppe>:<Person>“ → offen?
+    this._blockStandard = {}; // eigener Standard je Gruppe (BLOECKE), in Home Assistant gespeichert
     this._d = null;
     this._fehler = null;
     this.shadowRoot.addEventListener("click", (ev) => this._klick(ev));
@@ -2413,7 +2426,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (this._dexcomEl) this._dexcomEl.hass = hass;
     const dunkel = !!hass.themes?.darkMode;
     if (dunkel !== this._dunkel) { this._dunkel = dunkel; if (this._d) this._render(); }
-    if (erst) { this._ortLesen(false); this._laden(); this._abonnieren(); }
+    if (erst) { this._ortLesen(false); this._laden(); this._blockStandardLaden(); this._abonnieren(); }
   }
 
   connectedCallback() {
@@ -2916,16 +2929,15 @@ class PebsMedikamenteKarte extends HTMLElement {
     const fehlt = (x) => `<div class="p-zeile" data-anker="pf:${x.a.id}:${x.i}"><ha-icon class="a-icon" icon="${x.a.icon}"></ha-icon><div class="z-text"><b>${esc(x.a.name)}</b> · ${esc(mengeText(x.menge, x.a.einheit))}<div class="dezent">sonst ${esc(x.zeit)}</div></div><button class="knopf klein flach" data-aktion="planzeit" data-id="${x.a.id}" data-i="${x.i}" data-dazu="1"><ha-icon icon="mdi:plus"></ha-icon>Uhrzeit</button></div>${this._planFormHtml(x)}`;
     const einfach = (a, text) => `<div class="p-zeile"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b><div class="dezent">${esc(text)}</div>${notiz(a)}</div>${stift(a)}</div>`;
     const block = (icon, titel, inhalt) => `<div class="p-block${inhalt ? "" : " p-leer"}"><div class="p-kopf"><ha-icon icon="${icon}"></ha-icon><span>${titel}</span>${inhalt ? "" : '<span class="dezent">nichts</span>'}</div>${inhalt}</div>`;
-    // ab 1.6.1: zugeklappt, mit Zahl und Pfeil – offen bleibt, was man in dieser Sitzung aufklappt
-    const zuBlock = (key, icon, titel, liste) => `<details class="p-block p-zu" data-anker="${esc(key)}"${this._planAuf.has(key) ? " open" : ""}><summary class="p-kopf" data-aktion="plan-auf" data-wert="${esc(key)}"><ha-icon icon="${icon}"></ha-icon><span>${titel} (${liste.length})</span><ha-icon class="p-pfeil" icon="mdi:chevron-down"></ha-icon></summary>${liste.map((a) => einfach(a, a.verbrauch_text)).join("")}</details>`;
+    const zuBlock = (art, k, liste) => this._blockHtml(art, k, liste, liste.map((a) => einfach(a, a.verbrauch_text)).join(""));
     const alle = this._planDaten(); // Kopieren und Teilen: immer der ganze Plan
     for (const [k, p] of personen) {
       const name = this._personName(k);
       html += `<div data-anker="plan:${esc(k)}">${name || personen.size > 1 ? `<h4><ha-icon icon="mdi:account"></ha-icon>${esc(name || "Ohne Person")}</h4>` : ""}`;
       html += TAGESZEITEN.map(([t, text, icon]) => block(icon, text, p.zeiten[t].map(zeile).join(""))).join("");
       if (p.fehlt.length) html += block("mdi:calendar-remove-outline", `${g.text}: nicht eingetragen`, p.fehlt.map(fehlt).join(""));
-      if (p.ohne.length) html += zuBlock(`ohne:${k}`, "mdi:calendar-blank-outline", "Ohne feste Uhrzeit", p.ohne);
-      if (p.pause.length) html += zuBlock(`pause:${k}`, "mdi:pause-circle-outline", "Pausiert", p.pause);
+      if (p.ohne.length) html += zuBlock("plan-ohne", k, p.ohne);
+      if (p.pause.length) html += zuBlock("plan-pause", k, p.pause);
       html += `${PebsWeitergeben.knoepfe(this, { id: `plan:${k}`, titel: `Einnahmeplan${name ? ` ${name}` : ""}`, text: this._planText(alle.get(k) || p), quelle: HERKUNFT, tags: ["Medikamente"] })}</div>`;
     }
     return html + this._hilfe("plan", "So funktioniert's", [
@@ -2935,7 +2947,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Erinnerung und Abbuchung richten sich sofort nach der neuen Uhrzeit. Hast du die Einnahme heute schon genommen und legst sie auf später am selben Tag, erscheint sie heute noch einmal – dann „Nicht nehmen“ antippen.`,
       `<b>Tageszeiten</b> ergeben sich aus der Uhrzeit: ${TAGESZEITEN.map(([, text, , von, bis]) => `${text.toLowerCase()} ${von}–${bis}`).join(", ")} Uhr.`,
       `<b>Wochentage</b>: Gilt eine Einnahme nicht jeden Tag, sind die Tage mit Einnahme farbig und die ohne blass.`,
-      `<b>Ohne feste Uhrzeit</b>: Wechsel alle paar Tage, fest pro Tag, aus einem Sensor oder nach Bedarf. Pausierte Artikel stehen ganz unten, beendete („bis“ vorbei) nicht mehr. Beide Blöcke sind zugeklappt (seit 1.6.1): Antippen klappt sie auf, die Zahl sagt, wie viele Artikel darin stehen.`,
+      `<b>Ohne feste Uhrzeit</b>: Wechsel alle paar Tage, fest pro Tag, aus einem Sensor oder nach Bedarf. Pausierte Artikel stehen ganz unten, beendete („bis“ vorbei) nicht mehr. Beide Blöcke sind anfangs zugeklappt: Antippen klappt sie auf, <b>Als Standard</b> (neu in 1.7) merkt sich das für das nächste Mal.`,
       `Der <b>Stift</b> öffnet den Artikel: Dort lassen sich Uhrzeit, Menge und Wochentage ändern. Was als <b>Notiz</b> eingetragen ist (z. B. „zum Essen“), steht hier unter dem Artikel.`,
       `<b>Kopieren</b> und <b>Teilen</b> geben den Plan als Text weiter, z. B. für den Arztbesuch.`,
       `Die Karte zeigt nur, was eingetragen ist. Sie prüft nicht, ob der Plan zur Verordnung oder zum Beipackzettel passt.`,
@@ -2958,13 +2970,41 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     for (const [k, liste] of gruppen) {
       if (gruppen.size > 1 || k !== "-") html += `<h4><ha-icon icon="mdi:account"></ha-icon>${esc(this._personName(k) || "Ohne Person")}</h4>`;
-      html += liste.map((a) => this._artikelHtml(a)).join("");
+      for (const art of ["bestand-med", "bestand-hilf", "bestand-pause"]) {
+        const teil = liste.filter((a) => bestandBlock(a) === art);
+        if (teil.length) html += this._blockHtml(art, k, teil, teil.map((a) => this._artikelHtml(a)).join(""));
+      }
     }
     return html + this._bestandHilfe();
   }
 
+  /* Zuklappbare Gruppe: Zahl der Artikel, zugeklappt auch, wie viele nachzubestellen sind, und „Als Standard“. */
+  _blockHtml(art, person, liste, inhalt) {
+    const [titel, icon] = BLOECKE[art];
+    const wahl = this._bloecke.get(`${art}:${person}`);
+    const standard = this._blockOffenStandard(art);
+    const offen = (wahl ?? standard) || (art.startsWith("bestand") && liste.some((a) => a.id === this._auf));
+    const warn = liste.filter((a) => !a.pausiert && !a.bestellt && ["nachbestellen", "knapp", "leer"].includes(a.stand));
+    const chip = !offen && warn.length ? `<span class="chip ${warn.some((a) => a.stand !== "nachbestellen") ? "muss" : "sollte"}">${warn.length} nachbestellen</span>` : "";
+    const merken = wahl !== undefined && wahl !== standard ? `<button class="link p-merken" data-aktion="block-standard" data-block="${art}" data-wert="${wahl ? 1 : 0}" title="„${esc(titel)}“ beim Öffnen immer ${wahl ? "aufgeklappt" : "zugeklappt"} zeigen"><ha-icon icon="mdi:pin-outline"></ha-icon>Als Standard</button>` : "";
+    return `<details class="p-block p-zu" data-anker="${art}:${esc(person)}"${offen ? " open" : ""}><summary class="p-kopf" data-aktion="block" data-block="${art}" data-person="${esc(person)}"><ha-icon icon="${icon}"></ha-icon><span>${esc(titel)} (${liste.length})</span>${chip}<span class="p-rechts">${merken}<ha-icon class="p-pfeil" icon="mdi:chevron-down"></ha-icon></span></summary>${inhalt}</details>`;
+  }
+
+  _blockOffenStandard(art) {
+    const s = this._blockStandard[art];
+    return typeof s === "boolean" ? s : BLOECKE[art][2];
+  }
+
+  async _blockStandardLaden() {
+    try {
+      const r = await this._hass.callWS({ type: "frontend/get_user_data", key: BLOCK_SPEICHER });
+      if (r?.value && typeof r.value === "object") { this._blockStandard = r.value; this._renderSchonend(); }
+    } catch (_err) { /* dann gelten die Vorgaben aus BLOECKE */ }
+  }
+
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      `<b>Gruppen (neu in 1.7):</b> Je Person stehen <b>Medikamente</b> (mit Insulin), <b>Hilfsmittel &amp; Zubehör</b> (Sensoren, Infusionssets, Lanzetten …) und <b>Pausiert</b> getrennt. Antippen klappt eine Gruppe auf oder zu. Weicht das von deinem Standard ab, steht rechts <b>Als Standard</b>: Damit öffnet sich die Gruppe künftig immer so – je Benutzer, auf allen Geräten. Im Reiter „Einnahmeplan“ geht das genauso. Ist in einer zugeklappten Gruppe etwas nachzubestellen, steht es neben dem Namen.`,
       `<b>Je Person ein eigener Bestand.</b> Nimmt jemand anderes dasselbe Mittel, ist das ein eigener Artikel („Für andere Person“) – die Bestände werden nie zusammengezählt. Oben nach Person filtern.`,
       `<b>Verbrauch</b> je Artikel: <i>Einnahmeplan</i> (Uhrzeiten, Menge, Wochentage, optional von–bis), <i>fest pro Tag</i> (z. B. 6 Teststreifen – abgebucht zu Beginn jedes Tages), <i>Wechsel alle paar Tage</i> (Sensor, Infusionsset), <i>aus einem Sensor</i> (z. B. Insulin: Tagesmenge oder Durchschnitt pro Tag aus Home Assistant, plus Zuschlag für Füllen und Verwurf – abgebucht nach Tagesende) oder <i>nach Bedarf</i> (nur von Hand; die Reichweite schätzt die Karte aus dem Verlauf).`,
       `Daraus: <b>reicht bis</b> und <b>nachbestellen ab</b> (Vorlauf in den Einstellungen, je Artikel änderbar). <span class="orange">nachbestellen</span>, <span class="rot">knapp</span> (wenige Tage) und <span class="rot">leer</span> melden sich auch per Push – „Ist bestellt“ stoppt die Erinnerung bis zum nächsten Zugang.`,
@@ -3460,7 +3500,15 @@ class PebsMedikamenteKarte extends HTMLElement {
       // Aufklappen selbst übernimmt der Browser; nur den Zustand merken
       if (a === "gestern") this._gesternAuf = !el.parentElement.open;
       if (a === "demnaechst") this._demnaechstAuf = !el.parentElement.open;
-      if (a === "plan-auf") this._planAuf[el.parentElement.open ? "delete" : "add"](el.dataset.wert);
+      if (a === "block") { // selbst neu zeichnen: „Als Standard“ erscheint nur, wenn es vom Standard abweicht
+        ev.preventDefault();
+        const offen = !el.parentElement.open;
+        const [art, person] = [el.dataset.block, el.dataset.person];
+        this._bloecke.set(`${art}:${person}`, offen);
+        const x = this._a(this._auf);
+        if (!offen && x && bestandBlock(x) === art && (x.person || "-") === person) this._auf = null; // sonst bliebe die Gruppe offen
+        this._render();
+      }
       if (a === "edit-mehr") this._editMehr = !el.parentElement.open;
       return;
     }
@@ -3541,6 +3589,15 @@ class PebsMedikamenteKarte extends HTMLElement {
         const z = this._edit.plan[Number(el.dataset.i)];
         const t = Number(el.dataset.wert);
         z.tage = z.tage.includes(t) ? z.tage.filter((x) => x !== t) : [...z.tage, t].sort();
+        this._render();
+        return;
+      }
+      case "block-standard": {
+        const art = el.dataset.block;
+        const neu = { ...this._blockStandard, [art]: el.dataset.wert === "1" };
+        await this._hass.callWS({ type: "frontend/set_user_data", key: BLOCK_SPEICHER, value: neu });
+        this._blockStandard = neu;
+        this._meldung(`Gespeichert: „${BLOECKE[art][0]}“ ist künftig ${neu[art] ? "aufgeklappt" : "zugeklappt"}.`);
         this._render();
         return;
       }
@@ -3807,7 +3864,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       .einnahme.st-nicht .z-text { color: var(--ink2); }
       .e-knoepfe { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-left: auto; }
       details.p-zu > summary { cursor: pointer; list-style: none; } details.p-zu > summary::-webkit-details-marker { display: none; }
-      .p-zu .p-pfeil { margin-left: auto; transition: transform .2s; } .p-zu[open] .p-pfeil { transform: rotate(180deg); }
+      .p-rechts { margin-left: auto; display: flex; align-items: center; gap: 10px; } .p-zu > summary .p-merken { font-weight: 400; } .p-zu > summary .p-merken ha-icon { --mdc-icon-size: 16px; }
+      .p-zu .p-pfeil { transition: transform .2s; } .p-zu[open] .p-pfeil { transform: rotate(180deg); }
       details.gestern { border: 1px dashed var(--rand); border-radius: 12px; padding: 4px 10px; margin: 8px 0; }
       details.gestern > summary { cursor: pointer; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding: 4px 0; list-style: none; } details.gestern > summary ha-icon { --mdc-icon-size: 16px; color: var(--ink2); }
       details.gestern > summary::-webkit-details-marker { display: none; }
