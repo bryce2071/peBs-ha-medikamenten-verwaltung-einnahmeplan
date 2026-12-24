@@ -261,6 +261,10 @@
         "ean": {
           "name": "EAN",
           "description": "EAN/GTIN unter dem Strichcode – mehrere mit Komma. Anlegen nur mit PZN oder EAN: Claude schlägt den Rest nach."
+        },
+        "grund": {
+          "name": "Grund der Einnahme",
+          "description": "Bei vorübergehender Einnahme, z. B. Zahnentzündung. Wird für die Auswahlliste gemerkt."
         }
       }
     },
@@ -307,6 +311,14 @@
         "ean": {
           "name": "EAN",
           "description": "EAN/GTIN unter dem Strichcode."
+        },
+        "um": {
+          "name": "Uhrzeit",
+          "description": "Bei „verbraucht“: wann eingenommen – jetzt, HH:MM oder ein Zeitpunkt. Steht dann unter Verlauf › Einnahmen."
+        },
+        "grund": {
+          "name": "Grund",
+          "description": "Grund der Einnahme (nur mit Uhrzeit), z. B. Kopfschmerzen."
         }
       }
     },
@@ -333,6 +345,10 @@
         "minuten": {
           "name": "Minuten",
           "description": "Bei „spaeter“: in so vielen Minuten noch einmal erinnern."
+        },
+        "um": {
+          "name": "Uhrzeit",
+          "description": "Bei „genommen“: tatsächliche Zeit – jetzt, HH:MM oder ein Zeitpunkt. Leer = laut Plan."
         }
       }
     },
@@ -491,6 +507,10 @@
         "nur_admins": {
           "name": "Nur für Administratoren",
           "description": "Karte und Dienste nur für Administratoren."
+        },
+        "grund_weg": {
+          "name": "Grund aus der Liste nehmen",
+          "description": "Diesen Grund nicht mehr vorschlagen; gespeicherte Einnahmen behalten ihn."
         }
       }
     },
@@ -1009,6 +1029,24 @@
         "antwort": {
           "name": "Antwort",
           "description": "Text mit Zeilen wie „Name: …“, „Packungsgröße: 100 Tabletten“."
+        }
+      }
+    },
+    "protokoll": {
+      "name": "Einnahmen anzeigen",
+      "description": "Gespeicherte Einnahmen mit geplanter und tatsächlicher Uhrzeit und Grund.",
+      "fields": {
+        "tage": {
+          "name": "Tage",
+          "description": "So viele Tage zurück."
+        },
+        "artikel": {
+          "name": "Artikel",
+          "description": "Nur dieser Artikel (Kennung)."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Nur diese Person (person.…)."
         }
       }
     }

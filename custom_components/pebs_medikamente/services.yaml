@@ -107,6 +107,9 @@ artikel:
       selector:
         text:
           multiline: true
+    grund:
+      selector:
+        text:
 buchen:
   fields:
     artikel:
@@ -152,6 +155,12 @@ buchen:
     ean:
       selector:
         text:
+    um:
+      selector:
+        text:
+    grund:
+      selector:
+        text:
 einnahme:
   fields:
     key:
@@ -175,6 +184,9 @@ einnahme:
           min: 1
           max: 720
           mode: box
+    um:
+      selector:
+        text:
 wechsel:
   fields:
     artikel:
@@ -312,8 +324,26 @@ einstellungen:
     nur_admins:
       selector:
         boolean:
+    grund_weg:
+      selector:
+        text:
 test_push:
 liste:
+protokoll:
+  fields:
+    tage:
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 1100
+          mode: box
+    artikel:
+      selector:
+        text:
+    person:
+      selector:
+        text:
 # ---------------- Dexcom-Teil (früher dexcom_bestand.<name>)
 dexcom_liste:
 

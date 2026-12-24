@@ -86,6 +86,12 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   Alle Tage, Mo–Fr und Wochenende: Uhrzeit antippen und nur für diese Tage ändern.
 - **Gruppen zum Auf- und Zuklappen** (ab 1.7.0): im Bestand Medikamente, Hilfsmittel & Zubehör und Pausiert, im
   Einnahmeplan „Ohne feste Uhrzeit“ und Pausiert. „Als Standard“ merkt je Benutzer, ob eine Gruppe offen oder zu ist.
+- **Uhrzeit der Einnahme** (ab 1.9.0): „Jetzt genommen“, „Genommen um …“ (mit Uhrzeitfeld), „Um 08:00 genommen“ (wie
+  geplant) oder „Nicht genommen“ – je Medikament oder für alle einer Uhrzeit gemeinsam.
+- **Grund der Einnahme** (ab 1.9.0): für vorübergehende Medikamente (Antibiotikum, Schmerzmittel), bisherige Gründe
+  stehen zur Auswahl. „Eingenommen“ trägt Medikamente nach Bedarf mit Zeitpunkt und Grund ein.
+- **Verlauf › Einnahmen** (ab 1.9.0): was wann genommen wurde, geplant und tatsächlich, dazu die Zeiträume je Grund –
+  gespeichert für rund drei Jahre.
 - **Karte** `custom:pebs-medikamente-karte` (wird automatisch geladen) und eigene Seite **Medikamente** in der
   Seitenleiste. Reiter Heute, Einnahmeplan, Bestand, Sensoren (mit Dexcom), Nachbestellen, Verlauf, Einstellungen – jeweils mit
   zugeklappter Erklärung „So funktioniert's“.
@@ -153,17 +159,18 @@ Die drei Dexcom-Sensoren gibt es nur, wenn der Dexcom-Teil läuft.
 | Dienst | Wofür |
 |---|---|
 | `artikel` | anlegen, aendern, kopieren (für andere Person), pausieren, fortsetzen, antwort (Angaben aus Claudes Antwort), entfernen |
-| `buchen` | zugang (menge oder packungen, verfall, charge, seriennummer, pzn), verbraucht, bestand (gezählt), korrektur |
-| `einnahme` | key, keys oder gruppe; status genommen, nicht, zuruecksetzen, spaeter |
+| `buchen` | zugang (menge oder packungen, verfall, charge, seriennummer, pzn), verbraucht (mit um, grund = Einnahme nach Bedarf), bestand (gezählt), korrektur |
+| `einnahme` | key, keys oder gruppe; status genommen, nicht, zuruecksetzen, spaeter; um = jetzt, HH:MM oder Zeitpunkt |
 | `wechsel` | Wechsel eintragen (bestätigt einen schon automatisch gebuchten) |
 | `bestellt` | Artikel als bestellt markieren bzw. nicht mehr |
 | `rezept` | für peBs Assistent: id, status (eingeloest, offen), medikament, menge, fuer, pzn – Antwort `gebucht`, `text` |
 | `pruefen` | Rezept zuordnen: buchen (artikel, menge) oder verwerfen |
 | `scan` | Code einer Packung auswerten → `code` (pzn, verfall, charge, seriennummer), `treffer`, `doppelt` |
 | `rueckgaengig` | Buchung von Hand der letzten 7 Tage zurücknehmen |
-| `einstellungen` | notify, push_einnahme, push_nachbestellen, push_wechsel, ruhe_von, ruhe_bis, vorlauf, knapp, spaeter_min, link, nur_admins |
+| `einstellungen` | notify, push_einnahme, push_nachbestellen, push_wechsel, ruhe_von, ruhe_bis, vorlauf, knapp, spaeter_min, link, nur_admins, grund_weg (Grund aus der Auswahlliste nehmen) |
 | `test_push` | Test-Nachricht an die gewählten Handys |
 | `liste` | alle Artikel mit Bestand, Reichweite und Stand (für Automationen) |
+| `protokoll` | Einnahmen mit geplanter und tatsächlicher Uhrzeit und Grund (tage, artikel, person) → `eintraege`, `anlaesse` |
 | `dexcom_*` | nur, wenn der Dexcom-Teil läuft – die Dienste der früheren Integration peBs Dexcom Sensorbestand mit gleichen Feldern und Antworten: `dexcom_liste`, `dexcom_sensor`, `dexcom_foto`, `dexcom_reklamation`, `dexcom_vorzeitig`, `dexcom_fall`, `dexcom_lieferung`, `dexcom_loeschen`, `dexcom_inventur`, `dexcom_transmitter`, `dexcom_rezept`, `dexcom_einstellungen`, `dexcom_gmail`, `dexcom_pruefen`, `dexcom_test_push`, `dexcom_mails`, `dexcom_mails_uebernehmen` (für den peBs Assistenten) |
 
 Verbrauch im Dienst `artikel` (Feld `verbrauch`):

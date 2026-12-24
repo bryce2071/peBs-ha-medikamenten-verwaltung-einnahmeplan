@@ -57,7 +57,11 @@ MAX_PLAN = 12
 MAX_ARTIKEL = 300
 MAX_VORAUS_TAGE = 730
 NACHHOLEN_TAGE = 30  # so weit holt der Plan nach einem Neustart höchstens nach (< EINNAHMEN_TAGE)
-EINNAHMEN_TAGE = 40
+EINNAHMEN_TAGE = 1100  # rund drei Jahre: Einnahmezeiten bleiben nachvollziehbar (Verlauf › Einnahmen)
+PROTOKOLL_MAX = 3000  # so viele Einnahmen gehen höchstens auf einmal an die Karte
+GRUENDE_MAX = 100
+GRUND_LAENGE = 80
+ANLASS_PAUSE_TAGE = 14  # längere Pause mit demselben Grund = neuer Zeitraum
 BUCHUNGEN_TAGE = 400
 BUCHUNGEN_MAX = 6000
 PRUEFEN_MAX = 100
@@ -409,7 +413,7 @@ def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: d
         a["packung"] = zahl(roh.get("packung"), minimum=0, maximum=100000) or None
     if hat("konzentration"):
         a["konzentration"] = zahl(roh.get("konzentration"), minimum=0, maximum=10000) or None
-    for feld, laenge in (("wirkstoff", 80), ("staerke", 40), ("zweck", 200)):
+    for feld, laenge in (("wirkstoff", 80), ("staerke", 40), ("zweck", 200), ("grund", GRUND_LAENGE)):
         if hat(feld):
             a[feld] = txt(roh.get(feld), laenge)
     if hat("notiz"):
@@ -552,6 +556,57 @@ def schluessel_lesen(key: str) -> tuple[str, str, str] | None:
     if len(teile) != 3 or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", teile[1]) or not zeit_lesen(teile[2]):
         return None
     return teile[0], teile[1], teile[2]
+
+
+def um_lesen(wert: Any, *, jetzt: datetime, geplant: datetime | None = None) -> tuple[datetime | None, str]:
+    """Tatsächliche Einnahmezeit: „jetzt“, „HH:MM“ (am Tag des Plans bzw. heute) oder ISO-Zeitpunkt. → (Zeit, Fehler)
+    Eine Uhrzeit weit vor der geplanten (23:00 geplant, „00:30“) gilt für den Tag danach, wenn der schon war."""
+    t = str(wert or "").strip()
+    if t.lower() == "jetzt":
+        return jetzt, ""
+    if uhrzeit := zeit_lesen(t):
+        h, mi = (int(x) for x in uhrzeit.split(":"))
+        zp = datetime.combine((geplant or jetzt).date(), time(h, mi), tzinfo=jetzt.tzinfo)
+        if geplant is not None and geplant - zp > timedelta(hours=12) and zp + timedelta(days=1) <= jetzt:
+            zp += timedelta(days=1)
+    else:
+        zp = zeitpunkt(t, jetzt.tzinfo)
+        if zp is None:
+            return None, "Bitte eine Uhrzeit eintragen."
+        zp = zp.astimezone(jetzt.tzinfo)
+    if zp > jetzt:
+        return None, "Diese Uhrzeit liegt in der Zukunft."
+    if geplant is not None and abs(geplant - zp) > timedelta(hours=36):
+        return None, "Diese Zeit liegt zu weit von der geplanten Einnahme weg."
+    return zp, ""
+
+
+def grund_sauber(wert: Any) -> str:
+    return txt(wert, GRUND_LAENGE)
+
+
+def grund_merken(gruende: dict[str, str], grund: Any, jetzt: datetime) -> str:
+    """Grund für die Auswahlliste merken; gleiche Schreibweise wie beim ersten Mal (Groß/klein egal). → Grund"""
+    g = grund_sauber(grund)
+    if not g:
+        return ""
+    g = next((x for x in gruende if x.casefold() == g.casefold()), g)
+    gruende[g] = iso(jetzt)
+    for alt in sorted(gruende, key=lambda x: gruende[x])[:max(0, len(gruende) - GRUENDE_MAX)]:
+        gruende.pop(alt, None)
+    return g
+
+
+def grund_nachtragen(a: dict[str, Any], einnahmen: dict[str, Any], vorher: str, jetzt: datetime) -> int:
+    """Geänderter Grund gilt für die Einnahmen ab „Ab“ (ohne „Ab“: ab heute). Einnahmen mit anderem Grund bleiben."""
+    seit = a.get("ab") or jetzt.date().isoformat()
+    anzahl = 0
+    for key, e in einnahmen.items():
+        k = schluessel_lesen(key)
+        if k and k[0] == a["id"] and k[1] >= seit and (e.get("grund") or "") in ("", vorher):
+            e["grund"] = a.get("grund") or ""
+            anzahl += 1
+    return anzahl
 
 
 def plan_aktiv(a: dict[str, Any]) -> bool:
@@ -1432,7 +1487,8 @@ def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt:
                 aus.append({"key": key, "artikel": a["id"], "zeit": zp.strftime("%H:%M"), "datum": tag.isoformat(),
                             "zp": iso(zp), "menge": float(e.get("menge") or s["menge"]), "status": status,
                             "person": a.get("person") or "", "gruppe": gruppe_schluessel(zp, a.get("person") or ""),
-                            "erinnern": e.get("erinnern") or ""})
+                            "erinnern": e.get("erinnern") or "", "um": e.get("um") or "",
+                            "um_art": e.get("um_art") or "", "grund": e.get("grund") or a.get("grund") or ""})
     aus.sort(key=lambda x: (x["zp"], x["person"]))
     return aus
 
@@ -1453,6 +1509,52 @@ def wechsel_liste(artikel: list[dict[str, Any]], jetzt: datetime,
     return aus
 
 
+# ---------------------------------------------------------------- Protokoll der Einnahmen
+
+def protokoll(daten: dict[str, Any], *, tz: Any) -> list[dict[str, Any]]:
+    """Alle gespeicherten Einnahmen (laut Plan und nach Bedarf), neueste zuerst."""
+    aus = []
+    for key, e in daten["einnahmen"].items():
+        k = schluessel_lesen(key)
+        a = daten["artikel"].get(k[0]) if k else None
+        if not k or a is None:
+            continue
+        status = e.get("status") or "auto"
+        aus.append({"key": key, "artikel": a["id"], "datum": k[1], "plan": k[2], "status": status,
+                    "um": (e.get("um") or "") if status == "genommen" else "", "um_art": e.get("um_art") or "",
+                    "menge": e.get("menge"), "grund": e.get("grund") or "", "z": e.get("um") or e.get("zp") or ""})
+    for b in daten["buchungen"]:
+        a = daten["artikel"].get(b.get("artikel"))
+        if a is None or b.get("storniert") or b.get("art") != "verbraucht" or not b.get("um"):
+            continue
+        aus.append({"key": b["id"], "artikel": a["id"], "datum": b["um"][:10], "plan": "", "status": "genommen",
+                    "um": b["um"], "um_art": "zeit", "menge": abs(float(b["menge"])), "grund": b.get("grund") or "",
+                    "z": b["um"]})
+    for x in aus:
+        a = daten["artikel"][x["artikel"]]
+        x.update(name=a.get("name") or "", person=a.get("person") or "", einheit=a.get("einheit") or "")
+    null = datetime(1970, 1, 1, tzinfo=tz)
+    aus.sort(key=lambda x: (x["datum"], zeitpunkt(x["z"], tz) or null), reverse=True)
+    return aus
+
+
+def anlaesse(eintraege: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Zeiträume mit Grund: welcher Artikel wurde von wann bis wann wogegen genommen (neueste zuerst)."""
+    offen: dict[tuple[str, str], dict[str, Any]] = {}
+    aus = []
+    for x in sorted(eintraege, key=lambda y: y["datum"]):
+        if not x["grund"] or x["status"] == "nicht":
+            continue
+        k = (x["artikel"], x["grund"])
+        z = offen.get(k)
+        if z is None or (date.fromisoformat(x["datum"]) - date.fromisoformat(z["bis"])).days > ANLASS_PAUSE_TAGE:
+            z = offen[k] = {f: x[f] for f in ("artikel", "name", "person", "grund")} | {"von": x["datum"], "anzahl": 0}
+            aus.append(z)
+        z["bis"] = x["datum"]
+        z["anzahl"] += 1
+    return sorted(aus, key=lambda z: (z["bis"], z["von"]), reverse=True)
+
+
 # ---------------------------------------------------------------- Aufräumen
 
 def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
@@ -1461,8 +1563,12 @@ def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
     for key in [k for k in daten["einnahmen"] if (schluessel_lesen(k) or ("", "0000", ""))[1] < grenze]:
         daten["einnahmen"].pop(key, None)
     alt = jetzt - timedelta(days=BUCHUNGEN_TAGE)
-    daten["buchungen"] = [b for b in daten["buchungen"] if (zeitpunkt(b.get("z"), tz) or jetzt) >= alt][
+    # Einnahmen nach Bedarf (mit Uhrzeit) bleiben so lange wie die laut Plan
+    lang = [b for b in daten["buchungen"] if b.get("um") and b["um"][:10] >= grenze]
+    kurz = [b for b in daten["buchungen"] if not b.get("um") and (zeitpunkt(b.get("z"), tz) or jetzt) >= alt][
         -BUCHUNGEN_MAX:]
+    behalten = {id(b) for b in lang + kurz}
+    daten["buchungen"] = [b for b in daten["buchungen"] if id(b) in behalten]
     alt = jetzt - timedelta(days=200)
     for k in [k for k, v in daten["gemeldet"].items() if (zeitpunkt(v, tz) or jetzt) < alt]:
         daten["gemeldet"].pop(k, None)

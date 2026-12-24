@@ -3,7 +3,7 @@ Nachbestellen), Push mit Knöpfen, Dienste und die Daten für die Karte."""
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 import logging
 import re
 from typing import Any
@@ -50,7 +50,7 @@ STATUS_TEXT = {"genommen": "genommen", "nicht": "nicht genommen", "auto": "fäll
 
 def _leer() -> dict[str, Any]:
     return {"artikel": {}, "buchungen": [], "einnahmen": {}, "pruefen": {}, "rezepte": {}, "gemeldet": {},
-            "serien": {}, "stand": {}, "packungen": {}, "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
+            "serien": {}, "stand": {}, "packungen": {}, "gruende": {}, "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
 
 
 class Medikamente:
@@ -211,6 +211,8 @@ class Medikamente:
             for key, zp, menge in L.plan_faellig(a, d["einnahmen"], bis_vorher=bis_vorher, jetzt=jetzt):
                 e = {"artikel": a["id"], "zp": L.iso(zp), "menge": menge, "status": "auto",
                      "geaendert": L.iso(jetzt)}
+                if a.get("grund"):
+                    e["grund"] = a["grund"]
                 if not a.get("bestand_entity"):
                     b = self._buchen(a, -menge, "einnahme", jetzt=zp, quelle="plan", einnahme=key,
                                      text=f"Einnahme {zp:%d.%m. %H:%M}")
@@ -435,9 +437,11 @@ class Medikamente:
 
     # ------------------------------------------------------------ Einnahmen
 
-    def _einnahme_setzen(self, key: str, status: str, *, jetzt: datetime, quelle: str) -> tuple[bool, str]:
+    def _einnahme_setzen(self, key: str, status: str, *, jetzt: datetime, quelle: str,
+                         um: Any = None) -> tuple[bool, str]:
         """Status einer Einnahme setzen: genommen, nicht (genommen) oder zuruecksetzen. Der Bestand folgt: ist die
-        Einnahme abgebucht (fällig/genommen) und jetzt „nicht genommen“, kommt die Menge zurück – und umgekehrt."""
+        Einnahme abgebucht (fällig/genommen) und jetzt „nicht genommen“, kommt die Menge zurück – und umgekehrt.
+        um = tatsächliche Uhrzeit („jetzt“, HH:MM, ISO); ohne: laut Plan bzw. jetzt, wenn die Zeit noch nicht war."""
         d = self.daten
         teile = L.schluessel_lesen(key)
         a = d["artikel"].get(teile[0]) if teile else None
@@ -445,6 +449,13 @@ class Medikamente:
             return False, "Diese Einnahme gibt es nicht (mehr)."
         e = d["einnahmen"].get(key)
         tz = jetzt.tzinfo
+        zeit = None
+        if um and status == "genommen":  # vor jeder Änderung prüfen
+            h, mi = (int(x) for x in teile[2].split(":"))
+            geplant = datetime.combine(date.fromisoformat(teile[1]), time(h, mi), tzinfo=tz)
+            zeit, fehler = L.um_lesen(um, jetzt=jetzt, geplant=geplant)
+            if zeit is None:
+                return False, fehler
         if e is None:
             tag = date.fromisoformat(teile[1])
             slot = next(((zp, s) for zp, s in L.tag_termine(a, tag, tz)
@@ -455,6 +466,8 @@ class Medikamente:
                 return True, ""
             e = {"artikel": a["id"], "zp": L.iso(slot[0]), "menge": float(slot[1]["menge"]), "status": "nicht",
                  "vorab": True}
+            if a.get("grund"):
+                e["grund"] = a["grund"]
             d["einnahmen"][key] = e
         if status == "zuruecksetzen":
             zp = L.zeitpunkt(e.get("zp"), tz) or jetzt
@@ -465,6 +478,13 @@ class Medikamente:
             status = "auto"
         if status not in ABGEBUCHT:
             return False, "Unbekannter Status (genommen, nicht, zuruecksetzen)."
+        if status == "genommen":
+            geplant = L.zeitpunkt(e.get("zp"), tz) or jetzt
+            e["um_art"] = "zeit" if zeit is not None or geplant > jetzt else "plan"
+            e["um"] = L.iso(zeit or min(geplant, jetzt))
+        else:
+            e.pop("um", None)
+            e.pop("um_art", None)
         self._einnahme_bestand(a, e, ABGEBUCHT[status], jetzt=jetzt, quelle=quelle, key=key)
         e.update(status=status, geaendert=L.iso(jetzt), quelle=quelle)
         e.pop("erinnern", None)
@@ -525,7 +545,7 @@ class Medikamente:
         if funktion is None:
             return {"ok": False, "fehler": f"Unbekannter Dienst {name}."}
         ergebnis = await funktion(daten)
-        if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen"):
+        if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen", "protokoll"):
             self._speichern()
         return ergebnis
 
@@ -547,6 +567,8 @@ class Medikamente:
             a, fehler, hinweise = L.artikel_pruefen(felder, None, jetzt=jetzt, personen=set(self._personen()))
             if a is None:
                 return {"ok": False, "fehler": fehler}
+            if a.get("grund"):
+                a["grund"] = L.grund_merken(d["gruende"], a["grund"], jetzt)
             anfang = float(a.get("bestand") or 0)
             a["bestand"] = 0.0
             d["artikel"][a["id"]] = a
@@ -566,6 +588,10 @@ class Medikamente:
                 return {"ok": False, "fehler": fehler}
             if (neu.get("nachschlagen") or {}).get("status") != "laeuft":
                 neu.pop("nachschlagen", None)  # von Hand bearbeitet – der Hinweis „bitte prüfen“ ist erledigt
+            if neu.get("grund") and neu["grund"] != a.get("grund"):
+                neu["grund"] = L.grund_merken(d["gruende"], neu["grund"], jetzt)
+            if "grund" in felder and (neu.get("grund") or "") != (a.get("grund") or ""):
+                L.grund_nachtragen(neu, d["einnahmen"], a.get("grund") or "", jetzt)
             d["artikel"][a["id"]] = neu
             return {"ok": True, "id": a["id"], "hinweise": hinweise}
         if aktion == "kopieren":
@@ -747,7 +773,15 @@ class Medikamente:
             menge = L.zahl(p.get("menge"), minimum=0, maximum=100000)
             if not menge:
                 return {"ok": False, "fehler": "Bitte die verbrauchte Menge eintragen."}
-            b = self._buchen(a, -menge, "verbraucht", jetzt=jetzt, quelle="karte", text=text or "Verbraucht")
+            um, grund = None, ""
+            if p.get("um"):  # Einnahme nach Bedarf mit Uhrzeit (ab 1.9.0)
+                um, fehler = L.um_lesen(p["um"], jetzt=jetzt)
+                if um is None:
+                    return {"ok": False, "fehler": fehler}
+                grund = L.grund_merken(self.daten["gruende"], p.get("grund"), jetzt)
+                text = text or f"Eingenommen {um:%d.%m. %H:%M}" + (f" – {grund}" if grund else "")
+            b = self._buchen(a, -menge, "verbraucht", jetzt=jetzt, quelle="karte", text=text or "Verbraucht",
+                             um=L.iso(um) if um else "", grund=grund)
         elif art in ("bestand", "korrektur"):
             neu = L.zahl(p.get("menge"), minimum=0 if art == "bestand" else -100000, maximum=1000000)
             if neu is None:
@@ -779,7 +813,7 @@ class Medikamente:
             return {"ok": False, "fehler": "Welche Einnahme? (key, keys oder gruppe)"}
         fehler = []
         for key in keys[:50]:
-            ok, f = self._einnahme_setzen(str(key), status, jetzt=jetzt, quelle="karte")
+            ok, f = self._einnahme_setzen(str(key), status, jetzt=jetzt, quelle="karte", um=p.get("um"))
             if not ok:
                 fehler.append(f)
             teile = L.schluessel_lesen(str(key))
@@ -1169,6 +1203,8 @@ class Medikamente:
             if link and not re.fullmatch(r"/[^\s<>\"'`]{0,200}", link):
                 return {"ok": False, "fehler": "Link: bitte einen Pfad in Home Assistant wie /lovelace/medikamente."}
             e["link"] = link
+        if p.get("grund_weg"):  # nur aus der Auswahlliste; gespeicherte Einnahmen behalten ihren Grund
+            self.daten["gruende"].pop(str(p["grund_weg"]), None)
         self._letzte_pruefung = None  # Nachbestellen gleich neu prüfen
         return {"ok": True}
 
@@ -1182,6 +1218,20 @@ class Medikamente:
     async def _dienst_liste(self, _p: dict[str, Any]) -> dict[str, Any]:
         jetzt = dt_util.now()
         return {"ok": True, "artikel": [self._kurz(a, jetzt) for a in self._sortiert()]}
+
+    async def _dienst_protokoll(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Einnahmen mit tatsächlicher Uhrzeit und Grund (Verlauf › Einnahmen), dazu die Zeiträume je Grund."""
+        jetzt = dt_util.now()
+        tage = int(L.zahl(p.get("tage"), minimum=1, maximum=L.EINNAHMEN_TAGE) or 30)
+        alle = L.protokoll(self.daten, tz=jetzt.tzinfo)
+        if p.get("artikel"):
+            alle = [x for x in alle if x["artikel"] == str(p["artikel"])]
+        if p.get("person"):
+            alle = [x for x in alle if (x["person"] or "-") == str(p["person"])]
+        ab = (jetzt - timedelta(days=tage - 1)).date().isoformat()
+        liste = [x for x in alle if x["datum"] >= ab]
+        return {"ok": True, "eintraege": liste[:L.PROTOKOLL_MAX], "gekuerzt": len(liste) > L.PROTOKOLL_MAX,
+                "anlaesse": L.anlaesse(alle)[:200]}
 
     # ------------------------------------------------------------ Anzeige
 
@@ -1258,6 +1308,7 @@ class Medikamente:
             "buchungen": buchungen,
             "notify_dienste": [x for x in dienste if x not in ("send_message", "persistent_notification")],
             "assistent": self.hass.services.has_service(ASSISTENT_DOMAIN, "frage"),
+            "gruende": sorted(d["gruende"], key=lambda g: d["gruende"][g], reverse=True),
             "nachschlagen_text": L.NACHSCHLAGEN_TEXT,
             "dexcom": self._dexcom_stand(),
             "rezepte_offen": self._rezepte_offen(),

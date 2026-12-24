@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.8.3"
+VERSION = "1.9.0"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"
@@ -42,14 +42,16 @@ DIENST_RUECKGAENGIG = "rueckgaengig"
 DIENST_EINSTELLUNGEN = "einstellungen"
 DIENST_TEST_PUSH = "test_push"
 DIENST_LISTE = "liste"
+DIENST_PROTOKOLL = "protokoll"  # Einnahmen mit Uhrzeit und Grund (ab 1.9.0)
 DIENST_CLAUDE_ANTWORT = "claude_antwort"  # peBs Assistent: Antwort zu einer nachgeschlagenen PZN (ab 1.4.0)
 DIENST_PACKUNG = "packung"  # peBs Assistent: Angaben von einem Packungsfoto (ab 1.4.0)
 DIENST_ASSISTENT_OFFEN = "assistent_offen"  # „Zu entscheiden“ im peBs Assistenten
 DIENST_ASSISTENT_ENTSCHEIDEN = "assistent_entscheiden"
 DIENSTE = (DIENST_ARTIKEL, DIENST_BUCHEN, DIENST_EINNAHME, DIENST_WECHSEL, DIENST_BESTELLT, DIENST_REZEPT,
            DIENST_PRUEFEN, DIENST_SCAN, DIENST_RUECKGAENGIG, DIENST_EINSTELLUNGEN, DIENST_TEST_PUSH, DIENST_LISTE,
+           DIENST_PROTOKOLL,
            DIENST_CLAUDE_ANTWORT, DIENST_PACKUNG, DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN)
-NUR_ANTWORT = (DIENST_SCAN, DIENST_LISTE, DIENST_ASSISTENT_OFFEN)
+NUR_ANTWORT = (DIENST_SCAN, DIENST_LISTE, DIENST_PROTOKOLL, DIENST_ASSISTENT_OFFEN)
 # Dienste des Dexcom-Teils: pebs_medikamente.dexcom_<name> (Felder und Antworten wie früher dexcom_bestand.<name>)
 DEXCOM_DIENSTE = ("dexcom_liste", "dexcom_sensor", "dexcom_foto", "dexcom_reklamation", "dexcom_vorzeitig",
                   "dexcom_fall", "dexcom_lieferung", "dexcom_loeschen", "dexcom_inventur", "dexcom_transmitter",

@@ -261,6 +261,10 @@
         "ean": {
           "name": "EAN",
           "description": "EAN/GTIN below the barcode – several separated by commas. Creating with PZN or EAN only: Claude looks up the rest."
+        },
+        "grund": {
+          "name": "Reason for intake",
+          "description": "For temporary medication, e.g. dental infection. Remembered for the drop-down."
         }
       }
     },
@@ -307,6 +311,14 @@
         "ean": {
           "name": "EAN",
           "description": "EAN/GTIN below the barcode."
+        },
+        "um": {
+          "name": "Time",
+          "description": "For “verbraucht”: when it was taken – jetzt (now), HH:MM or a timestamp."
+        },
+        "grund": {
+          "name": "Reason",
+          "description": "Reason for the intake (only with a time), e.g. headache."
         }
       }
     },
@@ -333,6 +345,10 @@
         "minuten": {
           "name": "Minutes",
           "description": "For “spaeter”: remind again after this many minutes."
+        },
+        "um": {
+          "name": "Time",
+          "description": "For “genommen”: actual time – jetzt (now), HH:MM or a timestamp. Empty = as scheduled."
         }
       }
     },
@@ -491,6 +507,10 @@
         "nur_admins": {
           "name": "Admins only",
           "description": "Card and services for administrators only."
+        },
+        "grund_weg": {
+          "name": "Remove reason from list",
+          "description": "No longer suggest this reason; stored intakes keep it."
         }
       }
     },
@@ -1009,6 +1029,24 @@
         "antwort": {
           "name": "Answer",
           "description": "Text with lines such as “Name: …”, “Packungsgröße: 100 Tabletten”."
+        }
+      }
+    },
+    "protokoll": {
+      "name": "Show intakes",
+      "description": "Stored intakes with scheduled and actual time and reason.",
+      "fields": {
+        "tage": {
+          "name": "Days",
+          "description": "How many days back."
+        },
+        "artikel": {
+          "name": "Item",
+          "description": "Only this item (id)."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Only this person (person.…)."
         }
       }
     }

@@ -261,7 +261,7 @@ def test_heute_liste_und_aufraeumen():
     liste = L.heute_liste([a], {}, JETZT)
     # 08:00 heute lag vor dem Anlegen → fehlt; 20:00 geplant
     assert [(x["zeit"], x["status"]) for x in liste] == [("20:00", "geplant")]
-    daten = {"einnahmen": {f"{a['id']}|2026-10-01|08:00": {}, f"{a['id']}|2026-12-06|08:00": {}},
+    daten = {"einnahmen": {f"{a['id']}|2023-10-01|08:00": {}, f"{a['id']}|2026-12-06|08:00": {}},
              "buchungen": [{"z": "2025-01-01T00:00:00+01:00"}, {"z": L.iso(JETZT)}], "gemeldet": {}, "serien": {},
              "pruefen": {}, "rezepte": {}}
     L.aufraeumen(daten, JETZT)

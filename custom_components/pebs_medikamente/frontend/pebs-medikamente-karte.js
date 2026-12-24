@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.8.3";
+const VERSION = "1.9.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -88,6 +88,8 @@ function planAendern(plan, i, gruppe, zeit, dazu = false) {
   return neu.filter((x) => x.tage.length).map((x) => ({ ...x, tage: x.tage.length === 7 ? [] : x.tage }));
 }
 const MAX_BILD = 2400;
+const GRUND_NEU = "+neu"; // Auswahl „Neuer Grund …“
+const PROTOKOLL_TAGE = [[7, "7 Tage"], [30, "30 Tage"], [90, "90 Tage"], [365, "1 Jahr"], [1100, "alle"]];
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const zahlText = (x) => (x === null || x === undefined || x === "" || Number.isNaN(Number(x)) ? "" : Number(x).toLocaleString("de-DE", { maximumFractionDigits: 2 }));
@@ -2394,6 +2396,10 @@ class PebsMedikamenteKarte extends HTMLElement {
     this._scan = null; // Packung scannen {laeuft, fehler, code, treffer, doppelt}
     this._suche = "";
     this._planTage = "alle"; // Einnahmeplan: alle | woche | ende
+    this._zeitForm = null; // „Genommen um …“ {k: Schlüssel oder Gruppe, keys, zeit}
+    this._gruppeAuf = new Set(); // schon beantwortete Gruppen, die gerade gemeinsam geändert werden
+    this._verlaufArt = "bestand"; // Verlauf: bestand | einnahmen
+    this._prot = { tage: 30, daten: null, fehler: "" }; // Verlauf › Einnahmen
     this._planForm = null; // offene Uhrzeit im Einnahmeplan {id, i, dazu, zeit}
     this._meldungText = null;
     this._gesternAuf = true;
@@ -2471,6 +2477,20 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     if (!this._tab) this._tab = this._standardTab();
     if (this._d?.assistent) PebsWeitergeben.fragenLaden(this, HERKUNFT).then(() => this._renderSchonend());
+    this._renderSchonend();
+    if (this._tab === "verlauf" && this._verlaufArt === "einnahmen") this._protLaden();
+  }
+
+  /* Verlauf › Einnahmen: erst laden, wenn man hinschaut. */
+  async _protLaden() {
+    const tage = this._prot.tage;
+    try {
+      const r = await this._dienst("protokoll", { tage });
+      if (tage !== this._prot.tage) return; // inzwischen anderer Zeitraum
+      this._prot = { tage, daten: r.ok ? r : null, fehler: r.ok ? "" : r.fehler || "Nicht geladen." };
+    } catch (err) {
+      this._prot.fehler = err?.message || String(err);
+    }
     this._renderSchonend();
   }
 
@@ -2768,9 +2788,11 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     html += this._hilfe("heute", "So funktioniert's", [
       "<b>Claude antworten (neu in 1.3):</b> Hast du Claude über „Claude fragen“ zu einem Eintrag gefragt, steht unter der letzten Antwort <b>Antworten</b>. Das Feld öffnet sich genau dort; deine Antwort geht als weitere Frage zum selben Eintrag, und Claude sieht dazu seine Antwort davor.",
+      `<b>Uhrzeit der Einnahme (neu in 1.9):</b> <b>Jetzt genommen</b> speichert die Uhrzeit von jetzt, <b>Genommen um …</b> öffnet ein Feld für die Uhrzeit, <b>Um 07:00 genommen</b> heißt: wie geplant. Eine gespeicherte Uhrzeit lässt sich mit „Uhrzeit ändern“ berichtigen. Alle Zeiten stehen unter <b>Verlauf › Einnahmen</b>.`,
+      `<b>Alle gemeinsam (neu in 1.9):</b> Stehen zu einer Uhrzeit mehrere Medikamente an, beantwortet die Zeile „Alle 5:“ sie auf einmal – mit denselben Knöpfen. Hast du manche schon einzeln beantwortet, gelten die Knöpfe nur für die offenen. Sind alle beantwortet: „Alle 5 gemeinsam ändern“.`,
       `Hier stehen die Einnahmen laut <b>Einnahmeplan</b> – je Uhrzeit und Person. Zur Einnahmezeit bucht die Integration die Menge <b>automatisch ab</b> (Annahme: genommen) und schickt eine Push-Nachricht mit <b>Genommen</b>, <b>Nicht genommen</b> und <b>Später</b> (Einstellungen › Handys).`,
-      `<b>Nicht genommen</b> bucht die Menge zurück in den Vorrat – so bleibt die Stückzahl genau. „Doch genommen“ bucht sie wieder ab. Bestätigen musst du nichts: Unbestätigte Einnahmen gelten als genommen.`,
-      `Schon vorher genommen? Bei einer geplanten Einnahme „Schon genommen“ antippen – dann bucht der Zeitplan sie nicht noch einmal ab. „Nicht nehmen“ lässt eine geplante Einnahme aus.`,
+      `<b>Nicht genommen</b> bucht die Menge zurück in den Vorrat – so bleibt die Stückzahl genau. Antwortest du danach doch mit „genommen“, bucht sie wieder ab. Bestätigen musst du nichts: Unbestätigte Einnahmen gelten als genommen. „Genommen“ in der Push-Nachricht speichert die geplante Uhrzeit.`,
+      `Schon vorher genommen? Bei einer geplanten Einnahme „Jetzt genommen“ oder „Genommen um …“ antippen – dann bucht der Zeitplan sie nicht noch einmal ab. „Nicht nehmen“ lässt eine geplante Einnahme aus, „Wieder einplanen“ nimmt das zurück.`,
       `Unbestätigte Einnahmen von gestern stehen oben zum Nachtragen.`,
       `<b>Wechsel fällig</b>: Sensor, Infusionsset, Reservoir … (Verbrauch „alle paar Tage“). Mit „automatisch“ wird zum fälligen Zeitpunkt abgebucht; „Gewechselt“ bestätigt das nur. Hast du früher gewechselt, bucht „Gewechselt“ jetzt ab und der nächste Wechsel zählt ab jetzt.`,
       `<b>Eingelöste Rezepte</b>: Markierst du im peBs Assistenten ein Rezept als eingelöst, bucht es sich hier selbst in den Bestand – passend zu Medikament, Stärke und Person. Ist das nicht eindeutig (z. B. dasselbe Medikament für zwei Personen), steht es oben unter „Rezept zuordnen“: Artikel wählen, Menge prüfen, „Buchen“.`,
@@ -2789,10 +2811,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     let html = "";
     for (const [k, eintraege] of gruppen) {
       const x0 = eintraege[0];
-      const offen = eintraege.filter((x) => x.status === "auto" || x.status === "offen");
       const name = this._personName(x0.person);
-      const alle = offen.length > 1 ? `<button class="knopf klein" data-aktion="gruppe-genommen" data-wert="${esc(k)}"><ha-icon icon="mdi:check-all"></ha-icon>Alle genommen</button>` : "";
-      html += `<div class="einnahmen" data-anker="g:${esc(k)}"><div class="e-kopf"><span class="e-zeit">${esc(x0.zeit)}</span>${name ? `<span class="e-person"><ha-icon icon="mdi:account"></ha-icon>${esc(name)}</span>` : ""}${alle}</div>`;
+      html += `<div class="einnahmen" data-anker="g:${esc(k)}"><div class="e-kopf"><span class="e-zeit">${esc(x0.zeit)}</span>${name ? `<span class="e-person"><ha-icon icon="mdi:account"></ha-icon>${esc(name)}</span>` : ""}</div>${this._gruppeHtml(k, eintraege)}`;
       html += eintraege.map((x) => this._einnahmeHtml(x)).join("") + "</div>";
     }
     return html;
@@ -2802,18 +2822,75 @@ class PebsMedikamenteKarte extends HTMLElement {
     const a = this._a(x.artikel);
     if (!a) return "";
     const s = EINNAHME[x.status] || EINNAHME.geplant;
-    let knoepfe;
-    if (x.status === "geplant") {
-      knoepfe = `<button class="knopf klein flach" data-aktion="einnahme" data-key="${esc(x.key)}" data-wert="genommen" title="Schon genommen – wird jetzt abgebucht">Schon genommen</button><button class="knopf klein flach leise" data-aktion="einnahme" data-key="${esc(x.key)}" data-wert="nicht" title="Diese Einnahme auslassen">Nicht nehmen</button>`;
-    } else if (x.status === "auto" || x.status === "offen") {
-      knoepfe = `<button class="knopf klein gruen-knopf" data-aktion="einnahme" data-key="${esc(x.key)}" data-wert="genommen"><ha-icon icon="mdi:check"></ha-icon>Genommen</button><button class="knopf klein rot" data-aktion="einnahme" data-key="${esc(x.key)}" data-wert="nicht"><ha-icon icon="mdi:close"></ha-icon>Nicht genommen</button>`;
-    } else if (x.status === "genommen") {
-      knoepfe = `<button class="link" data-aktion="einnahme" data-key="${esc(x.key)}" data-wert="nicht">doch nicht genommen</button>`;
-    } else {
-      knoepfe = `<button class="link" data-aktion="einnahme" data-key="${esc(x.key)}" data-wert="genommen">doch genommen</button>`;
-    }
+    const genommen = x.status === "genommen";
+    const knoepfe = this._antwortKnoepfe(x.key, [x]);
+    let wann = s.text;
+    if (genommen && x.um) wann = x.um_art === "zeit" ? `genommen um ${this._umText(x.um, x.datum)}` : "genommen · laut Plan";
+    const grund = x.grund ? ` · ${esc(x.grund)}` : "";
     const erinnern = x.erinnern ? ` · erinnert ${esc(uhr(x.erinnern))}` : "";
-    return `<div class="einnahme st-${x.status}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${s.klasse}"><ha-icon icon="${s.icon}"></ha-icon>${s.text}</span>${erinnern}</div></div><div class="e-knoepfe">${knoepfe}</div></div>`;
+    return `<div class="einnahme st-${x.status}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${s.klasse}"><ha-icon icon="${s.icon}"></ha-icon>${esc(wann)}</span>${grund}${erinnern}</div></div><div class="e-knoepfe">${knoepfe}</div>${this._zeitFormHtml(x.key)}</div>`;
+  }
+
+  /* Uhrzeit; an einem anderen Tag als geplant mit Datum davor */
+  _umText(um, datum) {
+    return String(um).slice(0, 10) === datum ? uhr(um) : zeitText(um);
+  }
+
+  /* Antworten für eine Einnahme oder mehrere (Gruppe): gleiche Knöpfe, gleiche Bedeutung. */
+  _antwortKnoepfe(k, liste) {
+    const keys = esc(liste.map((x) => x.key).join(","));
+    const zeit = liste[0].zeit;
+    const status = new Set(liste.map((x) => x.status));
+    const kommt = new Date(liste[0].zp) > new Date();
+    const nur = (s) => status.size === 1 && status.has(s);
+    const erledigt = nur("genommen") || nur("nicht");
+    const link = erledigt && liste.length === 1;
+    const knopf = (wert, um, text, icon, klasse, titel) => `<button class="${link ? "link" : `knopf klein ${klasse}`}" data-aktion="einnahme" data-keys="${keys}" data-wert="${wert}"${um ? ` data-um="${um}"` : ""} title="${esc(titel)}">${link || !icon ? "" : `<ha-icon icon="${icon}"></ha-icon>`}${text}</button>`;
+    const um = `<button class="${link ? "link" : "knopf klein flach"}" data-aktion="zeit-form" data-k="${esc(k)}" data-keys="${keys}" title="Uhrzeit der Einnahme eintragen">${link ? "" : '<ha-icon icon="mdi:clock-edit-outline"></ha-icon>'}${nur("genommen") ? "Uhrzeit ändern" : "Genommen um …"}</button>`;
+    const aus = [];
+    if (!nur("genommen")) {
+      aus.push(knopf("genommen", "jetzt", "Jetzt genommen", "mdi:check", "gruen-knopf", "Mit der Uhrzeit von jetzt speichern"));
+      if (!kommt) aus.push(knopf("genommen", "", `Um ${esc(zeit)} genommen`, "mdi:check", "flach", `Wie geplant um ${zeit} Uhr genommen`));
+    }
+    aus.push(um);
+    if (nur("nicht") && kommt) aus.push(knopf("zuruecksetzen", "", "Wieder einplanen", "mdi:undo", "flach", "Doch wie geplant nehmen und erinnern"));
+    if (!nur("nicht")) aus.push(knopf("nicht", "", nur("genommen") ? "Doch nicht genommen" : kommt ? "Nicht nehmen" : "Nicht genommen", "mdi:close", "rot", kommt ? "Diese Einnahme auslassen" : "Die Menge kommt zurück in den Bestand"));
+    return aus.join("");
+  }
+
+  /* Alle Einnahmen einer Uhrzeit gemeinsam beantworten. Sind manche schon beantwortet, gelten die Knöpfe nur für die offenen. */
+  _gruppeHtml(k, eintraege) {
+    const liste = eintraege.filter((x) => this._a(x.artikel));
+    if (liste.length < 2) return "";
+    const offen = liste.filter((x) => ["auto", "offen", "geplant"].includes(x.status));
+    const fertig = !offen.length;
+    const auf = this._gruppeAuf.has(k);
+    if (fertig && !auf) return `<div class="e-gruppe zu"><button class="link" data-aktion="gruppe-auf" data-wert="${esc(k)}"><ha-icon icon="mdi:check-all"></ha-icon>Alle ${liste.length} gemeinsam ändern</button></div>`;
+    // eine offene von mehreren: dafür reichen die Knöpfe an der Zeile
+    if (offen.length === 1) return "";
+    const ziel = fertig ? liste : offen;
+    const titel = ziel.length === liste.length ? `Alle ${liste.length}` : `Die ${ziel.length} offenen`;
+    const zu = fertig ? `<button class="link" data-aktion="gruppe-auf" data-wert="${esc(k)}">schließen</button>` : "";
+    return `<div class="e-gruppe"><b>${titel}:</b>${this._antwortKnoepfe(`g:${k}`, ziel)}${zu}${this._zeitFormHtml(`g:${k}`)}</div>`;
+  }
+
+  _zeitFormHtml(k) {
+    const f = this._zeitForm;
+    if (!f || f.k !== k) return "";
+    const n = f.keys.length;
+    return `<div class="e-zeitform"><label>${n > 1 ? `Alle ${n} genommen um` : "Genommen um"}<input class="feld p-zeitfeld" type="time" data-feld="einnahmezeit" value="${esc(f.zeit)}"></label>
+      <button class="knopf klein" data-aktion="zeit-speichern"><ha-icon icon="mdi:content-save"></ha-icon>Speichern</button><button class="knopf klein flach" data-aktion="zeit-zu">Abbrechen</button></div>`;
+  }
+
+  /* Grund der Einnahme: Auswahl aus allen bisherigen, „Neuer Grund …“ öffnet ein Textfeld. feld = data-feld des Textes,
+     die Auswahl selbst heißt <feld>_wahl. */
+  _grundWahl(feld, wert, neu) {
+    const liste = this._d.gruende || [];
+    const text = `<input class="feld" type="text" maxlength="80" data-feld="${feld}" value="${esc(wert)}" placeholder="z. B. Zahnentzündung">`;
+    if (!liste.length) return text;
+    const da = !wert || neu || liste.includes(wert) ? liste : [wert, ...liste];
+    const opt = (v, t, an) => `<option value="${esc(v)}"${an ? " selected" : ""}>${esc(t)}</option>`;
+    return `<select class="feld" data-feld="${feld}_wahl">${opt("", "ohne Grund", !wert && !neu)}${da.map((g) => opt(g, g, !neu && g === wert)).join("")}${opt(GRUND_NEU, "Neuer Grund …", neu)}</select>${neu ? text : ""}`;
   }
 
   _pruefenHtml() {
@@ -3005,6 +3082,8 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      `<b>Grund der Einnahme (neu in 1.9):</b> Für Medikamente, die du nur eine Zeit lang nimmst (Antibiotikum, Schmerzmittel), trägst du unter „Bearbeiten“ den Grund ein. Bisherige Gründe stehen zur Auswahl, „Neuer Grund …“ legt einen neuen an. Er gilt für alle Einnahmen ab dem Datum „Ab“ (ohne „Ab“: ab heute); frühere behalten ihren alten Grund. Nimmst du es später wieder: neues „Ab / bis“ und neuen Grund eintragen.`,
+      `<b>Eingenommen (neu in 1.9):</b> Für Medikamente nach Bedarf – Menge, Zeitpunkt und Grund. Das bucht ab und steht unter <b>Verlauf › Einnahmen</b>.`,
       `<b>Gruppen (neu in 1.7):</b> Je Person stehen <b>Medikamente</b> (mit Insulin), <b>Hilfsmittel &amp; Zubehör</b> (Sensoren, Infusionssets, Lanzetten …) und <b>Pausiert</b> getrennt. Antippen klappt eine Gruppe auf oder zu. Weicht das von deinem Standard ab, steht rechts <b>Als Standard</b>: Damit öffnet sich die Gruppe künftig immer so – je Benutzer, auf allen Geräten. Im Reiter „Einnahmeplan“ geht das genauso. Ist in einer zugeklappten Gruppe etwas nachzubestellen, steht es neben dem Namen.`,
       `<b>Je Person ein eigener Bestand.</b> Nimmt jemand anderes dasselbe Mittel, ist das ein eigener Artikel („Für andere Person“) – die Bestände werden nie zusammengezählt. Oben nach Person filtern.`,
       `<b>Verbrauch</b> je Artikel: <i>Einnahmeplan</i> (Uhrzeiten, Menge, Wochentage, optional von–bis), <i>fest pro Tag</i> (z. B. 6 Teststreifen – abgebucht zu Beginn jedes Tages), <i>Wechsel alle paar Tage</i> (Sensor, Infusionsset), <i>aus einem Sensor</i> (z. B. Insulin: Tagesmenge oder Durchschnitt pro Tag aus Home Assistant, plus Zuschlag für Füllen und Verwurf – abgebucht nach Tagesende) oder <i>nach Bedarf</i> (nur von Hand; die Reichweite schätzt die Karte aus dem Verlauf).`,
@@ -3049,6 +3128,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if ((a.ean || []).length) z.push(["EAN", a.ean.join(", ")]);
     if (a.verfall) z.push(["Verfall", datumText(a.verfall)]);
     if (a.wirkstoff || a.staerke) z.push(["Wirkstoff", [a.wirkstoff, a.staerke].filter(Boolean).join(" ")]);
+    if (a.grund) z.push(["Grund der Einnahme", a.grund]);
     if (a.zweck) z.push(["Anwendungsgebiet", a.zweck]);
     if (a.bestand_entity) z.push(["Bestand aus", a.bestand_entity]);
     if (a.notiz) z.push(["Notiz", a.notiz]);
@@ -3067,7 +3147,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (!a.bestand_entity) {
       k.push(knopf("form", "mdi:plus", "Zugang", ' data-wert="zugang"', ""));
       k.push(knopf("form", "mdi:counter", "Gezählt", ' data-wert="bestand"'));
-      k.push(knopf("form", "mdi:minus", "Verbraucht", ' data-wert="verbraucht"'));
+      k.push(knopf("form", "mdi:minus", a.art === "medikament" ? "Eingenommen" : "Verbraucht", ' data-wert="verbraucht"'));
       if (v.art === "intervall") k.push(knopf("wechsel", "mdi:swap-horizontal", "Gewechselt"));
     }
     k.push(a.bestellt ? knopf("bestellt", "mdi:truck-remove-outline", "Nicht mehr bestellt", ' data-wert="0"') : knopf("bestellt", "mdi:truck-delivery-outline", "Ist bestellt", ' data-wert="1"'));
@@ -3136,6 +3216,13 @@ class PebsMedikamenteKarte extends HTMLElement {
         <label>Bestand<input class="feld kurz" type="text" inputmode="decimal" data-feld="b_menge" value="${f("b_menge", zahlText(a.bestand))}"></label><span class="dezent">${esc(a.einheit || "")}</span></div>
         <div class="knoepfe"><button class="knopf klein" data-aktion="gezaehlt" data-id="${a.id}"><ha-icon icon="mdi:check"></ha-icon>Übernehmen</button>${abbrechen}</div></div>`;
     }
+    if (art === "verbraucht" && a.art === "medikament") {
+      return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">Eingenommen${a.verbrauch?.art === "plan" ? " – zusätzlich zum Einnahmeplan" : ""}</div><div class="formzeile">
+        <label>Menge<input class="feld kurz" type="text" inputmode="decimal" data-feld="v_menge" value="${f("v_menge", "1")}"></label><span class="dezent">${esc(a.einheit || "")}</span>
+        <label>Wann<input class="feld wann" type="datetime-local" data-feld="v_um" value="${f("v_um", lokalZeit())}"></label></div>
+        <div class="formzeile grund"><span class="dezent">Grund</span>${this._grundWahl("v_grund", this._form.v_grund ?? a.grund ?? "", !!this._form.v_grund_neu)}</div>
+        <div class="knoepfe"><button class="knopf klein" data-aktion="eingenommen" data-id="${a.id}"><ha-icon icon="mdi:check"></ha-icon>Speichern</button>${abbrechen}</div></div>`;
+    }
     if (art === "verbraucht") {
       return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">Verbraucht</div><div class="formzeile">
         <label>Menge<input class="feld kurz" type="text" inputmode="decimal" data-feld="v_menge" value="${f("v_menge", "1")}"></label><span class="dezent">${esc(a.einheit || "")}</span></div>
@@ -3159,7 +3246,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const storniert = b.storniert ? " storniert" : "";
     const name = mitName ? `<b>${esc(b.name)}</b>${b.person ? ` · ${esc(this._personName(b.person))}` : ""} · ` : "";
     const zurueck = b.rueckgaengig ? `<button class="link" data-aktion="rueckgaengig" data-id="${esc(b.id)}" title="Buchung zurücknehmen">rückgängig</button>` : "";
-    const text = !b.text || b.text === art ? art : b.text.startsWith(art) ? b.text : `${art} – ${b.text}`;
+    const text = b.um && b.text ? b.text : !b.text || b.text === art ? art : b.text.startsWith(art) ? b.text : `${art} – ${b.text}`;
     return `<div class="buchung${storniert}"><div class="b-zeit">${esc(zeitText(b.z))}</div><div class="b-text">${name}${esc(text)}${b.storniert ? " (zurückgenommen)" : ""} ${zurueck}</div><div class="b-menge ${Number(b.menge) < 0 ? "" : "gruen"}">${vorzeichen(b.menge)}${esc(mengeText(Math.abs(b.menge), b.einheit))}<small>→ ${esc(zahlText(b.bestand))}</small></div></div>`;
   }
 
@@ -3200,21 +3287,60 @@ class PebsMedikamenteKarte extends HTMLElement {
   // ------------------------------------------------------------------ Reiter „Verlauf“
 
   _verlaufHtml() {
-    return `${this._personenHtml()}<input class="feld suche" type="search" placeholder="Suchen (Name, Art, Text)" data-feld="suche" value="${esc(this._suche)}">
+    const ein = this._verlaufArt === "einnahmen";
+    const wahl = [["bestand", "Bestand", "mdi:package-variant"], ["einnahmen", "Einnahmen", "mdi:pill"]]
+      .map(([k, t, i]) => `<button class="${this._verlaufArt === k ? "an" : ""}" data-aktion="verlauf-art" data-wert="${k}"><ha-icon icon="${i}"></ha-icon>${t}</button>`).join("");
+    const zeitraum = ein ? `<div class="personen">${PROTOKOLL_TAGE.map(([t, x]) => `<button class="chip person-chip${this._prot.tage === t ? " an" : ""}" data-aktion="prot-tage" data-wert="${t}">${x}</button>`).join("")}</div>` : "";
+    return `${this._personenHtml()}<div class="p-wahl">${wahl}</div>${zeitraum}<input class="feld suche" type="search" placeholder="${ein ? "Suchen (Name, Grund)" : "Suchen (Name, Art, Text)"}" data-feld="suche" value="${esc(this._suche)}">
       <div class="buchungen verlauf-liste">${this._verlaufListe()}</div>`
       + this._hilfe("verlauf", "So funktioniert's", [
-        `Jede Änderung am Bestand – Einnahmen, Zugänge, Rezepte, Tagesmengen, Wechsel, Korrekturen –, neueste zuerst; rechts die Menge und der Bestand danach.`,
+        `<b>Einnahmen (neu in 1.9):</b> je Tag, was wann genommen wurde – geplante und tatsächliche Uhrzeit. „laut Plan“ heißt: bestätigt ohne eigene Uhrzeit; „nicht bestätigt“ gilt als genommen. Oben stehen die Zeiträume mit <b>Grund</b>, z. B. von wann bis wann du ein Antibiotikum wogegen genommen hast. Gespeichert werden rund 3 Jahre; entfernst du einen Artikel, sind auch seine Einnahmen weg – „Pausieren“ behält sie.`,
+        `<b>Bestand:</b> Jede Änderung am Bestand – Einnahmen, Zugänge, Rezepte, Tagesmengen, Wechsel, Korrekturen –, neueste zuerst; rechts die Menge und der Bestand danach.`,
         `Buchungen von Hand (Zugang, Verbraucht, Gezählt, Wechsel, Rezept) lassen sich 7 Tage lang mit „rückgängig“ zurücknehmen. Einnahmen änderst du im Reiter „Heute“ (genommen / nicht genommen).`,
-        `Gespeichert werden die Buchungen der letzten 400 Tage.`,
+        `Gespeichert werden die Bestandsbuchungen der letzten 400 Tage.`,
       ]);
   }
 
   _verlaufListe() {
     const s = norm(this._suche);
+    if (this._verlaufArt === "einnahmen") return this._protokollListe(s);
     const liste = (this._d.buchungen || []).filter((b) => this._personPasst(b.person)
       && (!s || norm(`${b.name} ${BUCHUNG[b.art] || b.art} ${b.text}`).includes(s)));
     if (!liste.length) return `<div class="leer klein">Keine Buchungen${s ? " zur Suche" : ""}.</div>`;
     return liste.slice(0, 200).map((b) => this._buchungHtml(b)).join("");
+  }
+
+  _protokollListe(s) {
+    const { daten, fehler } = this._prot;
+    if (fehler) return `<div class="meldung fehler">${esc(fehler)}</div>`;
+    if (!daten) return `<div class="leer klein">Wird geladen …</div>`;
+    const passt = (x) => this._personPasst(x.person) && (!s || norm(`${x.name} ${x.grund}`).includes(s));
+    const person = (x) => (this._person === "alle" && x.person ? ` · ${esc(this._personName(x.person))}` : "");
+    const anlaesse = (daten.anlaesse || []).filter(passt);
+    const liste = (daten.eintraege || []).filter(passt);
+    let html = "";
+    if (anlaesse.length) {
+      html += `<div class="unterkopf">Mit Grund eingenommen</div>${anlaesse.slice(0, 30).map((x) => `<div class="buchung anlass"><div class="b-text"><b>${esc(x.grund)}</b> · ${esc(x.name)}${person(x)}</div><div class="b-menge">${esc(this._tagText(x.von))}${x.bis === x.von ? "" : ` – ${esc(this._tagText(x.bis))}`}<small>${x.anzahl} Einnahme${x.anzahl === 1 ? "" : "n"}</small></div></div>`).join("")}`;
+    }
+    if (!liste.length) return `${html}<div class="leer klein">Keine Einnahmen${s ? " zur Suche" : ""} in diesem Zeitraum.</div>`;
+    const max = 600;
+    let tag = "";
+    for (const x of liste.slice(0, max)) {
+      if (x.datum !== tag) { tag = x.datum; html += `<div class="unterkopf">${esc(this._tagText(tag))}</div>`; }
+      const zeit = x.status === "nicht" ? `<span class="rot">nicht genommen</span>`
+        : x.status === "auto" ? "nicht bestätigt"
+          : x.um_art === "zeit" ? `<span class="gruen">${esc(this._umText(x.um, x.datum))}</span>` : `<span class="gruen">laut Plan</span>`;
+      html += `<div class="buchung ein"><div class="b-zeit">${x.plan ? `geplant ${esc(x.plan)}` : "nach Bedarf"}</div><div class="b-text"><b>${esc(x.name)}</b> · ${esc(mengeText(x.menge, x.einheit))}${person(x)}${x.grund ? ` · ${esc(x.grund)}` : ""}</div><div class="b-menge">${zeit}</div></div>`;
+    }
+    if (liste.length > max || daten.gekuerzt) html += `<div class="dezent">Gezeigt sind die neuesten ${Math.min(max, liste.length)} – über die Suche lässt sich eingrenzen.</div>`;
+    return html;
+  }
+
+  /* Tag immer mit Datum (und Jahr, wenn es nicht das laufende ist) */
+  _tagText(iso) {
+    const d = new Date(`${iso}T12:00:00`);
+    const jahr = d.getFullYear() === new Date().getFullYear() ? "" : d.getFullYear();
+    return `${WT[(d.getDay() + 6) % 7]} ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${jahr}`;
   }
 
   // ------------------------------------------------------------------ Reiter „Einstellungen“
@@ -3238,6 +3364,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div class="formzeile">„Später“ erinnert nach ${zahl("spaeter_min", 5, 240)} Minuten</div>
       <h4><ha-icon icon="mdi:cart-outline"></ha-icon>Nachbestellen</h4>
       <div class="formzeile">${zahl("vorlauf", 0, 120)} Tage bevor der Vorrat endet · knapp ab ${zahl("knapp", 0, 60)} Tagen</div>
+      ${(this._d.gruende || []).length ? `<h4><ha-icon icon="mdi:format-list-bulleted"></ha-icon>Gründe in der Auswahlliste</h4><div class="chips">${this._d.gruende.map((g) => `<button class="chip" data-aktion="grund-weg" data-wert="${esc(g)}" title="Nicht mehr vorschlagen – gespeicherte Einnahmen behalten den Grund">${esc(g)}<ha-icon icon="mdi:close"></ha-icon></button>`).join("")}</div>` : ""}
       <h4><ha-icon icon="mdi:link-variant"></ha-icon>Tipp auf eine Nachricht öffnet</h4>
       <input class="feld" type="text" data-feld="einst:link" value="${esc(e.link || "")}" placeholder="leer = Seitenleiste „Medikamente“, sonst z. B. /lovelace/medikamente">
       ${this._d.dexcom?.status && this._d.dexcom.status !== "aus" ? `<h4><ha-icon icon="mdi:access-point"></ha-icon>Dexcom</h4>
@@ -3245,6 +3372,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}
       ${this._hilfe("einstellungen", "So funktioniert's", [
+        `<b>Gründe in der Auswahlliste (neu in 1.9):</b> ein Tipp auf ✕ nimmt einen Grund (z. B. vertippt) aus der Auswahl. Gespeicherte Einnahmen behalten ihn.`,
         `<b>Handys</b>: An diese Benachrichtigungsdienste gehen die Push-Nachrichten – bei der Home-Assistant-App mit Knöpfen. Ein Tipp auf die Nachricht öffnet die Karte im passenden Reiter.`,
         `<b>Zur Einnahmezeit</b>: eine Nachricht je Uhrzeit und Person mit allem, was dann fällig ist. „Genommen“ bestätigt, „Nicht genommen“ bucht zurück, „Später“ erinnert nach der eingestellten Zeit noch einmal. Bestätigst du in der Karte, verschwindet die Nachricht vom Handy.`,
         `<b>Nachbestellen</b>: höchstens einmal je Stufe (nachbestellen → knapp → leer) und nicht in der Ruhezeit; nach einem Zugang wieder neu. „Ist bestellt“ in der Nachricht stoppt die Stufe „nachbestellen“.`,
@@ -3326,7 +3454,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       werte: { name: "", person: personDefault, art: kat.id || "medikament", einheit: kat.einheit || "Tabletten", packung: "", konzentration: "", bestand: "",
         verbrauch_art: kat.verbrauch || "plan", v_menge: "", i_tage: kat.tage ? String(kat.tage) : "3", i_menge: "1", i_automatisch: true, i_ende: "", letzter_wechsel: lokalZeit(),
         s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", ean: "", verfall: "",
-        wirkstoff: "", staerke: "", zweck: "", notiz: "", bestand_entity: "", ...vorgabe },
+        wirkstoff: "", staerke: "", zweck: "", grund: "", notiz: "", bestand_entity: "", ...vorgabe },
       plan: [{ zeit: "08:00", menge: "1", tage: [] }],
     };
   }
@@ -3341,7 +3469,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         i_automatisch: v.automatisch !== false, i_ende: v.ende_entity || "", letzter_wechsel: a.letzter_wechsel ? lokalZeit(a.letzter_wechsel) : "",
         s_entity: v.entity || "", s_modus: v.modus || "tag", s_zuschlag: leer(v.zuschlag || ""), ab: a.ab || "", bis: a.bis || "", erinnern: a.erinnern !== false,
         vorlauf: leer(a.vorlauf), mindestbestand: leer(a.mindestbestand), pzn: (a.pzn || []).join(", "), ean: (a.ean || []).join(", "), verfall: a.verfall || "", wirkstoff: a.wirkstoff || "",
-        staerke: a.staerke || "", zweck: a.zweck || "", notiz: a.notiz || "", bestand_entity: a.bestand_entity || "" },
+        staerke: a.staerke || "", zweck: a.zweck || "", grund: a.grund || "", notiz: a.notiz || "", bestand_entity: a.bestand_entity || "" },
       plan: (v.plan || [{ zeit: "08:00", menge: 1, tage: [] }]).map((s) => ({ zeit: s.zeit, menge: zahlText(s.menge), tage: [...(s.tage || [])] })),
     };
   }
@@ -3383,7 +3511,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         + zeile("Der Sensor zeigt", sel("s_modus", [["tag", "die Menge des Tages (beginnt täglich bei 0)"], ["schnitt", "den Durchschnitt pro Tag"]]), "abgebucht wird nach Tagesende")
         + zeile("Zuschlag", `<span class="formzeile">${feld("s_zuschlag", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">% (Füllen, Priming, Verwurf)</span></span>`);
     } else {
-      v = `<div class="dezent">Nur von Hand („Verbraucht“). Die Reichweite schätzt die Karte aus dem Verlauf – oder ein Mindestbestand löst „nachbestellen“ aus.</div>`;
+      v = `<div class="dezent">Nur von Hand („${w.art === "medikament" ? "Eingenommen" : "Verbraucht"}“). Die Reichweite schätzt die Karte aus dem Verlauf – oder ein Mindestbestand löst „nachbestellen“ aus.</div>`;
     }
     const nurPzn = !e.id && d.assistent; // ab 1.4: neuer Artikel nur mit PZN – Claude schlägt den Rest nach
     const bestandEnt = this._entities((id) => id.startsWith("sensor.") && !Number.isNaN(Number(this._hass.states[id].state)));
@@ -3399,6 +3527,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       ${e.id ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`, nurPzn ? "nur mit PZN oder EAN: leer = eine volle Packung, 0 = noch keine" : "")}
       ${zeile("Verbrauch", sel("verbrauch_art", verbrauch))}
       ${v}
+      ${w.art === "medikament" ? zeile("Grund der Einnahme", this._grundWahl("e:grund", w.grund, !!w.grund_neu), "optional – für vorübergehende Einnahme, z. B. Antibiotikum oder Schmerzmittel. Gilt ab dem Datum „Ab“, sonst ab heute.") : ""}
       ${zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:erinnern"${w.erinnern ? " checked" : ""}>Push zur Einnahmezeit bzw. beim Wechsel</label>`)}
       <details class="mehr" data-anker="edit-mehr"${this._editMehr ? " open" : ""}><summary data-aktion="edit-mehr">Mehr: Nachbestellen, ${nurPzn ? "" : "PZN, EAN, "}Verfall, Wirkstoff, Bestand aus Sensor …</summary>
         ${zeile("Vorlauf", `<span class="formzeile">${feld("vorlauf", "text", ' inputmode="numeric" placeholder="Standard"')}<span class="dezent">Tage vor dem Ende nachbestellen</span></span>`)}
@@ -3426,7 +3555,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const daten = {
       name: w.name, person: w.person, art: w.art, einheit: w.einheit, packung: zahlLesen(w.packung), konzentration: zahlLesen(w.konzentration),
       verbrauch, ab: w.ab, bis: w.bis, erinnern: !!w.erinnern, vorlauf: zahlLesen(w.vorlauf), mindestbestand: zahlLesen(w.mindestbestand),
-      pzn: w.pzn, ean: w.ean, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(),
+      pzn: w.pzn, ean: w.ean, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, grund: w.grund, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(),
     };
     if (w.verbrauch_art === "intervall" && w.letzter_wechsel) daten.letzter_wechsel = w.letzter_wechsel;
     if (!e.id) daten.bestand = zahlLesen(w.bestand);
@@ -3435,6 +3564,13 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _editFeld(k, wert) {
     const w = this._edit.werte;
+    if (k === "grund_wahl") {
+      w.grund_neu = wert === GRUND_NEU;
+      w.grund = w.grund_neu ? "" : wert;
+      this._render();
+      if (w.grund_neu) this.shadowRoot.querySelector('[data-feld="e:grund"]')?.focus();
+      return;
+    }
     w[k] = wert;
     if (k === "art") {
       const kat = (this._d.kategorien || []).find((x) => x.id === wert) || {};
@@ -3468,6 +3604,15 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     if (f.startsWith("einst:")) { if (change) this._einstellung(f.slice(6), el); return; }
     if (f === "planzeit") { if (this._planForm) this._planForm.zeit = wert; return; }
+    if (f === "einnahmezeit") { if (this._zeitForm) this._zeitForm.zeit = wert; return; }
+    if (f === "v_grund_wahl") {
+      if (!change) return;
+      this._form.v_grund_neu = wert === GRUND_NEU;
+      this._form.v_grund = this._form.v_grund_neu ? "" : wert;
+      this._render();
+      if (this._form.v_grund_neu) this.shadowRoot.querySelector('[data-feld="v_grund"]')?.focus();
+      return;
+    }
     this._form[f] = wert;
     if (change && (f === "scan_artikel" || f.endsWith(":artikel"))) {
       if (f.endsWith(":artikel")) delete this._form[f.replace(":artikel", ":menge")];
@@ -3539,7 +3684,11 @@ class PebsMedikamenteKarte extends HTMLElement {
     const id = el.dataset.id;
     const art = id ? this._a(id) : null;
     switch (a) {
-      case "tab": this._tab = el.dataset.wert; this._render(); return;
+      case "tab":
+        this._tab = el.dataset.wert;
+        this._render();
+        if (this._tab === "verlauf" && this._verlaufArt === "einnahmen") await this._protLaden();
+        return;
       case "person": this._person = el.dataset.wert; this._render(); return;
       case "laden":
         return PebsAktualisieren.anbinden(this.shadowRoot).aktualisieren(el, async () => { await this._laden(); return this._fehler || true; });
@@ -3631,7 +3780,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "form": {
         const wert = el.dataset.wert;
         this._formAuf = this._formAuf?.id === id && this._formAuf.art === wert ? null : { art: wert, id };
-        for (const k of ["z_pack", "z_menge", "z_verfall", "b_menge", "v_menge"]) delete this._form[k];
+        for (const k of ["z_pack", "z_menge", "z_verfall", "b_menge", "v_menge", "v_um", "v_grund", "v_grund_neu"]) delete this._form[k];
         if (wert === "kopieren") this._form.k_person = (this._d.personen || []).find((p) => p.id !== art.person)?.id || "-";
         this._render();
         return;
@@ -3676,17 +3825,62 @@ class PebsMedikamenteKarte extends HTMLElement {
         return;
       case "einnahme": {
         const status = el.dataset.wert;
-        await this._mitKnopf(el, "einnahme", { key: el.dataset.key, status }, { laeuft: "…", ok: status === "nicht" ? "✓ Zurückgebucht" : "✓ Genommen" });
+        const daten = { keys: el.dataset.keys.split(","), status, ...(el.dataset.um ? { um: el.dataset.um } : {}) };
+        const ok = { nicht: "✓ Nicht genommen", zuruecksetzen: "✓ Eingeplant" }[status] || "✓ Genommen";
+        await this._mitKnopf(el, "einnahme", daten, { laeuft: "…", ok }, () => { this._zeitForm = null; this._gruppeAuf.clear(); });
         return;
       }
-      case "gruppe-genommen":
-        await this._mitKnopf(el, "einnahme", { gruppe: el.dataset.wert, status: "genommen" }, { ok: "✓ Alle genommen" });
+      case "zeit-form": {
+        const k = el.dataset.k;
+        if (this._zeitForm?.k === k) { this._zeitForm = null; this._render(); return; }
+        const keys = el.dataset.keys.split(",");
+        const x = (this._d.heute || []).find((y) => y.key === keys[0]) || {};
+        // Vorgabe: gespeicherte Zeit, sonst jetzt; bei gestern die geplante
+        this._zeitForm = { k, keys, zeit: x.um ? uhr(x.um) : x.datum === heuteIso() ? uhr(new Date()) : x.zeit || "" };
+        this._render();
+        const feld = this.shadowRoot.querySelector('[data-feld="einnahmezeit"]');
+        if (feld) { feld.focus({ preventScroll: true }); PebsPosition.zeigen(feld.closest(".e-zeitform"), { ganz: true }); }
+        return;
+      }
+      case "zeit-zu": this._zeitForm = null; this._render(); return;
+      case "zeit-speichern": {
+        const f = this._zeitForm;
+        if (!f?.zeit) { this._meldung("Bitte eine Uhrzeit eintragen.", true); this._render(); return; }
+        await this._mitKnopf(el, "einnahme", { keys: f.keys, status: "genommen", um: f.zeit }, { ok: "✓ Gespeichert" }, () => { this._zeitForm = null; this._gruppeAuf.clear(); });
+        return;
+      }
+      case "gruppe-auf": {
+        const k = el.dataset.wert;
+        if (!this._gruppeAuf.delete(k)) this._gruppeAuf.add(k);
+        this._zeitForm = null;
+        this._render();
+        return;
+      }
+      case "eingenommen": {
+        const f = this._form;
+        const feld = this.shadowRoot.querySelector('[data-feld="v_um"]');
+        await this._mitKnopf(el, "buchen", { artikel: id, art: "verbraucht", menge: zahlLesen(f.v_menge ?? "1"), um: f.v_um || feld?.value || "jetzt", grund: f.v_grund ?? art.grund ?? "" }, { ok: "✓ Gespeichert" }, () => { this._formAuf = null; });
+        return;
+      }
+      case "verlauf-art":
+        this._verlaufArt = el.dataset.wert;
+        this._render();
+        if (this._verlaufArt === "einnahmen") await this._protLaden();
+        return;
+      case "prot-tage":
+        this._prot = { ...this._prot, tage: Number(el.dataset.wert) };
+        this._render();
+        await this._protLaden();
+        return;
+      case "grund-weg":
+        await this._mitKnopf(el, "einstellungen", { grund_weg: el.dataset.wert }, { laeuft: "…", ok: "✓ Entfernt" });
         return;
       case "rueckgaengig":
         await this._mitKnopf(el, "rueckgaengig", { buchung: id }, { laeuft: "…", ok: "✓ Zurückgenommen" });
         return;
       case "verlauf-artikel":
         this._tab = "verlauf";
+        this._verlaufArt = "bestand";
         this._suche = art?.name || "";
         this._person = art?.person || "-";
         this._render();
@@ -3864,11 +4058,13 @@ class PebsMedikamenteKarte extends HTMLElement {
       .z-text { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
       .einnahmen { border: 1px solid var(--rand); border-radius: 12px; margin: 6px 0; padding: 4px 10px 6px; }
       .e-kopf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0; } .e-zeit { font-size: 18px; font-weight: 700; } .e-person { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--ink2); } .e-person ha-icon { --mdc-icon-size: 16px; }
-      .e-kopf .knopf { margin-left: auto; }
+      .e-gruppe { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; background: var(--wash); border-radius: 10px; padding: 6px 8px; margin: 2px 0 6px; } .e-gruppe.zu { background: none; padding: 0 0 4px; margin: 0; }
+      .e-zeitform { flex-basis: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--wash); border-radius: 10px; padding: 6px 8px; box-sizing: border-box; } .e-zeitform label { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--ink2); }
+      .formzeile .feld.wann { width: 200px; } .formzeile.grund .feld { width: 220px; max-width: 100%; }
       .einnahme { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px dashed var(--rand); flex-wrap: wrap; }
       .einnahme.st-genommen .z-text b, .einnahme.st-nicht .z-text b { font-weight: 500; }
       .einnahme.st-nicht .z-text { color: var(--ink2); }
-      .e-knoepfe { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-left: auto; }
+      .e-knoepfe { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; margin-left: auto; }
       details.p-zu > summary { cursor: pointer; list-style: none; } details.p-zu > summary::-webkit-details-marker { display: none; }
       .p-rechts { margin-left: auto; display: flex; align-items: center; gap: 10px; } .p-zu > summary .p-merken { font-weight: 400; } .p-zu > summary .p-merken ha-icon { --mdc-icon-size: 16px; }
       .p-zu .p-pfeil { transition: transform .2s; } .p-zu[open] .p-pfeil { transform: rotate(180deg); }
@@ -3897,7 +4093,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       .p-wahl button { flex: 1; min-width: 0; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 11px; background: transparent; color: var(--ink2); font: inherit; font-size: 13px; cursor: pointer; } .p-wahl ha-icon { --mdc-icon-size: 18px; }
       .p-wahl button.an { background: var(--akzent); color: var(--text-primary-color, #fff); font-weight: 600; } .p-tipp { margin: 0 2px 8px; }
       .p-knopf { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; border: 1px solid color-mix(in srgb, var(--akzent) 50%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--akzent) 10%, transparent); color: var(--akzent); font-family: inherit; padding: 4px 10px; cursor: pointer; } .p-knopf ha-icon { --mdc-icon-size: 15px; }
-      .p-form { background: var(--wash); border-radius: 12px; padding: 8px 10px; margin: 2px 0 8px; } .p-form label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--ink2); } .p-zeitfeld { font-size: 20px; font-weight: 600; width: 140px; }
+      .p-form { background: var(--wash); border-radius: 12px; padding: 8px 10px; margin: 2px 0 8px; } .p-form label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--ink2); } .p-zeitfeld { font-size: 20px; font-weight: 600; width: 150px; }
       .wt-chip.aus { opacity: .5; }
       details.mehr { margin: 8px 0; } details.mehr > summary { cursor: pointer; font-size: 13px; color: var(--akzent); }
       .einst .schalter { margin: 4px 0; } .version { margin-top: 12px; text-align: right; }
@@ -3915,7 +4111,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         .dexcom-halter { margin: 4px -10px 0; }
         .ezeile { grid-template-columns: 1fr; gap: 2px; } .plan { margin-left: 0; }
         .buchung { grid-template-columns: 1fr auto; } .b-zeit { grid-column: 1 / -1; }
-        .e-knoepfe { margin-left: 34px; }
+        .e-knoepfe { margin-left: 34px; } .einnahme .z-text { flex: 1 1 210px; }
       }
     `;
   }

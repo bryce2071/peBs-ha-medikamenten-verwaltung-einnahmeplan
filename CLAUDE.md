@@ -76,6 +76,13 @@
 - Zuklappbare Gruppen ab 1.7.0 (Bestand und Einnahmeplan): `BLOECKE` (Titel, Symbol, Vorgabe), `_blockHtml`, Sitzung in
   `_bloecke`, eigener Standard in `_blockStandard` über `frontend/get_user_data`/`set_user_data` (je Benutzer, alle
   Geräte). Eine Gruppe mit dem aufgeklappten Artikel (`_auf`) ist immer offen; Zuklappen setzt `_auf` zurück.
+- Uhrzeit und Grund ab 1.9.0: `einnahmen[key]` hat bei „genommen“ `um` (ISO) und `um_art` (`zeit` = selbst angegeben,
+  `plan` = bestätigt ohne eigene Uhrzeit), gelesen mit `um_lesen`; ältere Einträge haben beides nicht. `a["grund"]` wird
+  beim Buchen in die Einnahme kopiert, `grund_nachtragen` ändert nur Einnahmen ab `ab` (sonst ab heute).
+  `daten["gruende"]` = Auswahlliste (Text → zuletzt benutzt). Nach Bedarf: `buchen` › verbraucht mit `um`, `grund` an
+  der Buchung. `protokoll()`/`anlaesse()` führen beides zusammen; die Karte holt es erst im Verlauf › Einnahmen
+  (Dienst `protokoll`). `EINNAHMEN_TAGE` gilt auch für Buchungen mit `um`. Knöpfe für eine Einnahme und für die Gruppe
+  kommen beide aus `_antwortKnoepfe` und schicken `keys`.
 - `tests/ha_attrappe.py` bildet die genutzten Home-Assistant-Schnittstellen nach (Kopie aus peBs Assistent, angepasst).
 - Dexcom-Teil ab 1.1.0 (`dexcom/`, früher die Integration peBs Dexcom Sensorbestand, Repo
   peBs-dexcom_auto_inventory_management_via_mailaccount, Domain `dexcom_bestand`): `logik.py`, `mail.py`, `speicher.py`
