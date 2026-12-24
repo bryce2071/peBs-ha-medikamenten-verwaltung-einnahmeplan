@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.8.2";
+const VERSION = "1.8.3";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2928,7 +2928,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     };
     const fehlt = (x) => `<div class="p-zeile" data-anker="pf:${x.a.id}:${x.i}"><ha-icon class="a-icon" icon="${x.a.icon}"></ha-icon><div class="z-text"><b>${esc(x.a.name)}</b> · ${esc(mengeText(x.menge, x.a.einheit))}<div class="dezent">sonst ${esc(x.zeit)}</div></div><button class="knopf klein flach" data-aktion="planzeit" data-id="${x.a.id}" data-i="${x.i}" data-dazu="1"><ha-icon icon="mdi:plus"></ha-icon>Uhrzeit</button></div>${this._planFormHtml(x)}`;
     const einfach = (a, text) => `<div class="p-zeile"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b><div class="dezent">${esc(text)}</div>${notiz(a)}</div>${stift(a)}</div>`;
-    const block = (icon, titel, inhalt) => `<div class="p-block${inhalt ? "" : " p-leer"}"><div class="p-kopf"><ha-icon icon="${icon}"></ha-icon><span>${titel}</span>${inhalt ? "" : '<span class="dezent">nichts</span>'}</div>${inhalt}</div>`;
+    const block = (icon, titel, inhalt) => `<div class="p-block p-tag${inhalt ? "" : " p-leer"}"><div class="p-kopf"><ha-icon icon="${icon}"></ha-icon><span>${titel}</span>${inhalt ? "" : '<span class="dezent">nichts</span>'}</div>${inhalt}</div>`;
     const zuBlock = (art, k, liste) => this._blockHtml(art, k, liste, liste.map((a) => einfach(a, a.verbrauch_text)).join(""));
     const alle = this._planDaten(); // Kopieren und Teilen: immer der ganze Plan
     for (const [k, p] of personen) {
@@ -2946,6 +2946,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Steht ein Artikel am Wochenende noch gar nicht im Plan, erscheint er unten unter „nicht eingetragen“: „+ Uhrzeit“ trägt ihn für Samstag und Sonntag mit derselben Menge ein. „auslassen“ nimmt ihn an diesen Tagen wieder heraus.`,
       `Erinnerung und Abbuchung richten sich sofort nach der neuen Uhrzeit. Hast du die Einnahme heute schon genommen und legst sie auf später am selben Tag, erscheint sie heute noch einmal – dann „Nicht nehmen“ antippen.`,
       `<b>Tageszeiten</b> ergeben sich aus der Uhrzeit: ${TAGESZEITEN.map(([, text, , von, bis]) => `${text.toLowerCase()} ${von}–${bis}`).join(", ")} Uhr.`,
+      `<b>Farbige Überschriften</b> (neu in 1.8.3): Tageszeiten mit Einnahmen haben einen kräftigen Hintergrund, Tageszeiten ohne Einnahme nur einen ganz blassen.`,
       `<b>Wochentage</b>: Gilt eine Einnahme nicht jeden Tag, sind die Tage mit Einnahme farbig und die ohne blass.`,
       `<b>Ohne feste Uhrzeit</b>: Wechsel alle paar Tage, fest pro Tag, aus einem Sensor oder nach Bedarf. Pausierte Artikel stehen ganz unten, beendete („bis“ vorbei) nicht mehr. Beide Blöcke sind anfangs zugeklappt: Antippen klappt sie auf, <b>Als Standard</b> (neu in 1.7) merkt sich das für das nächste Mal.`,
       `Der <b>Stift</b> öffnet den Artikel: Dort lassen sich Uhrzeit, Menge und Wochentage ändern. Was als <b>Notiz</b> eingetragen ist (z. B. „zum Essen“), steht hier unter dem Artikel.`,
@@ -3887,6 +3888,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       .wt { display: inline-flex; gap: 3px; flex-wrap: wrap; } .wt-chip { padding: 2px 7px; font-size: 11px; } .wt-chip.an { background: var(--akzent); color: var(--text-primary-color, #fff); border-color: var(--akzent); }
       .p-block { border: 1px solid var(--rand); border-radius: 12px; margin: 6px 0; padding: 4px 10px; }
       .p-kopf { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; padding: 4px 0; } .p-kopf ha-icon { --mdc-icon-size: 20px; color: var(--akzent); } .p-kopf .dezent { margin-left: auto; font-weight: 400; }
+      .p-tag > .p-kopf { margin: -4px -10px 0; padding: 9px 10px; border-radius: 11px 11px 0 0; background: color-mix(in srgb, var(--akzent) 26%, transparent); } .p-tag > .p-kopf + .p-zeile { border-top: 0; }
+      .p-tag.p-leer > .p-kopf { margin-bottom: -4px; border-radius: 11px; background: color-mix(in srgb, var(--akzent) 7%, transparent); }
       .p-leer .p-kopf { color: var(--ink2); font-weight: 500; } .p-leer .p-kopf ha-icon { color: var(--ink2); }
       .p-zeile { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px dashed var(--rand); } .p-uhr { font-size: 16px; font-weight: 700; flex: none; min-width: 46px; }
       .p-zeile .rund ha-icon { --mdc-icon-size: 18px; } .p-tage { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 3px; } .p-notiz { margin-top: 3px; white-space: pre-line; }
