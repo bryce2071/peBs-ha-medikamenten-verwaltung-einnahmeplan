@@ -67,6 +67,7 @@ BUCHUNGEN_MAX = 6000
 PRUEFEN_MAX = 100
 SERIEN_MAX = 600
 RUECKGAENGIG_TAGE = 7
+REGEL_MAX_H = 24  # Abstandsregeln: höchstens so viele Stunden
 STATUS_EINNAHME = ("auto", "genommen", "nicht")
 HAND_ARTEN = ("zugang", "verbraucht", "korrektur", "wechsel", "scan", "rezept_hand")
 
@@ -443,6 +444,13 @@ def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: d
         a["vorlauf"] = int(v) if v is not None else None
     if hat("mindestbestand"):
         a["mindestbestand"] = zahl(roh.get("mindestbestand"), minimum=0, maximum=100000)
+    for feld, text in (("abstand_h", "Mindestabstand"), ("schlaf_h", "Abstand zum Schlafengehen")):  # ab 1.10.0
+        if hat(feld):
+            leer = roh.get(feld) in (None, "")
+            a[feld] = None if leer else zahl(roh.get(feld), minimum=0, maximum=REGEL_MAX_H)
+            if not leer and a[feld] is None:
+                return None, f"{text}: bitte 0 bis {REGEL_MAX_H} Stunden eintragen.", []
+            a[feld] = a[feld] or None
     for feld in ("ab", "bis"):
         if hat(feld):
             a[feld] = datum_iso(roh.get(feld))
@@ -498,7 +506,8 @@ def fortsetzen(a: dict[str, Any], jetzt: datetime) -> None:
 def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[str, Any]:
     """Derselbe Artikel für eine andere Person – eigener Bestand (0), gleicher Plan."""
     roh = {k: a.get(k) for k in ("name", "art", "einheit", "packung", "konzentration", "wirkstoff", "staerke",
-                                 "zweck", "pzn", "ean", "codes", "erinnern", "vorlauf", "mindestbestand", "ab", "bis")}
+                                 "zweck", "pzn", "ean", "codes", "erinnern", "vorlauf", "mindestbestand", "ab", "bis",
+                                 "abstand_h", "schlaf_h")}
     roh.update(person=person, verbrauch=dict(a.get("verbrauch") or {"art": "bedarf"}), bestand=0)
     neu, _fehler, _h = artikel_pruefen(roh, None, jetzt=jetzt)
     assert neu is not None
@@ -653,6 +662,102 @@ def tag_termine(a: dict[str, Any], tag: date, tz: Any) -> list[tuple[datetime, d
     start = datetime.combine(tag, time(0, 0), tzinfo=tz) - timedelta(seconds=1)
     ende = datetime.combine(tag, time(23, 59), tzinfo=tz)
     return plan_termine(a, start, ende)
+
+
+# ---------------------------------------------------------------- Abstandsregeln (ab 1.10.0)
+
+def regel_aktiv(a: dict[str, Any]) -> bool:
+    return plan_aktiv(a) and bool(a.get("abstand_h") or a.get("schlaf_h"))
+
+
+def gleicher_wirkstoff(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Zählt b für den Mindestabstand von a? Derselbe Artikel oder derselbe Wirkstoff bei derselben Person."""
+    if a["id"] == b["id"]:
+        return True
+    w = txt(a.get("wirkstoff"), 80).casefold()
+    return bool(w) and w == txt(b.get("wirkstoff"), 80).casefold() and (a.get("person") or "") == (b.get("person") or "")
+
+
+def vorige_einnahme(a: dict[str, Any], zp: datetime, daten: dict[str, Any]) -> tuple[datetime, bool] | None:
+    """Letzte Einnahme desselben Wirkstoffs vor der geplanten um zp (höchstens 24 Stunden davor). → (Zeit, bestätigt)
+    Unbestätigte gelten wie überall als zur geplanten Zeit genommen, „nicht genommen“ zählt nicht."""
+    tz = zp.tzinfo
+    ids = {b["id"] for b in daten["artikel"].values() if gleicher_wirkstoff(a, b)}
+    dieser = (f"{zp:%Y-%m-%d}", f"{zp:%H:%M}")
+    ab = (zp - timedelta(days=2)).date().isoformat()
+    gefunden: list[tuple[datetime, bool]] = []
+    for key, e in daten["einnahmen"].items():
+        k = schluessel_lesen(key)
+        if not k or k[0] not in ids or not ab <= k[1] or (k[1], k[2]) >= dieser or e.get("status") == "nicht":
+            continue
+        um = zeitpunkt(e.get("um") or e.get("zp"), tz)
+        if um is not None:
+            gefunden.append((um.astimezone(tz), e.get("status") == "genommen"))
+    for b in daten["buchungen"]:  # Einnahmen nach Bedarf
+        if b.get("artikel") in ids and b.get("art") == "verbraucht" and b.get("um") and not b.get("storniert"):
+            um = zeitpunkt(b["um"], tz)
+            if um is not None:
+                gefunden.append((um.astimezone(tz), True))
+    gefunden = [x for x in gefunden if x[0] > zp - timedelta(days=1)]
+    return max(gefunden, key=lambda x: x[0]) if gefunden else None
+
+
+def schlaf_grenze(zp: datetime, schlafenszeit: str, stunden: float) -> datetime:
+    """Späteste Einnahme am Tag von zp. Schlafenszeit vor 12 Uhr = nach Mitternacht, also am Tag danach."""
+    h, mi = (int(x) for x in (zeit_lesen(schlafenszeit) or "23:00").split(":"))
+    bett = datetime.combine(zp.date(), time(h, mi), tzinfo=zp.tzinfo)
+    if h < 12:
+        bett += timedelta(days=1)
+    return bett - timedelta(hours=float(stunden))
+
+
+def regel(a: dict[str, Any], zp: datetime, daten: dict[str, Any], schlafenszeit: str) -> dict[str, Any] | None:
+    """Was gilt für die geplante Einnahme um zp? art: "" (wie geplant), verschoben (erst ab „ab“) oder auslassen
+    (mit Abstand wäre es zu nah am Schlafengehen). grenze = späteste Einnahme oder None."""
+    if not regel_aktiv(a):
+        return None
+    ab, vorher, sicher = zp, None, True
+    if a.get("abstand_h") and (v := vorige_einnahme(a, zp, daten)):
+        vorher, sicher = v
+        ab = max(zp, (vorher + timedelta(hours=float(a["abstand_h"]))).replace(second=0, microsecond=0))
+    grenze = schlaf_grenze(zp, schlafenszeit, a["schlaf_h"]) if a.get("schlaf_h") else None
+    art = "auslassen" if grenze is not None and ab > grenze else "verschoben" if ab > zp else ""
+    return {"art": art, "ab": ab, "plan": zp, "grenze": grenze, "vorher": vorher, "sicher": sicher,
+            "abstand_h": a.get("abstand_h"), "schlaf_h": a.get("schlaf_h"), "schlafenszeit": schlafenszeit}
+
+
+def _stunden(x: Any) -> str:
+    return f"{zahl_text(x)} Stunde{'' if float(x) == 1 else 'n'}"
+
+
+def regel_hinweis(r: dict[str, Any] | None, jetzt: datetime, *, faellig: bool = False) -> dict[str, Any] | None:
+    """Hinweis für Karte, Nachricht und Sensor – nur, wenn etwas vom Plan abweicht. faellig: schon als fällig gemeldet
+    und unbestätigt (dann gilt auch „inzwischen zu spät“)."""
+    if r is None:
+        return None
+    ab, grenze = r["ab"], r["grenze"]
+    bett = f"weniger als {_stunden(r['schlaf_h'])} vor dem Schlafengehen ({r['schlafenszeit']} Uhr)" if grenze else ""
+    offen = "" if r["sicher"] else " Die vorige Einnahme ist noch nicht bestätigt, gerechnet ist mit der geplanten Uhrzeit."
+    if faellig and grenze is not None and jetzt > grenze:
+        art, kurz = "zu_spaet", f"inzwischen zu spät (nach {grenze:%H:%M} Uhr)"
+        text = f"Noch nicht bestätigt. Falls noch nicht genommen: heute besser auslassen, jetzt ist es {bett}."
+    elif r["art"] == "auslassen":
+        art = "auslassen"
+        if ab > r["plan"]:
+            kurz = f"ginge erst ab {ab:%H:%M} Uhr"
+            text = (f"Heute besser auslassen: {_stunden(r['abstand_h'])} nach der vorigen Einnahme ({r['vorher']:%H:%M} "
+                    f"Uhr) wäre es {ab:%H:%M} Uhr, das ist {bett}.{offen}")
+        else:
+            kurz = f"zu spät (nach {grenze:%H:%M} Uhr)"
+            text = f"Besser auslassen: Die geplante Uhrzeit {ab:%H:%M} liegt {bett}."
+    elif r["art"] == "verschoben":
+        art, kurz = "verschoben", f"erst ab {ab:%H:%M} Uhr"
+        bis = f" Spätestens bis {grenze:%H:%M} Uhr." if grenze is not None else ""
+        text = (f"{'Jetzt möglich' if ab <= jetzt else f'Erst ab {ab:%H:%M} Uhr nehmen'} (geplant {r['plan']:%H:%M}): "
+                f"{_stunden(r['abstand_h'])} nach der vorigen Einnahme um {r['vorher']:%H:%M} Uhr.{bis}{offen}")
+    else:
+        return None
+    return {"art": art, "kurz": kurz, "text": text, "ab": f"{ab:%H:%M}", "grenze": f"{grenze:%H:%M}" if grenze else ""}
 
 
 def plan_text(a: dict[str, Any]) -> str:
@@ -1466,8 +1571,10 @@ def antwort_werte(text: Any) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- Heute
 
-def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt: datetime) -> list[dict[str, Any]]:
-    """Einnahmen von heute (geplant, erledigt) und von gestern, die noch nicht bestätigt sind."""
+def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt: datetime,
+                regeln: Any = None) -> list[dict[str, Any]]:
+    """Einnahmen von heute (geplant, erledigt) und von gestern, die noch nicht bestätigt sind.
+    regeln(a, zp) → regel(): dann mit verschobener Zeit (zp) und Hinweis, solange die Einnahme nicht beantwortet ist."""
     tz = jetzt.tzinfo
     heute, gestern = jetzt.date(), jetzt.date() - timedelta(days=1)
     aus = []
@@ -1481,11 +1588,17 @@ def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt:
                 e = einnahmen.get(key) or {}
                 if not e and seit is not None and zp <= seit:
                     continue  # vor Beginn des Plans
-                status = e.get("status") or ("geplant" if zp > jetzt else "offen")
+                r = regeln(a, zp) if regeln and tag == heute and regel_aktiv(a) else None
+                wann = zeitpunkt(e.get("zp"), tz) or (r["ab"] if r and r["art"] == "verschoben" else zp)
+                status = e.get("status") or ("geplant" if wann > jetzt else
+                                             "nicht" if r and r["art"] == "auslassen" else "offen")
+                beantwortet = status == "genommen" or bool(e) and status == "nicht" and not e.get("empfohlen")
+                hinweis = None if beantwortet else regel_hinweis(r, jetzt, faellig=status in ("auto", "offen"))
                 if tag == gestern and status not in ("auto", "offen"):
                     continue
                 aus.append({"key": key, "artikel": a["id"], "zeit": zp.strftime("%H:%M"), "datum": tag.isoformat(),
-                            "zp": iso(zp), "menge": float(e.get("menge") or s["menge"]), "status": status,
+                            "zp": iso(wann), "menge": float(e.get("menge") or s["menge"]), "status": status,
+                            "hinweis": hinweis,
                             "person": a.get("person") or "", "gruppe": gruppe_schluessel(zp, a.get("person") or ""),
                             "erinnern": e.get("erinnern") or "", "um": e.get("um") or "",
                             "um_art": e.get("um_art") or "", "grund": e.get("grund") or a.get("grund") or ""})

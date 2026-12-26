@@ -90,6 +90,12 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   geplant) oder „Nicht genommen“ – je Medikament oder für alle einer Uhrzeit gemeinsam.
 - **Grund der Einnahme** (ab 1.9.0): für vorübergehende Medikamente (Antibiotikum, Schmerzmittel), bisherige Gründe
   stehen zur Auswahl. „Eingenommen“ trägt Medikamente nach Bedarf mit Zeitpunkt und Grund ein.
+- **Abstandsregeln** (ab 1.10.0): je Artikel „Mindestabstand“ (Stunden nach der vorigen Einnahme desselben Wirkstoffs bei
+  derselben Person, auch andere Stärke) und „Vor dem Schlafen“ (Stunden vor der Schlafenszeit aus den Einstellungen).
+  Gerechnet wird mit der tatsächlichen Uhrzeit. Die Einnahme rückt an dem Tag nach hinten, Nachricht und Abbuchung kommen
+  erst dann. Wäre es zu spät, wird **auslassen empfohlen** und nichts abgebucht, bis man „Trotzdem genommen“ antippt.
+  Für die Startseite: Zeile `custom:pebs-medikamente-hinweis` (auch in einer Entitäten-Karte), sichtbar machen mit
+  `sensor.pebs_medikamente_einnahme_hinweise` über 0. Eine Empfehlung nach eigenen Vorgaben, kein ärztlicher Rat.
 - **Verlauf › Einnahmen** (ab 1.9.0): was wann genommen wurde, geplant und tatsächlich, dazu die Zeiträume je Grund –
   gespeichert für rund drei Jahre.
 - **Karte** `custom:pebs-medikamente-karte` (wird automatisch geladen) und eigene Seite **Medikamente** in der
@@ -147,6 +153,7 @@ tab: sensoren              # optional: sensoren | lieferungen | reklamationen
 |---|---|---|
 | `sensor.pebs_medikamente_nachbestellen` | Artikel mit nachbestellen, knapp oder leer | `knapp`, `artikel` (Name, Person, Stand, reicht bis, bestellt) |
 | `sensor.pebs_medikamente_naechste_einnahme` | Zeitpunkt der nächsten Einnahme | `unbestaetigt`, `heute` (Uhrzeit, Name, Person, Status) |
+| `sensor.pebs_medikamente_einnahme_hinweise` | Anzahl verschobener oder nicht empfohlener Einnahmen heute | `hinweise` (key, name, person, art, zeit, ab, text) |
 | `sensor.pebs_medikamente_zu_pruefen` | eingelöste Rezepte zum Zuordnen | – |
 | `sensor.dexcom_bestand` | Dexcom-Sensoren im Haus | `je_modell`, `reicht_bis`, `lieferung`, `offene_reklamationen`, `transmitter` …; `version` zählt jede Änderung |
 | `sensor.dexcom_sensor_ende` | Ende des aktuellen Sensors (Zeitstempel) | `modell`, `gesetzt`, `status`, `tag` |

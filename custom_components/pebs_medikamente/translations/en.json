@@ -98,6 +98,9 @@
       },
       "zu_pruefen": {
         "name": "Prescriptions to check"
+      },
+      "einnahme_hinweise": {
+        "name": "Intake notices"
       }
     }
   },
@@ -265,6 +268,14 @@
         "grund": {
           "name": "Reason for intake",
           "description": "For temporary medication, e.g. dental infection. Remembered for the drop-down."
+        },
+        "abstand_h": {
+          "name": "Minimum gap (hours)",
+          "description": "Hours after the previous intake of the same active ingredient; otherwise the planned intake is postponed."
+        },
+        "schlaf_h": {
+          "name": "Before bedtime (hours)",
+          "description": "At the latest this many hours before bedtime; otherwise skipping the intake is recommended."
         }
       }
     },
@@ -511,6 +522,10 @@
         "grund_weg": {
           "name": "Remove reason from list",
           "description": "No longer suggest this reason; stored intakes keep it."
+        },
+        "schlafenszeit": {
+          "name": "Bedtime",
+          "description": "Time you go to bed, e.g. 23:00."
         }
       }
     },

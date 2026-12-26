@@ -98,6 +98,9 @@
       },
       "zu_pruefen": {
         "name": "Rezepte zu prüfen"
+      },
+      "einnahme_hinweise": {
+        "name": "Einnahme-Hinweise"
       }
     }
   },
@@ -265,6 +268,14 @@
         "grund": {
           "name": "Grund der Einnahme",
           "description": "Bei vorübergehender Einnahme, z. B. Zahnentzündung. Wird für die Auswahlliste gemerkt."
+        },
+        "abstand_h": {
+          "name": "Mindestabstand (Stunden)",
+          "description": "So viele Stunden nach der vorigen Einnahme desselben Wirkstoffs; sonst wird die geplante Einnahme verschoben."
+        },
+        "schlaf_h": {
+          "name": "Vor dem Schlafengehen (Stunden)",
+          "description": "Spätestens so viele Stunden vor der Schlafenszeit; sonst wird empfohlen, die Einnahme auszulassen."
         }
       }
     },
@@ -511,6 +522,10 @@
         "grund_weg": {
           "name": "Grund aus der Liste nehmen",
           "description": "Diesen Grund nicht mehr vorschlagen; gespeicherte Einnahmen behalten ihn."
+        },
+        "schlafenszeit": {
+          "name": "Schlafenszeit",
+          "description": "Uhrzeit, zu der man ins Bett geht, z. B. 23:00."
         }
       }
     },

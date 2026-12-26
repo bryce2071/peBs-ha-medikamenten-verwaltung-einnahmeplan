@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.9.1";
+const VERSION = "1.10.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2831,6 +2831,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       html += `<div class="leer klein"><ha-icon icon="mdi:calendar-check"></ha-icon><div>${plan ? "Heute steht keine Einnahme mehr an." : "Noch kein Artikel mit Einnahmeplan – oben „+ Artikel“."}</div></div>`;
     }
     html += this._hilfe("heute", "So funktioniert's", [
+      `<b>Verschoben und Auslassen (neu in 1.10):</b> Hat ein Artikel Abstandsregeln (Bearbeiten › Einnahmeplan), rechnet die Karte mit der <b>tatsächlichen</b> Uhrzeit der vorigen Einnahme desselben Wirkstoffs. War die später als geplant, rückt die nächste nach hinten: „verschoben auf …“, die Nachricht kommt erst dann. Wäre das zu nah am Schlafengehen, steht hier <b>auslassen empfohlen</b>.`,
+      `Bei „auslassen empfohlen“ wird <b>nichts abgebucht</b>, bis du „Trotzdem jetzt genommen“ antippst. Trägst du die Uhrzeit der vorigen Einnahme nach oder änderst sie, rechnet die Karte sofort neu. Es ist eine Empfehlung nach deinen eingetragenen Stunden, die Entscheidung bleibt bei dir und deinem Arzt.`,
       "<b>Claude antworten (neu in 1.3):</b> Hast du Claude über „Claude fragen“ zu einem Eintrag gefragt, steht unter der letzten Antwort <b>Antworten</b>. Das Feld öffnet sich genau dort; deine Antwort geht als weitere Frage zum selben Eintrag, und Claude sieht dazu seine Antwort davor.",
       `<b>Uhrzeit der Einnahme (neu in 1.9):</b> <b>Jetzt genommen</b> speichert die Uhrzeit von jetzt, <b>Genommen um …</b> öffnet ein Feld für die Uhrzeit, <b>Um 07:00 genommen</b> heißt: wie geplant. Eine gespeicherte Uhrzeit lässt sich mit „Uhrzeit ändern“ berichtigen. Alle Zeiten stehen unter <b>Verlauf › Einnahmen</b>.`,
       `<b>Alle gemeinsam (neu in 1.9):</b> Stehen zu einer Uhrzeit mehrere Medikamente an, beantwortet die Zeile „Alle 5:“ sie auf einmal – mit denselben Knöpfen. Hast du manche schon einzeln beantwortet, gelten die Knöpfe nur für die offenen. Sind alle beantwortet: „Alle 5 gemeinsam ändern“.`,
@@ -2870,9 +2872,15 @@ class PebsMedikamenteKarte extends HTMLElement {
     const knoepfe = this._antwortKnoepfe(x.key, [x]);
     let wann = s.text;
     if (genommen && x.um) wann = x.um_art === "zeit" ? `genommen um ${this._umText(x.um, x.datum)}` : "genommen · laut Plan";
+    const h = x.hinweis;
+    const leer = h && ["auslassen", "zu_spaet"].includes(h.art);
+    if (h?.art === "auslassen") wann = "auslassen empfohlen";
+    else if (h?.art === "verschoben" && x.status === "geplant") wann = `verschoben auf ${h.ab} Uhr`;
+    const klasse = h ? "sollte" : s.klasse;
+    const hinweis = h ? `<div class="e-hinweis${leer ? " aus" : ""}"><ha-icon icon="${leer ? "mdi:sleep" : "mdi:timer-sand"}"></ha-icon><span>${esc(h.text)}</span></div>` : "";
     const grund = x.grund ? ` · ${esc(x.grund)}` : "";
     const erinnern = x.erinnern ? ` · erinnert ${esc(uhr(x.erinnern))}` : "";
-    return `<div class="einnahme st-${x.status}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${s.klasse}"><ha-icon icon="${s.icon}"></ha-icon>${esc(wann)}</span>${grund}${erinnern}</div></div><div class="e-knoepfe">${knoepfe}</div>${this._zeitFormHtml(x.key)}</div>`;
+    return `<div class="einnahme st-${x.status}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${klasse}"><ha-icon icon="${h ? "mdi:clock-alert-outline" : s.icon}"></ha-icon>${esc(wann)}</span>${grund}${erinnern}</div>${hinweis}</div><div class="e-knoepfe">${knoepfe}</div>${this._zeitFormHtml(x.key)}</div>`;
   }
 
   /* Uhrzeit; an einem anderen Tag als geplant mit Datum davor */
@@ -2883,21 +2891,25 @@ class PebsMedikamenteKarte extends HTMLElement {
   /* Antworten für eine Einnahme oder mehrere (Gruppe): gleiche Knöpfe, gleiche Bedeutung. */
   _antwortKnoepfe(k, liste) {
     const keys = esc(liste.map((x) => x.key).join(","));
-    const zeit = liste[0].zeit;
+    const h = liste.length === 1 ? liste[0].hinweis : null;
+    const zeit = h?.art === "verschoben" ? h.ab : liste[0].zeit;
     const status = new Set(liste.map((x) => x.status));
     const kommt = new Date(liste[0].zp) > new Date();
     const nur = (s) => status.size === 1 && status.has(s);
-    const erledigt = nur("genommen") || nur("nicht");
+    const empfohlen = h?.art === "auslassen" && nur("nicht"); // Empfehlung, noch nicht beantwortet
+    const erledigt = nur("genommen") || (nur("nicht") && !empfohlen);
     const link = erledigt && liste.length === 1;
     const knopf = (wert, um, text, icon, klasse, titel) => `<button class="${link ? "link" : `knopf klein ${klasse}`}" data-aktion="einnahme" data-keys="${keys}" data-wert="${wert}"${um ? ` data-um="${um}"` : ""} title="${esc(titel)}">${link || !icon ? "" : `<ha-icon icon="${icon}"></ha-icon>`}${text}</button>`;
     const um = `<button class="${link ? "link" : "knopf klein flach"}" data-aktion="zeit-form" data-k="${esc(k)}" data-keys="${keys}" title="Uhrzeit der Einnahme eintragen">${link ? "" : '<ha-icon icon="mdi:clock-edit-outline"></ha-icon>'}${nur("genommen") ? "Uhrzeit ändern" : "Genommen um …"}</button>`;
     const aus = [];
-    if (!nur("genommen")) {
-      aus.push(knopf("genommen", "jetzt", "Jetzt genommen", "mdi:check", "gruen-knopf", "Mit der Uhrzeit von jetzt speichern"));
+    if (empfohlen) aus.push(knopf("nicht", "", "Ok, auslassen", "mdi:check", "", "Einnahme heute auslassen, der Bestand bleibt"));
+    if (empfohlen) aus.push(knopf("genommen", "jetzt", "Trotzdem jetzt genommen", "", "flach", "Mit der Uhrzeit von jetzt speichern"));
+    else if (!nur("genommen")) {
+      aus.push(knopf("genommen", "jetzt", "Jetzt genommen", "mdi:check", h?.art === "zu_spaet" || (h && kommt) ? "flach" : "gruen-knopf", "Mit der Uhrzeit von jetzt speichern"));
       if (!kommt) aus.push(knopf("genommen", "", `Um ${esc(zeit)} genommen`, "mdi:check", "flach", `Wie geplant um ${zeit} Uhr genommen`));
     }
     aus.push(um);
-    if (nur("nicht") && kommt) aus.push(knopf("zuruecksetzen", "", "Wieder einplanen", "mdi:undo", "flach", "Doch wie geplant nehmen und erinnern"));
+    if (nur("nicht") && kommt && !empfohlen) aus.push(knopf("zuruecksetzen", "", "Wieder einplanen", "mdi:undo", "flach", "Doch wie geplant nehmen und erinnern"));
     if (!nur("nicht")) aus.push(knopf("nicht", "", nur("genommen") ? "Doch nicht genommen" : kommt ? "Nicht nehmen" : "Nicht genommen", "mdi:close", "rot", kommt ? "Diese Einnahme auslassen" : "Die Menge kommt zurück in den Bestand"));
     return aus.join("");
   }
@@ -2906,7 +2918,9 @@ class PebsMedikamenteKarte extends HTMLElement {
   _gruppeHtml(k, eintraege) {
     const liste = eintraege.filter((x) => this._a(x.artikel));
     if (liste.length < 2) return "";
-    const offen = liste.filter((x) => ["auto", "offen", "geplant"].includes(x.status));
+    // Mit Hinweis (verschoben, auslassen) nie gemeinsam mit den anderen beantworten
+    const offen = liste.filter((x) => ["auto", "offen", "geplant"].includes(x.status) && !x.hinweis);
+    if (!offen.length && liste.some((x) => x.hinweis)) return "";
     const fertig = !offen.length;
     const auf = this._gruppeAuf.has(k);
     if (fertig && !auf) return `<div class="e-gruppe zu"><button class="link" data-aktion="gruppe-auf" data-wert="${esc(k)}"><ha-icon icon="mdi:check-all"></ha-icon>Alle ${liste.length} gemeinsam ändern</button></div>`;
@@ -3062,6 +3076,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       html += `${PebsWeitergeben.knoepfe(this, { id: `plan:${k}`, titel: `Einnahmeplan${name ? ` ${name}` : ""}`, text: this._planText(alle.get(k) || p), quelle: HERKUNFT, tags: ["Medikamente"] })}</div>`;
     }
     return html + this._hilfe("plan", "So funktioniert's", [
+      `<b>Abstandsregeln (neu in 1.10):</b> Der <b>Stift</b> öffnet den Artikel. Unter den Uhrzeiten stehen „Mindestabstand“ (Stunden nach der vorigen Einnahme desselben Wirkstoffs) und „Vor dem Schlafen“. Der Plan hier bleibt, wie er ist. Verschoben oder zum Auslassen empfohlen wird nur der einzelne Tag im Reiter „Heute“, in der Nachricht und in der Hinweiskarte.`,
       `<b>Neu in 1.5:</b> der ganze Einnahmeplan auf einen Blick, je Person nach Tageszeit. „Heute“ zeigt dagegen nur, was heute ansteht und bestätigt werden kann.`,
       `<b>Andere Uhrzeit am Wochenende (neu in 1.6):</b> oben <b>Wochenende</b> wählen, Uhrzeit antippen, neue eintragen, „Speichern“. Montag bis Freitag bleibt, wie es ist. Mit <b>Mo–Fr</b> geht es genauso umgekehrt.`,
       `Steht ein Artikel am Wochenende noch gar nicht im Plan, erscheint er unten unter „nicht eingetragen“: „+ Uhrzeit“ trägt ihn für Samstag und Sonntag mit derselben Menge ein. „auslassen“ nimmt ihn an diesen Tagen wieder heraus.`,
@@ -3176,6 +3191,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (a.zweck) z.push(["Anwendungsgebiet", a.zweck]);
     if (a.bestand_entity) z.push(["Bestand aus", a.bestand_entity]);
     if (a.notiz) z.push(["Notiz", a.notiz]);
+    if (a.abstand_h) z.push(["Mindestabstand", `${zahlText(a.abstand_h)} Stunden nach der vorigen Einnahme`]);
+    if (a.schlaf_h) z.push(["Vor dem Schlafen", `spätestens ${zahlText(a.schlaf_h)} Stunden vor ${this._d.einstellungen.schlafenszeit || "23:00"} Uhr`]);
     if (!a.erinnern) z.push(["Erinnern", "aus"]);
     return z;
   }
@@ -3406,6 +3423,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       ${schalter("push_nachbestellen", "Zum Nachbestellen (nachbestellen, knapp, leer)")}
       <div class="formzeile">Ruhezeit (nur Nachbestellen): ${zahl("ruhe_von", 0, 23)} bis ${zahl("ruhe_bis", 0, 23)} Uhr</div>
       <div class="formzeile">„Später“ erinnert nach ${zahl("spaeter_min", 5, 240)} Minuten</div>
+      <h4><ha-icon icon="mdi:bed-clock"></ha-icon>Schlafengehen</h4>
+      <div class="formzeile">Üblicherweise um <input class="feld" type="time" data-feld="einst:schlafenszeit" value="${esc(e.schlafenszeit || "23:00")}"> Uhr</div>
       <h4><ha-icon icon="mdi:cart-outline"></ha-icon>Nachbestellen</h4>
       <div class="formzeile">${zahl("vorlauf", 0, 120)} Tage bevor der Vorrat endet · knapp ab ${zahl("knapp", 0, 60)} Tagen</div>
       ${(this._d.gruende || []).length ? `<h4><ha-icon icon="mdi:format-list-bulleted"></ha-icon>Gründe in der Auswahlliste</h4><div class="chips">${this._d.gruende.map((g) => `<button class="chip" data-aktion="grund-weg" data-wert="${esc(g)}" title="Nicht mehr vorschlagen – gespeicherte Einnahmen behalten den Grund">${esc(g)}<ha-icon icon="mdi:close"></ha-icon></button>`).join("")}</div>` : ""}
@@ -3416,6 +3435,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}
       ${this._hilfe("einstellungen", "So funktioniert's", [
+        `<b>Schlafengehen (neu in 1.10):</b> gilt für Artikel mit der Regel „Vor dem Schlafen … Stunden“ (Bearbeiten › Einnahmeplan). Beispiel: 23:00 Uhr und 7 Stunden heißt spätestens 16:00 Uhr.`,
         `<b>Gründe in der Auswahlliste (neu in 1.9):</b> ein Tipp auf ✕ nimmt einen Grund (z. B. vertippt) aus der Auswahl. Gespeicherte Einnahmen behalten ihn.`,
         `<b>Handys</b>: An diese Benachrichtigungsdienste gehen die Push-Nachrichten – bei der Home-Assistant-App mit Knöpfen. Ein Tipp auf die Nachricht öffnet die Karte im passenden Reiter.`,
         `<b>Zur Einnahmezeit</b>: eine Nachricht je Uhrzeit und Person mit allem, was dann fällig ist. „Genommen“ bestätigt, „Nicht genommen“ bucht zurück, „Später“ erinnert nach der eingestellten Zeit noch einmal. Bestätigst du in der Karte, verschwindet die Nachricht vom Handy.`,
@@ -3497,7 +3517,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       id: null, standard: kat.einheit || "Tabletten",
       werte: { name: "", person: personDefault, art: kat.id || "medikament", einheit: kat.einheit || "Tabletten", packung: "", konzentration: "", bestand: "",
         verbrauch_art: kat.verbrauch || "plan", v_menge: "", i_tage: kat.tage ? String(kat.tage) : "3", i_menge: "1", i_automatisch: true, i_ende: "", letzter_wechsel: lokalZeit(),
-        s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", ean: "", verfall: "",
+        s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", abstand_h: "", schlaf_h: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", ean: "", verfall: "",
         wirkstoff: "", staerke: "", zweck: "", grund: "", notiz: "", bestand_entity: "", ...vorgabe },
       plan: [{ zeit: "08:00", menge: "1", tage: [] }],
     };
@@ -3511,7 +3531,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       werte: { name: a.name, person: a.person || "", art: a.art, einheit: a.einheit || "", packung: leer(a.packung), konzentration: leer(a.konzentration), bestand: "",
         verbrauch_art: v.art || "bedarf", v_menge: v.art === "taeglich" ? leer(v.menge) : "", i_tage: leer(v.tage || 3), i_menge: leer(v.menge || 1),
         i_automatisch: v.automatisch !== false, i_ende: v.ende_entity || "", letzter_wechsel: a.letzter_wechsel ? lokalZeit(a.letzter_wechsel) : "",
-        s_entity: v.entity || "", s_modus: v.modus || "tag", s_zuschlag: leer(v.zuschlag || ""), ab: a.ab || "", bis: a.bis || "", erinnern: a.erinnern !== false,
+        s_entity: v.entity || "", s_modus: v.modus || "tag", s_zuschlag: leer(v.zuschlag || ""), ab: a.ab || "", bis: a.bis || "", abstand_h: a.abstand_h ? zahlText(a.abstand_h) : "", schlaf_h: a.schlaf_h ? zahlText(a.schlaf_h) : "", erinnern: a.erinnern !== false,
         vorlauf: leer(a.vorlauf), mindestbestand: leer(a.mindestbestand), pzn: (a.pzn || []).join(", "), ean: (a.ean || []).join(", "), verfall: a.verfall || "", wirkstoff: a.wirkstoff || "",
         staerke: a.staerke || "", zweck: a.zweck || "", grund: a.grund || "", notiz: a.notiz || "", bestand_entity: a.bestand_entity || "" },
       plan: (v.plan || [{ zeit: "08:00", menge: 1, tage: [] }]).map((s) => ({ zeit: s.zeit, menge: zahlText(s.menge), tage: [...(s.tage || [])] })),
@@ -3540,7 +3560,9 @@ class PebsMedikamenteKarte extends HTMLElement {
         ${e.plan.length > 1 ? `<button class="mini" data-aktion="plan-weg" data-i="${i}" title="Uhrzeit entfernen"><ha-icon icon="mdi:close"></ha-icon></button>` : ""}</div>`).join("")}
         <button class="link" data-aktion="plan-dazu"><ha-icon icon="mdi:plus"></ha-icon>Uhrzeit</button>
         <div class="dezent">Keine Wochentage gewählt = täglich.</div></div>
-        ${zeile("Ab / bis", `<span class="formzeile">${feld("ab", "date")}${feld("bis", "date")}</span>`, "optional, z. B. für eine Kur oder ein Antibiotikum")}`;
+        ${zeile("Ab / bis", `<span class="formzeile">${feld("ab", "date")}${feld("bis", "date")}</span>`, "optional, z. B. für eine Kur oder ein Antibiotikum")}
+        ${zeile("Mindestabstand", `<span class="formzeile">${feld("abstand_h", "text", ' inputmode="decimal" placeholder="–"')}<span class="dezent">Stunden nach der vorigen Einnahme</span></span>`, this._abstandText(e.id, w))}
+        ${zeile("Vor dem Schlafen", `<span class="formzeile">${feld("schlaf_h", "text", ' inputmode="decimal" placeholder="–"')}<span class="dezent">Stunden vor dem Schlafengehen (${esc(d.einstellungen.schlafenszeit || "23:00")} Uhr)</span></span>`, "Wäre es später, empfiehlt die Karte, die Einnahme auszulassen. Leer = keine Regel. Schlafenszeit: Reiter Einstellungen.")}`;
     } else if (w.verbrauch_art === "taeglich") {
       v = zeile("Pro Tag", `<span class="formzeile">${feld("v_menge", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)}</span></span>`, "wird zu Beginn jedes Tages abgebucht");
     } else if (w.verbrauch_art === "intervall") {
@@ -3588,6 +3610,14 @@ class PebsMedikamenteKarte extends HTMLElement {
     </div>`;
   }
 
+  /* Welche Artikel zählen für den Mindestabstand? Gleicher Wirkstoff, gleiche Person (wie logik.gleicher_wirkstoff). */
+  _abstandText(id, w) {
+    const wirkstoff = String(w.wirkstoff || "").trim().toLowerCase();
+    if (!wirkstoff) return "Zählt ab der vorigen Einnahme dieses Artikels. Mit eingetragenem Wirkstoff (unter „Mehr“) zählen auch andere Stärken und Hersteller mit.";
+    const andere = this._artikel().filter((a) => a.id !== id && !a.pausiert && (a.person || "") === (w.person || "") && String(a.wirkstoff || "").trim().toLowerCase() === wirkstoff);
+    return `Zählt ab der vorigen Einnahme mit dem Wirkstoff ${esc(w.wirkstoff)}${andere.length ? `: auch ${esc(andere.map((a) => a.name).join(", "))}` : ""}. Bei zu kurzem Abstand rückt die Einnahme nach hinten.`;
+  }
+
   _editDaten() {
     const e = this._edit;
     const w = e.werte;
@@ -3598,7 +3628,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (w.verbrauch_art === "sensor") Object.assign(verbrauch, { entity: w.s_entity.trim(), modus: w.s_modus, zuschlag: zahlLesen(w.s_zuschlag) || 0 });
     const daten = {
       name: w.name, person: w.person, art: w.art, einheit: w.einheit, packung: zahlLesen(w.packung), konzentration: zahlLesen(w.konzentration),
-      verbrauch, ab: w.ab, bis: w.bis, erinnern: !!w.erinnern, vorlauf: zahlLesen(w.vorlauf), mindestbestand: zahlLesen(w.mindestbestand),
+      verbrauch, ab: w.ab, bis: w.bis, abstand_h: String(w.abstand_h).trim() && zahlLesen(w.abstand_h) === null ? w.abstand_h : zahlLesen(w.abstand_h), schlaf_h: String(w.schlaf_h).trim() && zahlLesen(w.schlaf_h) === null ? w.schlaf_h : zahlLesen(w.schlaf_h), erinnern: !!w.erinnern, vorlauf: zahlLesen(w.vorlauf), mindestbestand: zahlLesen(w.mindestbestand),
       pzn: w.pzn, ean: w.ean, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, grund: w.grund, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(),
     };
     if (w.verbrauch_art === "intervall" && w.letzter_wechsel) daten.letzter_wechsel = w.letzter_wechsel;
@@ -4108,6 +4138,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       .einnahme { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px dashed var(--rand); flex-wrap: wrap; }
       .einnahme.st-genommen .z-text b, .einnahme.st-nicht .z-text b { font-weight: 500; }
       .einnahme.st-nicht .z-text { color: var(--ink2); }
+      .e-hinweis { display: flex; gap: 6px; align-items: flex-start; margin-top: 4px; padding: 5px 8px; border-radius: 8px; font-size: 12px; color: var(--ink); background: color-mix(in srgb, var(--orange) 14%, transparent); } .e-hinweis ha-icon { --mdc-icon-size: 16px; color: var(--orange); flex: none; }
+      .e-hinweis.aus { background: color-mix(in srgb, var(--rot) 12%, transparent); } .e-hinweis.aus ha-icon { color: var(--rot); }
       .e-knoepfe { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; margin-left: auto; }
       details.p-zu > summary { cursor: pointer; list-style: none; } details.p-zu > summary::-webkit-details-marker { display: none; }
       .p-rechts { margin-left: auto; display: flex; align-items: center; gap: 10px; } .p-zu > summary .p-merken { font-weight: 400; } .p-zu > summary .p-merken ha-icon { --mdc-icon-size: 16px; }
@@ -4158,6 +4190,77 @@ class PebsMedikamenteKarte extends HTMLElement {
         .e-knoepfe { margin-left: 34px; } .einnahme .z-text { flex: 1 1 210px; }
       }
     `;
+  }
+}
+
+/* Zeile für die Startseite (ab 1.10): zeigt verschobene und nicht empfohlene Einnahmen aus
+ * sensor.pebs_medikamente_einnahme_hinweise mit Antwort-Knöpfen – als Zeile in einer Entitäten-Karte
+ * (type: custom:pebs-medikamente-hinweis) oder allein. Optional: entity, link (Pfad zur Karte). */
+class PebsMedikamenteHinweis extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._auf = false;
+    this.shadowRoot.addEventListener("click", (ev) => this._klick(ev));
+  }
+
+  setConfig(config) { this._config = { entity: `sensor.${DOMAIN}_einnahme_hinweise`, ...(config || {}) }; }
+
+  getCardSize() { return 2; }
+
+  set hass(hass) {
+    this._hass = hass;
+    const liste = hass.states[this._config.entity]?.attributes?.hinweise || [];
+    const stand = JSON.stringify(liste);
+    if (stand === this._stand) return;
+    this._stand = stand;
+    this._liste = liste;
+    this._laeuft = false;
+    this._fehler = "";
+    this._zeichnen();
+  }
+
+  _zeichnen() {
+    const knopf = (i, status, um, text, klasse = "") => `<button class="${klasse}" data-i="${i}" data-status="${status}" data-um="${um}"${this._laeuft ? " disabled" : ""}>${text}</button>`;
+    const zeile = (h, i) => {
+      const aus = h.art !== "verschoben";
+      const titel = { auslassen: "Heute besser auslassen", zu_spaet: "Inzwischen zu spät" }[h.art] || (h.faellig ? "Jetzt möglich" : `Verschoben auf ${esc(h.ab)} Uhr`);
+      const knoepfe = h.art === "auslassen" ? knopf(i, "nicht", "", "Ok, auslassen", "voll") + knopf(i, "genommen", "jetzt", "Trotzdem jetzt genommen")
+        : h.art === "zu_spaet" ? knopf(i, "nicht", "", "Ausgelassen", "voll") + knopf(i, "genommen", "", "War schon genommen")
+          : knopf(i, "genommen", "jetzt", h.faellig ? "Jetzt genommen" : "Schon jetzt genommen", h.faellig ? "voll" : "") + knopf(i, "nicht", "", "Auslassen");
+      return `<div class="h${aus ? " aus" : ""}"><ha-icon icon="${aus ? "mdi:sleep" : "mdi:timer-sand"}"></ha-icon><div class="t"><div class="titel">${titel}</div><b>${esc(h.name)}</b>${h.person ? ` · ${esc(h.person)}` : ""}<div class="text">${esc(h.text)}</div><div class="k">${knoepfe}</div></div></div>`;
+    };
+    this.shadowRoot.innerHTML = `<style>
+      :host { display: block; user-select: text; } .h { display: flex; gap: 12px; padding: 10px 12px; margin: 6px 0; border-radius: 12px; font-size: 14px; color: var(--primary-text-color); background: color-mix(in srgb, var(--warning-color, #f2a66f) 16%, transparent); }
+      .h.aus { background: color-mix(in srgb, var(--error-color, #c62828) 14%, transparent); } ha-icon { --mdc-icon-size: 28px; flex: none; color: var(--warning-color, #b35400); } .aus ha-icon { color: var(--error-color, #c62828); }
+      .t { min-width: 0; flex: 1; overflow-wrap: anywhere; } .titel { font-size: 17px; font-weight: 700; } .text { margin-top: 4px; font-size: 13px; line-height: 1.4; }
+      .k { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } button { font: inherit; font-size: 13px; min-height: 40px; padding: 6px 14px; border-radius: 20px; cursor: pointer; border: 1px solid var(--divider-color); background: var(--card-background-color, transparent); color: var(--primary-text-color); }
+      button.voll { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); } button[disabled] { opacity: .6; cursor: default; } button.blinkt { animation: bl 1s infinite; } @keyframes bl { 50% { opacity: .35; } }
+      .fehler { color: var(--error-color, #c62828); font-size: 13px; } details { font-size: 13px; color: var(--secondary-text-color); margin: 6px 0; } summary { cursor: pointer; }
+    </style>${(this._liste || []).map(zeile).join("")}${this._fehler ? `<div class="fehler">${esc(this._fehler)}</div>` : ""}
+      <details${this._auf ? " open" : ""}><summary>Wie wird das berechnet?</summary>Grundlage ist die gespeicherte Uhrzeit der vorigen Einnahme desselben Wirkstoffs. Dazu kommt der Mindestabstand, der beim Medikament eingetragen ist. Liegt das Ergebnis zu nah an deiner Schlafenszeit, wird Auslassen empfohlen. Änderst du die Uhrzeit der vorigen Einnahme, rechnet die Karte neu. Sobald du antwortest, verschwindet der Hinweis. Ohne Antwort endet er um Mitternacht.</details>`;
+    this.shadowRoot.querySelector("details").addEventListener("toggle", (ev) => { this._auf = ev.target.open; });
+  }
+
+  async _klick(ev) {
+    const el = ev.target.closest?.("button[data-i]");
+    const h = el && this._liste[Number(el.dataset.i)];
+    if (!h || this._laeuft) return;
+    this._laeuft = true;
+    this.shadowRoot.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    el.textContent = "wird gespeichert …";
+    el.classList.add("blinkt");
+    try {
+      const daten = { key: h.key, status: el.dataset.status, ...(el.dataset.um ? { um: el.dataset.um } : {}) };
+      const r = await this._hass.callWS({ type: "call_service", domain: DOMAIN, service: "einnahme", service_data: daten, return_response: true });
+      if (r?.response && !r.response.ok) throw new Error(r.response.fehler || "Nicht gespeichert.");
+      el.classList.remove("blinkt");
+      el.textContent = "✓ Gespeichert";
+    } catch (err) {
+      this._laeuft = false;
+      this._fehler = `Nicht gespeichert: ${err?.message || err}`;
+      this._zeichnen();
+    }
   }
 }
 
@@ -4214,4 +4317,5 @@ if (!customElements.get("pebs-medikamente-karte")) {
   window.customCards.push({ type: "pebs-medikamente-karte", name: "peBs Medikamente", description: "Medikamente und Diabetesbedarf je Person: Vorrat, Einnahmeplan, Nachbestellen", preview: false });
   console.info(`%c peBs Medikamente ${VERSION} `, "background:#257de0;color:#fff;border-radius:3px");
 }
+if (!customElements.get("pebs-medikamente-hinweis")) customElements.define("pebs-medikamente-hinweis", PebsMedikamenteHinweis);
 if (!customElements.get("pebs-medikamente-panel")) customElements.define("pebs-medikamente-panel", PebsMedikamentePanel);

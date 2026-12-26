@@ -83,6 +83,13 @@
   der Buchung. `protokoll()`/`anlaesse()` führen beides zusammen; die Karte holt es erst im Verlauf › Einnahmen
   (Dienst `protokoll`). `EINNAHMEN_TAGE` gilt auch für Buchungen mit `um`. Knöpfe für eine Einnahme und für die Gruppe
   kommen beide aus `_antwortKnoepfe` und schicken `keys`.
+- Abstandsregeln ab 1.10.0: `a["abstand_h"]`, `a["schlaf_h"]`, Einstellung `schlafenszeit`. `logik.regel()` rechnet immer
+  neu (nichts wird vorab gespeichert), `regel_hinweis()` macht Text und `art` (verschoben|auslassen|zu_spaet). Der Schlüssel
+  der Einnahme behält die geplante Uhrzeit, `e["zp"]` ist die verschobene – Gruppen deshalb aus dem Schlüssel bilden, nicht
+  aus `zp`. „Auslassen“ = Status `nicht` mit `empfohlen: True` (unbeantwortet, nicht abgebucht); jede Antwort nimmt
+  `empfohlen` weg. `_regeln_pruefen` entfernt unbeantwortete Einträge von heute, wenn sich die Grundlage ändert, der Takt
+  legt sie neu an (`REGEL_FENSTER_TAGE`). Push-Aktionen `PEBSMED_AUS|DOCH|<Gruppe>`. Startseite:
+  `<pebs-medikamente-hinweis>` liest nur `sensor.pebs_medikamente_einnahme_hinweise`.
 - `tests/ha_attrappe.py` bildet die genutzten Home-Assistant-Schnittstellen nach (Kopie aus peBs Assistent, angepasst).
 - Dexcom-Teil ab 1.1.0 (`dexcom/`, früher die Integration peBs Dexcom Sensorbestand, Repo
   peBs-dexcom_auto_inventory_management_via_mailaccount, Domain `dexcom_bestand`): `logik.py`, `mail.py`, `speicher.py`

@@ -70,6 +70,22 @@ artikel:
           min: 0
           max: 365
           mode: box
+    abstand_h:
+      selector:
+        number:
+          min: 0
+          max: 24
+          step: any
+          mode: box
+          unit_of_measurement: h
+    schlaf_h:
+      selector:
+        number:
+          min: 0
+          max: 24
+          step: any
+          mode: box
+          unit_of_measurement: h
     mindestbestand:
       selector:
         number:
@@ -312,6 +328,10 @@ einstellungen:
           min: 0
           max: 60
           mode: box
+    schlafenszeit:
+      example: "23:00"
+      selector:
+        text:
     spaeter_min:
       selector:
         number:

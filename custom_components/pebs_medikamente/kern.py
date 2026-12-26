@@ -33,6 +33,7 @@ from .const import (
     PUSH_GRUPPE,
     PUSH_KANAL,
     PUSH_SPAETESTENS_MIN,
+    REGEL_FENSTER_TAGE,
     SIGNAL_NEU,
     SPEICHER_SCHLUESSEL,
     SPEICHER_VERSION,
@@ -65,6 +66,7 @@ class Medikamente:
         self._takt_laeuft = False
         self._letzte_pruefung: datetime | None = None
         self._zaehler: dict[str, Any] | None = None
+        self._hinweise_stand: list[Any] = []
         self.dexcom: Any = None  # Dexcom-Teil (dexcom/teil.py), setzt __init__.async_setup_entry
 
     # ------------------------------------------------------------ Start, Stopp, Speichern
@@ -174,7 +176,9 @@ class Medikamente:
         try:
             jetzt = dt_util.now()
             pushes: list[dict[str, Any]] = []
-            geaendert = self._plan(jetzt, pushes)
+            neu_geplant = self._regeln_pruefen(jetzt)
+            geaendert = bool(neu_geplant)
+            geaendert |= self._plan(jetzt, pushes)
             geaendert |= self._spaeter(jetzt, pushes)
             geaendert |= self._taeglich(jetzt)
             geaendert |= self._wechsel_takt(jetzt, pushes)
@@ -191,8 +195,13 @@ class Medikamente:
                 stand["aufgeraeumt"] = jetzt.date().isoformat()
                 L.aufraeumen(self.daten, jetzt)
                 geaendert = True  # einmal am Tag: Anzeige (reicht bis …) neu
+            hinweise = [(x["key"], x["art"], x["text"]) for x in self._hinweise(jetzt)]
             if geaendert:
                 self._speichern()
+            elif hinweise != self._hinweise_stand:  # z. B. „jetzt möglich“ oder „inzwischen zu spät“
+                self._melden()
+            self._hinweise_stand = hinweise
+            await self._push_aufraeumen(neu_geplant)
             for p in pushes:
                 await self._push(p)
         except Exception:  # noqa: BLE001 - der Takt muss weiterlaufen
@@ -205,10 +214,27 @@ class Medikamente:
         bis_vorher = L.zeitpunkt(d["stand"].get("plan_bis"), jetzt.tzinfo)
         gruppen: dict[str, list[str]] = {}
         geaendert = False
-        for a in self._aktive():
+        # Artikel mit Abstandsregel zuletzt: Sie rechnen mit den Einnahmen der anderen.
+        for a in sorted(self._aktive(), key=L.regel_aktiv):
             if not L.plan_aktiv(a):
                 continue
-            for key, zp, menge in L.plan_faellig(a, d["einnahmen"], bis_vorher=bis_vorher, jetzt=jetzt):
+            seit = bis_vorher
+            if seit is not None and L.regel_aktiv(a):  # verschobene sind später dran als geplant
+                seit = min(seit, jetzt - timedelta(days=REGEL_FENSTER_TAGE))
+            for key, zp, menge in L.plan_faellig(a, d["einnahmen"], bis_vorher=seit, jetzt=jetzt):
+                gruppe = L.gruppe_schluessel(zp, a.get("person") or "")
+                r = self._regel(a, zp)
+                if r and r["art"] == "auslassen":  # Empfehlung: nichts abbuchen, bis jemand „trotzdem genommen“ sagt
+                    d["einnahmen"][key] = {"artikel": a["id"], "zp": L.iso(zp), "menge": menge, "status": "nicht",
+                                           "empfohlen": True, "geaendert": L.iso(jetzt)}
+                    geaendert = True
+                    if a.get("erinnern", True) and jetzt - zp <= timedelta(minutes=PUSH_SPAETESTENS_MIN):
+                        gruppen.setdefault(gruppe, []).append(key)
+                    continue
+                if r and r["art"] == "verschoben":
+                    if r["ab"] > jetzt:
+                        continue
+                    zp = r["ab"]
                 e = {"artikel": a["id"], "zp": L.iso(zp), "menge": menge, "status": "auto",
                      "geaendert": L.iso(jetzt)}
                 if a.get("grund"):
@@ -220,13 +246,65 @@ class Medikamente:
                 d["einnahmen"][key] = e
                 geaendert = True
                 if a.get("erinnern", True) and jetzt - zp <= timedelta(minutes=PUSH_SPAETESTENS_MIN):
-                    gruppen.setdefault(L.gruppe_schluessel(zp, a.get("person") or ""), []).append(key)
+                    gruppen.setdefault(gruppe, []).append(key)
         d["stand"]["plan_bis"] = L.iso(jetzt)
         if self.einst.get("push_einnahme"):
             for gruppe in gruppen:
                 if p := self._einnahme_push(gruppe, jetzt):
                     pushes.append(p)
         return geaendert
+
+    # ---- Abstandsregeln (ab 1.10.0): Mindestabstand zur vorigen Einnahme, nicht zu nah am Schlafengehen
+
+    def _regel(self, a: dict[str, Any], zp: datetime) -> dict[str, Any] | None:
+        return L.regel(a, zp, self.daten, str(self.einst.get("schlafenszeit") or "23:00"))
+
+    def _regeln_pruefen(self, jetzt: datetime) -> set[str]:
+        """Hat sich die vorige Einnahme geändert (Uhrzeit nachgetragen, doch nicht genommen …)? Unbeantwortete Einnahmen
+        von heute, die dadurch später oder doch dran sind, neu einplanen: Eintrag weg, der Takt legt ihn passend an.
+        → betroffene Gruppen"""
+        gruppen: set[str] = set()
+        heute = jetzt.date().isoformat()
+        for key, e in list(self.daten["einnahmen"].items()):
+            k = L.schluessel_lesen(key)
+            if not k or k[1] != heute:
+                continue
+            a = self.daten["artikel"].get(k[0])
+            if a is None or not (e.get("empfohlen") or L.regel_aktiv(a)):
+                continue
+            h, mi = (int(x) for x in k[2].split(":"))
+            zp = datetime.combine(jetzt.date(), time(h, mi), tzinfo=jetzt.tzinfo)
+            seit = L.zeitpunkt(a.get("plan_seit"), jetzt.tzinfo)
+            if not L.plan_aktiv(a) or (seit is not None and zp <= seit):
+                continue
+            r = self._regel(a, zp) or {"art": "", "ab": zp, "grenze": None}
+            if e.get("status") == "nicht" and e.get("empfohlen"):
+                neu = r["art"] != "auslassen"
+            elif e.get("status") == "auto" and not e.get("quelle"):
+                neu = (r["art"] == "verschoben" and r["ab"] > jetzt) or (r["art"] == "auslassen" and jetzt <= r["grenze"])
+            else:
+                continue
+            if not neu:
+                continue
+            if e.get("status") == "auto" and not a.get("bestand_entity"):
+                self._buchen(a, float(e.get("menge") or 0), "nicht_genommen", jetzt=jetzt, quelle="plan", einnahme=key,
+                             text=f"Einnahme {zp:%d.%m. %H:%M} neu eingeplant")
+            self.daten["einnahmen"].pop(key, None)
+            gruppen.add(L.gruppe_schluessel(zp, a.get("person") or ""))
+        return gruppen
+
+    def _heute(self, jetzt: datetime) -> list[dict[str, Any]]:
+        return L.heute_liste(list(self.daten["artikel"].values()), self.daten["einnahmen"], jetzt, self._regel)
+
+    def _hinweise(self, jetzt: datetime, heute: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        """Verschobene und nicht empfohlene Einnahmen von heute, solange sie nicht beantwortet sind."""
+        if heute is None:
+            if not any(L.regel_aktiv(a) for a in self._aktive()):
+                return []
+            heute = self._heute(jetzt)
+        return [{**x["hinweis"], "key": x["key"], "name": self.daten["artikel"][x["artikel"]]["name"],
+                 "person": self._person_name(x["person"]), "zeit": x["zeit"], "status": x["status"],
+                 "faellig": x["status"] != "geplant"} for x in heute if x.get("hinweis")]
 
     def _gruppe_eintraege(self, gruppe: str) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
         """Einnahmen einer Gruppe (Tag|Uhrzeit|Person) → [(Schlüssel, Einnahme, Artikel)]."""
@@ -246,12 +324,41 @@ class Medikamente:
         return "pebsmed_" + re.sub(r"[^a-z0-9]+", "_", gruppe.lower()).strip("_")
 
     def _einnahme_push(self, gruppe: str, jetzt: datetime) -> dict[str, Any] | None:
-        eintraege = [(k, e, a) for k, e, a in self._gruppe_eintraege(gruppe) if e.get("status") == "auto"]
-        if not eintraege:
+        alle = self._gruppe_eintraege(gruppe)
+        eintraege = [(k, e, a) for k, e, a in alle if e.get("status") == "auto"]
+        auslassen = [(k, e, a) for k, e, a in alle if e.get("status") == "nicht" and e.get("empfohlen")]
+        if not eintraege and not auslassen:
             return None
-        _tag, uhr, person = gruppe.split("|")
+        tag, uhr, person = gruppe.split("|")
         name = self._person_name(person)
-        zeilen = [f"{a['name']}: {L.menge_text(e['menge'], a.get('einheit'))}" for _k, e, a in eintraege]
+        hinweise = {x["key"]: x for x in self._hinweise(jetzt)}
+        zeilen = []
+        for k, e, a in eintraege:
+            zeile = f"{a['name']}: {L.menge_text(e['menge'], a.get('einheit'))}"
+            h = hinweise.get(k)
+            if h and h["art"] == "zu_spaet":
+                zeile = f"⛔ {zeile} – {h['text']}"
+            elif h and h["art"] == "verschoben":
+                zeile += f" (verschoben von {uhr} Uhr" + (f", spätestens {h['grenze']} Uhr)" if h["grenze"] else ")")
+            zeilen.append(zeile)
+        for k, e, a in auslassen:
+            e["gemeldet"] = L.iso(jetzt)
+            zeilen.append(f"⛔ {a['name']} – {(hinweise.get(k) or {}).get('text') or 'heute besser auslassen.'}")
+        for k, h in hinweise.items():  # derselbe Termin, aber später dran
+            t = L.schluessel_lesen(k)
+            a = self.daten["artikel"].get(t[0]) if t else None
+            if t and a and h["art"] == "verschoben" and h["status"] == "geplant" and (t[1], t[2]) == (tag, uhr) and \
+                    (a.get("person") or "-") == person:
+                zeilen.append(f"⏳ {a['name']}: {h['kurz']}")
+        fuer = f" – {name}" if name else ""
+        if not eintraege:
+            return {"titel": f"⛔ {uhr} Uhr: auslassen empfohlen{fuer}", "text": "\n".join(zeilen),
+                    "tag": self._push_tag(gruppe), "ansicht": "heute",
+                    "aktionen": [{"action": f"{AKTION_PRAEFIX}AUS|{gruppe}", "title": "Auslassen"},
+                                 {"action": f"{AKTION_PRAEFIX}DOCH|{gruppe}", "title": "Trotzdem genommen"}]}
+        zeiten = {f"{L.zeitpunkt(e['zp'], jetzt.tzinfo) or jetzt:%H:%M}" for _k, e, _a in eintraege}
+        if len(zeiten) == 1:
+            uhr = zeiten.pop()  # nur Verschobenes: die neue Uhrzeit
         for _k, e, _a in eintraege:
             e["gemeldet"] = L.iso(jetzt)
         eins = len(eintraege) == 1
@@ -262,7 +369,7 @@ class Medikamente:
             aktionen.append({"action": "URI", "title": "Auswählen …", "uri": self._link("heute")})
         aktionen.append({"action": f"{AKTION_PRAEFIX}SPAETER|{gruppe}",
                          "title": f"In {int(self.einst.get('spaeter_min') or 15)} Min."})
-        return {"titel": f"💊 {uhr} Uhr" + (f" – {name}" if name else ""), "text": "\n".join(zeilen),
+        return {"titel": f"💊 {uhr} Uhr{fuer}", "text": "\n".join(zeilen),
                 "tag": self._push_tag(gruppe), "aktionen": aktionen, "ansicht": "heute"}
 
     def _spaeter(self, jetzt: datetime, pushes: list[dict[str, Any]]) -> bool:
@@ -276,7 +383,7 @@ class Medikamente:
             k = L.schluessel_lesen(key)
             a = self.daten["artikel"].get(k[0]) if k else None
             if a and e.get("status") == "auto":
-                faellig.add(L.gruppe_schluessel(L.zeitpunkt(e["zp"], jetzt.tzinfo) or jetzt, a.get("person") or ""))
+                faellig.add(f"{k[1]}|{k[2]}|{a.get('person') or '-'}")  # zp kann verschoben sein
         for gruppe in faellig:
             if p := self._einnahme_push(gruppe, jetzt):
                 pushes.append(p)
@@ -418,6 +525,11 @@ class Medikamente:
         jetzt = dt_util.now()
         if art in ("OK", "NEIN"):
             self._gruppe_setzen(rest, "genommen" if art == "OK" else "nicht", jetzt=jetzt, quelle="push")
+        elif art in ("AUS", "DOCH"):  # Antwort auf „auslassen empfohlen“
+            for key, e, _a in self._gruppe_eintraege(rest):
+                if e.get("status") == "nicht" and e.get("empfohlen"):
+                    self._einnahme_setzen(key, "nicht" if art == "AUS" else "genommen", jetzt=jetzt, quelle="push",
+                                          um="jetzt" if art == "DOCH" else None)
         elif art == "SPAETER":
             bis = jetzt + timedelta(minutes=int(self.einst.get("spaeter_min") or 15))
             for _k, e, _a in self._gruppe_eintraege(rest):
@@ -433,6 +545,7 @@ class Medikamente:
                 a["bestellt"] = L.iso(jetzt)
         else:
             return
+        self._regeln_pruefen(jetzt)
         self._speichern()
 
     # ------------------------------------------------------------ Einnahmen
@@ -464,7 +577,9 @@ class Medikamente:
                 return False, "Diese Einnahme steht nicht im Plan."
             if status == "zuruecksetzen":
                 return True, ""
-            e = {"artikel": a["id"], "zp": L.iso(slot[0]), "menge": float(slot[1]["menge"]), "status": "nicht",
+            r = self._regel(a, slot[0])
+            wann = r["ab"] if r and r["art"] == "verschoben" else slot[0]
+            e = {"artikel": a["id"], "zp": L.iso(wann), "menge": float(slot[1]["menge"]), "status": "nicht",
                  "vorab": True}
             if a.get("grund"):
                 e["grund"] = a["grund"]
@@ -488,6 +603,7 @@ class Medikamente:
         self._einnahme_bestand(a, e, ABGEBUCHT[status], jetzt=jetzt, quelle=quelle, key=key)
         e.update(status=status, geaendert=L.iso(jetzt), quelle=quelle)
         e.pop("erinnern", None)
+        e.pop("empfohlen", None)  # beantwortet
         return True, ""
 
     def _einnahme_bestand(self, a: dict[str, Any], e: dict[str, Any], abbuchen: bool, *, jetzt: datetime,
@@ -516,7 +632,7 @@ class Medikamente:
     async def _push_aufraeumen(self, gruppen: set[str]) -> None:
         """Ist eine Gruppe in der Karte ganz bestätigt, die Benachrichtigung dazu wegnehmen."""
         for gruppe in gruppen:
-            if not any(e.get("status") == "auto" for _k, e, _a in self._gruppe_eintraege(gruppe)):
+            if not any(e.get("status") == "auto" or e.get("empfohlen") for _k, e, _a in self._gruppe_eintraege(gruppe)):
                 await self._push_weg(self._push_tag(gruppe))
 
     # ------------------------------------------------------------ Wechsel von Hand
@@ -546,6 +662,8 @@ class Medikamente:
             return {"ok": False, "fehler": f"Unbekannter Dienst {name}."}
         ergebnis = await funktion(daten)
         if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen", "protokoll"):
+            if name in ("einnahme", "artikel", "buchen", "rueckgaengig", "einstellungen"):
+                await self._push_aufraeumen(self._regeln_pruefen(dt_util.now()))
             self._speichern()
         return ergebnis
 
@@ -1198,6 +1316,11 @@ class Medikamente:
                 if x is None:
                     return {"ok": False, "fehler": f"{k}: bitte eine Zahl von {lo} bis {hi}."}
                 e[k] = int(x)
+        if "schlafenszeit" in p:
+            uhrzeit = L.zeit_lesen(p["schlafenszeit"])
+            if not uhrzeit:
+                return {"ok": False, "fehler": "Schlafenszeit: bitte eine Uhrzeit wie 23:00."}
+            e["schlafenszeit"] = uhrzeit
         if "link" in p:
             link = str(p["link"] or "").strip()
             if link and not re.fullmatch(r"/[^\s<>\"'`]{0,200}", link):
@@ -1274,7 +1397,7 @@ class Medikamente:
         d = self.daten
         artikel = [self.anzeige(a, jetzt) for a in self._sortiert()]
         namen = {a["id"]: a for a in d["artikel"].values()}
-        heute = L.heute_liste(list(d["artikel"].values()), d["einnahmen"], jetzt)
+        heute = self._heute(jetzt)
         enden = {a["id"]: self._zustand_zeit((a.get("verbrauch") or {}).get("ende_entity") or "")
                  for a in d["artikel"].values() if (a.get("verbrauch") or {}).get("art") == "intervall"}
         wechsel = L.wechsel_liste(list(d["artikel"].values()), jetzt, enden)
@@ -1334,8 +1457,9 @@ class Medikamente:
         if artikel is None:
             artikel = [self.anzeige(a, jetzt) for a in self._sortiert()]
         warn = [a for a in artikel if a["stand"] in L.STAND_STUFE]
-        heute = L.heute_liste(list(self.daten["artikel"].values()), self.daten["einnahmen"], jetzt)
-        naechste = next((x for x in heute if x["status"] == "geplant"), None)
+        heute = self._heute(jetzt)
+        naechste = next((x for x in heute if x["status"] == "geplant" and
+                         (x.get("hinweis") or {}).get("art") != "auslassen"), None)
         if naechste is None:
             morgen = jetzt.date() + timedelta(days=1)
             spaeter = []
@@ -1354,6 +1478,7 @@ class Medikamente:
             "unbestaetigt": len([x for x in heute
                                  if x["status"] == "auto" and x["datum"] == jetzt.date().isoformat()]),
             "naechste_einnahme": naechste_zp,
+            "hinweise": self._hinweise(jetzt, heute),
             "heute": [{"zeit": x["zeit"], "name": (self.daten["artikel"].get(x["artikel"]) or {}).get("name", ""),
                        "person": self._person_name(x["person"]), "status": x["status"]}
                       for x in heute if x["datum"] == jetzt.date().isoformat()],

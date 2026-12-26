@@ -31,7 +31,7 @@ def geraet(entry_id: str) -> DeviceInfo:
 async def async_setup_entry(hass: HomeAssistant, entry: Any, async_add_entities: AddEntitiesCallback) -> None:
     kern = entry.runtime_data
     neu: list[SensorEntity] = [NachbestellenSensor(kern, entry.entry_id), NaechsteEinnahmeSensor(kern, entry.entry_id),
-                               PruefenSensor(kern, entry.entry_id)]
+                               PruefenSensor(kern, entry.entry_id), HinweiseSensor(kern, entry.entry_id)]
     teil = kern.dexcom
     if teil is not None and teil.kern is not None:
         reg = er.async_get(hass)
@@ -116,6 +116,25 @@ class PruefenSensor(_Basis):
     @property
     def native_value(self) -> int:
         return int(self._kern.zaehler_aktuell()["pruefen"])
+
+
+class HinweiseSensor(_Basis):
+    """Einnahmen von heute, die wegen der Abstandsregeln verschoben sind oder besser ausfallen (ab 1.10.0)."""
+
+    _attr_icon = "mdi:clock-alert-outline"
+    _attr_native_unit_of_measurement = "Hinweise"
+    _unrecorded_attributes = frozenset({"hinweise"})
+
+    def __init__(self, kern: Any, entry_id: str) -> None:
+        super().__init__(kern, entry_id, "einnahme_hinweise")
+
+    @property
+    def native_value(self) -> int:
+        return len(self._kern.zaehler_aktuell()["hinweise"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"hinweise": self._kern.zaehler_aktuell()["hinweise"]}
 
 
 # ---------------------------------------------------------------- Dexcom-Teil (wie früher peBs Dexcom Sensorbestand)

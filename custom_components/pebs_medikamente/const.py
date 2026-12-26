@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.9.1"
+VERSION = "1.10.0"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"
@@ -66,6 +66,7 @@ AKTION_EREIGNIS = "mobile_app_notification_action"
 AKTION_PRAEFIX = "PEBSMED_"
 PUSH_GRUPPE = "pebs_medikamente"
 PUSH_KANAL = "Medikamente"
+REGEL_FENSTER_TAGE = 2  # so weit zurück sucht der Takt nach verschobenen, noch nicht gebuchten Einnahmen
 PUSH_SPAETESTENS_MIN = 30  # ältere fällige Einnahmen (z. B. nach einem Neustart) ohne Push nachbuchen
 WECHSEL_PUSH_STUNDEN = 6
 NACHBESTELLEN_ALLE_MIN = 10
@@ -84,6 +85,7 @@ STANDARD_EINSTELLUNGEN: dict = {
     "vorlauf": 14,
     "knapp": 5,
     "spaeter_min": 15,
+    "schlafenszeit": "23:00",
     "link": "",
     "nur_admins": False,
 }
