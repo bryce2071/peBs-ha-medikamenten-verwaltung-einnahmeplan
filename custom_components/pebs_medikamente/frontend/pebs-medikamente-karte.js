@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2731,7 +2731,17 @@ class PebsMedikamenteKarte extends HTMLElement {
     const liste = [["alle", "Alle"], ...personen.filter((p) => genutzt.has(p.id)).map((p) => [p.id, p.name])];
     if (genutzt.has("-")) liste.push(["-", "Ohne Person"]);
     if (liste.length <= 2) return "";
-    return `<div class="personen">${liste.map(([k, t]) => `<button class="chip person-chip${this._person === k ? " an" : ""}" data-aktion="person" data-wert="${esc(k)}">${k === "alle" ? "" : '<ha-icon icon="mdi:account"></ha-icon>'}${esc(t)}</button>`).join("")}</div>`;
+    return `<div class="personen">${liste.map(([k, t]) => `<button class="chip person-chip${this._person === k ? " an" : ""}" data-aktion="person" data-wert="${esc(k)}">${k === "alle" ? "" : '<ha-icon icon="mdi:account"></ha-icon>'}${esc(t)}${this._personZahl(k)}</button>`).join("")}</div>`;
+  }
+
+  /* Wie viel je Person im offenen Reiter („Heute“, „Nachbestellen“) zu tun ist; ohne Zahl nichts */
+  _personZahl(k) {
+    const d = this._d;
+    const passt = (p) => k === "alle" || (p || "-") === k;
+    let n = 0;
+    if (this._tab === "heute") n = (d.heute || []).filter((x) => passt(x.person) && ["auto", "offen"].includes(x.status)).length + (d.wechsel || []).filter((w) => passt(w.person)).length;
+    else if (this._tab === "nachbestellen") n = this._artikel().filter((a) => passt(a.person) && !a.pausiert && ["nachbestellen", "knapp", "leer"].includes(a.stand)).length;
+    return n ? `<span class="g-zahl">${n}</span>` : "";
   }
 
   _tabHtml() {
@@ -2803,34 +2813,42 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   // ------------------------------------------------------------------ Reiter „Heute“
 
+  /* Ab 1.11.0: zu bestätigende Einnahmen – dieselbe Zählung wie am Reiter „Heute“ */
+  _offenChip(liste) {
+    const n = liste.filter((x) => ["auto", "offen"].includes(x.status)).length;
+    return n ? `<span class="g-zahl" title="${n} zu bestätigen">${n}</span>` : "";
+  }
+
   _heuteHtml() {
     const d = this._d;
     let html = this._personenHtml();
     html += this._pruefenHtml();
     const wechsel = (d.wechsel || []).filter((w) => this._personPasst(w.person));
     if (wechsel.length) {
-      html += `<h4><ha-icon icon="mdi:swap-horizontal"></ha-icon>Wechsel fällig</h4>`;
+      html += `<section class="g-bereich" style="--f:#f18a59"><h4><ha-icon icon="mdi:swap-horizontal"></ha-icon>Wechsel fällig<span class="g-zahl">${wechsel.length}</span></h4>`;
       html += wechsel.map((w) => {
         const a = this._a(w.artikel);
         if (!a) return "";
         const name = a.person_name ? ` · ${esc(a.person_name)}` : "";
         const knopf = a.bestand_entity ? "" : `<button class="knopf klein" data-aktion="wechsel" data-id="${a.id}"><ha-icon icon="mdi:check"></ha-icon>Gewechselt</button>`;
         return `<div class="zeile-box" data-anker="w:${a.id}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b>${name}<div class="dezent ${w.ueberfaellig ? "rot" : ""}">${w.ueberfaellig ? "überfällig seit" : "fällig"} ${esc(zeitText(w.zp))}${a.verbrauch?.automatisch && !a.bestand_entity ? " – wird automatisch abgebucht" : ""}</div></div>${knopf}</div>`;
-      }).join("");
+      }).join("") + "</section>";
     }
     const liste = (d.heute || []).filter((x) => this._personPasst(x.person));
     const gestern = liste.filter((x) => x.datum !== heuteIso());
     const heute = liste.filter((x) => x.datum === heuteIso());
     if (gestern.length) {
-      html += `<details class="gestern" data-anker="gestern"${this._gesternAuf ? " open" : ""}><summary data-aktion="gestern"><ha-icon icon="mdi:calendar-arrow-left"></ha-icon>Gestern – noch nicht bestätigt (${gestern.length})</summary>${this._einnahmenHtml(gestern)}</details>`;
+      html += `<details class="gestern" data-anker="gestern"${this._gesternAuf ? " open" : ""}><summary data-aktion="gestern"><ha-icon icon="mdi:calendar-arrow-left"></ha-icon>Gestern – noch nicht bestätigt${this._offenChip(gestern) || ` (${gestern.length})`}</summary>${this._einnahmenHtml(gestern)}</details>`;
     }
     if (heute.length) {
-      html += `<h4><ha-icon icon="mdi:calendar-today"></ha-icon>Heute</h4>${this._einnahmenHtml(heute)}`;
+      const n = this._offenChip(heute), inhalt = `<h4><ha-icon icon="mdi:calendar-today"></ha-icon>Heute${n}</h4>${this._einnahmenHtml(heute)}`;
+      html += n ? `<section class="g-bereich">${inhalt}</section>` : inhalt;
     } else if (!gestern.length) {
       const plan = this._artikel().some((a) => a.verbrauch?.art === "plan" && !a.pausiert);
       html += `<div class="leer klein"><ha-icon icon="mdi:calendar-check"></ha-icon><div>${plan ? "Heute steht keine Einnahme mehr an." : "Noch kein Artikel mit Einnahmeplan – oben „+ Artikel“."}</div></div>`;
     }
     html += this._hilfe("heute", "So funktioniert's", [
+      `<b>Orange Zahlen (neu in 1.11):</b> Die Zahl am Reiter verteilt sich auf die Bereiche „Rezept zuordnen“, „Wechsel fällig“, „Gestern“ und „Heute“, darin auf jede Uhrzeit. Einnahmen, die noch zu bestätigen sind, haben einen orangen Strich links. Auch an den Personen steht ihre Zahl. „Heute“ und „Nachbestellen“ zusammen ergeben die Zahl links bei „Gesundheit“.`,
       `<b>Verschoben und Auslassen (neu in 1.10):</b> Hat ein Artikel Abstandsregeln (Bearbeiten › Einnahmeplan), rechnet die Karte mit der <b>tatsächlichen</b> Uhrzeit der vorigen Einnahme desselben Wirkstoffs. War die später als geplant, rückt die nächste nach hinten: „verschoben auf …“, die Nachricht kommt erst dann. Wäre das zu nah am Schlafengehen, steht hier <b>auslassen empfohlen</b>.`,
       `Bei „auslassen empfohlen“ wird <b>nichts abgebucht</b>, bis du „Trotzdem jetzt genommen“ antippst. Trägst du die Uhrzeit der vorigen Einnahme nach oder änderst sie, rechnet die Karte sofort neu. Es ist eine Empfehlung nach deinen eingetragenen Stunden, die Entscheidung bleibt bei dir und deinem Arzt.`,
       "<b>Claude antworten (neu in 1.3):</b> Hast du Claude über „Claude fragen“ zu einem Eintrag gefragt, steht unter der letzten Antwort <b>Antworten</b>. Das Feld öffnet sich genau dort; deine Antwort geht als weitere Frage zum selben Eintrag, und Claude sieht dazu seine Antwort davor.",
@@ -2858,7 +2876,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     for (const [k, eintraege] of gruppen) {
       const x0 = eintraege[0];
       const name = this._personName(x0.person);
-      html += `<div class="einnahmen" data-anker="g:${esc(k)}"><div class="e-kopf"><span class="e-zeit">${esc(x0.zeit)}</span>${name ? `<span class="e-person"><ha-icon icon="mdi:account"></ha-icon>${esc(name)}</span>` : ""}</div>${this._gruppeHtml(k, eintraege)}`;
+      html += `<div class="einnahmen" data-anker="g:${esc(k)}"><div class="e-kopf"><span class="e-zeit">${esc(x0.zeit)}</span>${name ? `<span class="e-person"><ha-icon icon="mdi:account"></ha-icon>${esc(name)}</span>` : ""}${this._offenChip(eintraege)}</div>${this._gruppeHtml(k, eintraege)}`;
       html += eintraege.map((x) => this._einnahmeHtml(x)).join("") + "</div>";
     }
     return html;
@@ -2880,7 +2898,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const hinweis = h ? `<div class="e-hinweis${leer ? " aus" : ""}"><ha-icon icon="${leer ? "mdi:sleep" : "mdi:timer-sand"}"></ha-icon><span>${esc(h.text)}</span></div>` : "";
     const grund = x.grund ? ` · ${esc(x.grund)}` : "";
     const erinnern = x.erinnern ? ` · erinnert ${esc(uhr(x.erinnern))}` : "";
-    return `<div class="einnahme st-${x.status}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${klasse}"><ha-icon icon="${h ? "mdi:clock-alert-outline" : s.icon}"></ha-icon>${esc(wann)}</span>${grund}${erinnern}</div>${hinweis}</div><div class="e-knoepfe">${knoepfe}</div>${this._zeitFormHtml(x.key)}</div>`;
+    return `<div class="einnahme st-${x.status}${["auto", "offen"].includes(x.status) ? " zaehlt" : ""}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${klasse}"><ha-icon icon="${h ? "mdi:clock-alert-outline" : s.icon}"></ha-icon>${esc(wann)}</span>${grund}${erinnern}</div>${hinweis}</div><div class="e-knoepfe">${knoepfe}</div>${this._zeitFormHtml(x.key)}</div>`;
   }
 
   /* Uhrzeit; an einem anderen Tag als geplant mit Datum davor */
@@ -2955,7 +2973,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const liste = this._d.pruefen || [];
     if (!liste.length) return "";
     const alle = this._artikel().filter((a) => !a.bestand_entity);
-    let html = `<h4><ha-icon icon="mdi:file-document-alert-outline"></ha-icon>Rezept zuordnen</h4>`;
+    let html = `<h4><ha-icon icon="mdi:file-document-alert-outline"></ha-icon>Rezept zuordnen<span class="g-zahl">${liste.length}</span></h4>`;
     for (const p of liste) {
       const f = (k) => this._form[`pr:${p.id}:${k}`];
       const vorschlag = (p.vorschlag || {}).artikel || "";
@@ -3321,7 +3339,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       .sort((x, y) => x.nachbestellen_ab.localeCompare(y.nachbestellen_ab));
     let html = this._personenHtml();
     if (!jetzt.length) html += `<div class="leer klein"><ha-icon icon="mdi:cart-check"></ha-icon><div>Gerade muss nichts nachbestellt werden.</div></div>`;
-    else html += jetzt.map((a) => this._nbHtml(a)).join("");
+    else html += `<section class="g-bereich" style="--f:#f18a59"><h4><ha-icon icon="mdi:cart-arrow-down"></ha-icon>Jetzt nachbestellen<span class="g-zahl">${jetzt.length}</span></h4>${jetzt.map((a) => this._nbHtml(a)).join("")}</section>`;
     if (bald.length) {
       html += `<details class="gestern" data-anker="demnaechst"${this._demnaechstAuf ? " open" : ""}><summary data-aktion="demnaechst"><ha-icon icon="mdi:calendar-clock"></ha-icon>Demnächst (in den nächsten 30 Tagen, ${bald.length})</summary>${bald.map((a) => this._nbHtml(a)).join("")}</details>`;
     }
@@ -3330,6 +3348,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       html += `<h4><ha-icon icon="mdi:file-document-outline"></ha-icon>Offene Rezepte im peBs Assistenten</h4><div class="buchungen">${rezepte.map((r) => `<div class="buchung"><div class="b-text"><b>${esc(r.medikament)}</b>${r.fuer ? ` · für ${esc(r.fuer)}` : ""}</div><div class="b-menge ${r.stand === "bald" || r.stand === "abgelaufen" ? "rot" : ""}">${r.einloesbar_bis ? `bis ${esc(datumText(r.einloesbar_bis))}` : ""}</div></div>`).join("")}</div>`;
     }
     html += this._hilfe("nachbestellen", "So funktioniert's", [
+      `<b>Orange Zahl (neu in 1.11):</b> Sie zählt genau die Artikel im farbigen Bereich „Jetzt nachbestellen“; „Demnächst“ zählt nicht mit.`,
       `Oben steht, was <span class="orange">nachbestellt</span> werden sollte, <span class="rot">knapp</span> oder <span class="rot">leer</span> ist – nach „reicht bis“ sortiert. „Nachbestellen ab“ = reicht bis minus Vorlauf (Einstellungen, je Artikel änderbar).`,
       `<b>Ist bestellt</b> (Rezept angefragt, Bestellung unterwegs): keine Push-Erinnerung zum Nachbestellen mehr, bis ein Zugang gebucht ist. Knapp und leer melden sich trotzdem.`,
       `Kommt die Packung, „+ Zugang“ – oder das Rezept im peBs Assistenten als eingelöst markieren: Dann bucht es sich selbst hier ein.`,
@@ -4127,6 +4146,14 @@ class PebsMedikamenteKarte extends HTMLElement {
       .suche { width: 100%; margin: 4px 0 8px; }
       .einheit { font-size: 12px; color: var(--ink2); }
       .schalter { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; cursor: pointer; }
+      .g-zahl { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0; flex: none; background: var(--accent-color, #ff9800); color: var(--text-accent-color, #fff); }
+      .g-zahl.grau { background: color-mix(in srgb, var(--secondary-text-color, #727272) 20%, transparent); color: var(--primary-text-color, #212121); }
+      .g-summe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0; font-size: 14px; } .g-gesamt { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; } .g-plus { color: var(--secondary-text-color); }
+      .g-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; cursor: pointer; color: var(--primary-text-color); background: color-mix(in srgb, var(--f, var(--primary-color)) 13%, var(--card-background-color, #fff)); border: 1px solid color-mix(in srgb, var(--f, var(--primary-color)) 40%, transparent); border-radius: 18px; padding: 5px 10px; }
+      .g-chip ha-icon { --mdc-icon-size: 18px; color: var(--f, var(--primary-color)); }
+      .g-bereich { background: color-mix(in srgb, var(--f, var(--primary-color)) 13%, var(--card-background-color, #fff)); border: 1px solid color-mix(in srgb, var(--f, var(--primary-color)) 40%, transparent); border-left: 6px solid var(--f, var(--primary-color)); border-radius: 12px; padding: 10px 12px; margin: 18px 0; }
+      .g-bereich > h3, .g-bereich > h4 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0 0 8px; } .g-bereich > h3 ha-icon, .g-bereich > h4 ha-icon { --mdc-icon-size: 21px; color: var(--f, var(--primary-color)); flex: none; }
+      .g-bereich > .einnahmen, .g-bereich > .zeile-box { background: var(--card-background-color, #fff); } .einnahme.zaehlt { border-left: 4px solid var(--accent-color, #ff9800); padding-left: 8px; }
       .zeile-box { display: flex; align-items: center; gap: 10px; border: 1px solid var(--rand); border-radius: 12px; padding: 8px 10px; margin: 6px 0; }
       .zeile-box.nb { align-items: flex-start; }
       .z-text { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
