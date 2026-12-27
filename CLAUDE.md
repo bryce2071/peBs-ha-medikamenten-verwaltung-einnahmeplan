@@ -32,7 +32,7 @@
   Push mit Knöpfen über `mobile_app_notification_action` (Aktionen `PEBSMED_OK|NEIN|SPAETER|<Gruppe>`,
   `PEBSMED_GEWECHSELT|<Artikel>`, `PEBSMED_BESTELLT|<Artikel>`), Dienste `_dienst_<name>`, `ergebnis()` für die Karte,
   `zaehler()` für die Sensoren), `__init__.py` (Dienste, Websocket `pebs_medikamente/daten` und `/abonnieren`, Karte und
-  Seitenleiste), `config_flow.py` (nur Seitenleiste und Titel), `sensor.py`, `diagnostics.py`.
+  Seitenleiste), `config_flow.py` (Menü „Allgemein“ mit Seitenleiste und Titel, „Dexcom“), `sensor.py`, `diagnostics.py`.
 - Bestand: Ein Artikel gehört genau einer Person (`person.…` oder leer). Derselbe Artikel für eine andere Person ist ein
   eigener Artikel – nie zusammenzählen. Abgebucht wird beim Plan zur Einnahmezeit (Status `auto`), „nicht genommen“
   bucht zurück (`ABGEBUCHT` in `kern.py` hält Status und Bestand zusammen). Verknüpfte Artikel (`bestand_entity`, z. B.
@@ -64,8 +64,8 @@
 - Karte `frontend/pebs-medikamente-karte.js`: oben eigene Hilfen, dann die Bausteine „gleich in allen peBs-Karten“
   (Rückmeldung beim Speichern, Aktualisieren-Knopf, ✕ zum Leeren, Markieren, Weitergeben) unverändert aus der Karte
   des peBs Assistenten – ändern sie sich dort, hier ersetzen; danach die Karte selbst und `<pebs-medikamente-panel>`
-  für die Seitenleiste. `frontend/pebs-medikamente-dm.js` ist der Data-Matrix-Leser aus peBs Dexcom Sensorbestand
-  (`dexcom-dm.js`); Verbesserungen dort hierher übernehmen. Ohne eigene `VERSION` (die Action „Release“ prüft jede
+  für die Seitenleiste. `frontend/pebs-medikamente-dm.js` ist der Data-Matrix-Leser (früher `dexcom-dm.js` aus peBs Dexcom
+  Sensorbestand, das nicht mehr weiterentwickelt wird – er wird jetzt hier gepflegt). Ohne eigene `VERSION` (die Action „Release“ prüft jede
   Versionsnummer in `frontend/*.js`).
 - „Bearbeiten“ schickt ab 1.8.2 nur geänderte Felder (`_edit.anfang`), damit ein offenes Formular Claudes Angaben nicht
   überschreibt.
@@ -111,8 +111,8 @@
 - `tests/ha_attrappe.py` bildet die genutzten Home-Assistant-Schnittstellen nach (Kopie aus peBs Assistent, angepasst).
 - Dexcom-Teil ab 1.1.0 (`dexcom/`, früher die Integration peBs Dexcom Sensorbestand, Repo
   peBs-dexcom_auto_inventory_management_via_mailaccount, Domain `dexcom_bestand`): `logik.py`, `mail.py`, `speicher.py`
-  und `kern.py` (Klasse `DexcomKern`) sind unveränderte Kopien von dort – Verbesserungen dort hierher übernehmen (das
-  alte Repo wird nicht weiterentwickelt); `const.py` und `einrichtung.py` (Optionen) sind angepasst. `teil.py`
+  und `kern.py` (Klasse `DexcomKern`) waren unveränderte Kopien von dort (Stand 1.10.1); das alte Repo wird nicht
+  weiterentwickelt (Hinweis oben in dessen README/CLAUDE.md), Änderungen nur noch hier; `const.py` und `einrichtung.py` (Optionen) sind angepasst. `teil.py`
   (`DexcomTeil`, am Kern als `kern.dexcom`): Solange ein Eintrag `dexcom_bestand` existiert (auch deaktiviert – seine
   Entitäten belegen die IDs), spiegelt er dessen data/options in `entry.options["dexcom"]` (`an`, `von` = alte
   entry_id, damit `einstellungen.eingerichtet` passt, `data`, `optionen`) und wartet; nach dem Entfernen
