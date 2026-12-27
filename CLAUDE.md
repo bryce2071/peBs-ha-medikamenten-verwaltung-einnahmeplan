@@ -73,6 +73,9 @@
 - Reiter „Einnahmeplan“ ab 1.5.0 (`plan`): Anzeige aus `artikel[].verbrauch.plan` (`_planDaten`, `_planHtml`, `_planText`);
   Tageszeiten in `TAGESZEITEN`. Die Karte bewertet den Plan nicht. Ab 1.6.0 Ansichten in
   `PLAN_TAGE`; `planAendern` ändert eine Einnahme nur an diesen Tagen und speichert über `artikel` › `aendern`.
+  Zusammengefasst werden dort nur Zeilen mit gleicher Uhrzeit und Menge ohne gemeinsame Tage (sonst fehlte eine Dosis).
+  „nicht eingetragen“ (`fehlt` in `_planDaten`): Einnahmen der übrigen Tage ohne nächstgelegene eigene Uhrzeit in der
+  gewählten Ansicht. Kopieren und Teilen geben immer den ganzen Plan weiter.
 - Farbige Tageszeiten im Einnahmeplan ab 1.8.3 (Wunsch des Nutzers): Klasse `p-tag` an den Blöcken aus `block` in
   `_planHtml`; Überschrift mit Einnahmen kräftig (26 % `--akzent`), ohne Einnahme (`p-leer`) deutlich blasser (7 %).
   Neue Tageszeit-Blöcke ebenso; die zuklappbaren Gruppen (`_blockHtml`) haben `p-tag` nicht.
