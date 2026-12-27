@@ -209,3 +209,11 @@ verbrauch: {art: bedarf}
 ## Lizenz
 
 MIT
+
+## Haftungsausschluss
+
+Privates Hobbyprojekt – kostenlos und ohne Gewähr. Die Nutzung erfolgt auf eigene Gefahr; prüfe Ergebnisse und
+Einstellungen selbst, bevor du dich darauf verlässt. Kein Medizinprodukt und keine ärztliche oder pharmazeutische Beratung –
+Einnahmen, Vorrat und Erinnerungen bitte selbst im Blick behalten.
+
+*Private hobby project, provided free of charge and without any warranty – use at your own risk.*
