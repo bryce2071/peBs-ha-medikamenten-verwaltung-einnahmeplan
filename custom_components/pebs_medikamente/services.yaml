@@ -338,6 +338,27 @@ einstellungen:
           min: 5
           max: 240
           mode: box
+    wdh_an:
+      selector:
+        boolean:
+    wdh_min:
+      selector:
+        number:
+          min: 5
+          max: 60
+          mode: box
+    wdh_dauer:
+      selector:
+        number:
+          min: 10
+          max: 240
+          mode: box
+    wdh_alarm_ab:
+      selector:
+        number:
+          min: 0
+          max: 20
+          mode: box
     link:
       selector:
         text:
@@ -348,6 +369,10 @@ einstellungen:
       selector:
         text:
 test_push:
+  fields:
+    alarm:
+      selector:
+        boolean:
 liste:
 protokoll:
   fields:

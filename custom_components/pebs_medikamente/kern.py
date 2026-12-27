@@ -32,6 +32,8 @@ from .const import (
     PANEL_PFAD,
     PUSH_GRUPPE,
     PUSH_KANAL,
+    PUSH_KANAL_ALARM,
+    PUSH_KANAL_VORRAT,
     PUSH_SPAETESTENS_MIN,
     REGEL_FENSTER_TAGE,
     SIGNAL_NEU,
@@ -51,7 +53,8 @@ STATUS_TEXT = {"genommen": "genommen", "nicht": "nicht genommen", "auto": "fäll
 
 def _leer() -> dict[str, Any]:
     return {"artikel": {}, "buchungen": [], "einnahmen": {}, "pruefen": {}, "rezepte": {}, "gemeldet": {},
-            "serien": {}, "stand": {}, "packungen": {}, "gruende": {}, "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
+            "serien": {}, "stand": {}, "packungen": {}, "gruende": {}, "wdh": {},
+            "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
 
 
 class Medikamente:
@@ -180,6 +183,7 @@ class Medikamente:
             geaendert = bool(neu_geplant)
             geaendert |= self._plan(jetzt, pushes)
             geaendert |= self._spaeter(jetzt, pushes)
+            geaendert |= self._wiederholen(jetzt, pushes)
             geaendert |= self._taeglich(jetzt)
             geaendert |= self._wechsel_takt(jetzt, pushes)
             geaendert |= self._sensor(jetzt)
@@ -252,6 +256,7 @@ class Medikamente:
             for gruppe in gruppen:
                 if p := self._einnahme_push(gruppe, jetzt):
                     pushes.append(p)
+                    self._wdh_beginnen(gruppe, jetzt)
         return geaendert
 
     # ---- Abstandsregeln (ab 1.10.0): Mindestabstand zur vorigen Einnahme, nicht zu nah am Schlafengehen
@@ -387,7 +392,54 @@ class Medikamente:
         for gruppe in faellig:
             if p := self._einnahme_push(gruppe, jetzt):
                 pushes.append(p)
+                self._wdh_beginnen(gruppe, jetzt)
         return bool(faellig)
+
+    # ---- Wiederholen (ab 1.14.0): unbeantwortete Einnahmen noch einmal melden, ab der n-ten Wiederholung als Alarm
+
+    def _wdh_beginnen(self, gruppe: str, jetzt: datetime) -> None:
+        self.daten["wdh"][gruppe] = {"seit": L.iso(jetzt), "zuletzt": L.iso(jetzt), "n": 0}
+
+    def _wiederholen(self, jetzt: datetime, pushes: list[dict[str, Any]]) -> bool:
+        """Gemeldete Gruppen wiederholen, bis alles beantwortet, die Dauer um oder die späteste Uhrzeit erreicht ist."""
+        wdh = self.daten["wdh"]
+        geaendert = False
+        for gruppe, w in list(wdh.items()):
+            seit, zuletzt = (L.zeitpunkt(w.get(k), jetzt.tzinfo) for k in ("seit", "zuletzt"))
+            offen = [(k, e, a) for k, e, a in self._gruppe_eintraege(gruppe)
+                     if e.get("status") == "auto" and a.get("erinnern", True) and not a.get("pausiert")
+                     and not self._grenze_erreicht(k, a, jetzt)]
+            if (not offen or seit is None or zuletzt is None or not self.einst.get("wdh_an")
+                    or not self.einst.get("push_einnahme")
+                    or jetzt - seit >= timedelta(minutes=int(self.einst["wdh_dauer"]), seconds=TAKT_S / 2)):
+                if any(e.get("erinnern") for _k, e, _a in offen):
+                    continue  # „Später“ gilt noch, danach beginnt es neu
+                wdh.pop(gruppe)
+                geaendert = True
+                continue
+            if any(e.get("erinnern") for _k, e, _a in offen):
+                continue
+            # halber Takt Spielraum, damit aus 10 Minuten nicht 11 werden
+            if jetzt - zuletzt < timedelta(minutes=int(self.einst["wdh_min"]), seconds=-TAKT_S / 2):
+                continue
+            if p := self._einnahme_push(gruppe, jetzt):
+                w["n"] = int(w.get("n") or 0) + 1
+                w["zuletzt"] = L.iso(jetzt)
+                ab = int(self.einst["wdh_alarm_ab"])
+                p["alarm"] = bool(ab) and w["n"] >= ab
+                p["titel"] = f"{'⏰ ' if p['alarm'] else ''}{p['titel']} · noch offen"
+                pushes.append(p)
+                geaendert = True
+        return geaendert
+
+    def _grenze_erreicht(self, key: str, a: dict[str, Any], jetzt: datetime) -> bool:
+        """Abstandsregel „Vor dem Schlafen“: ab der spätesten Uhrzeit nicht mehr an die Einnahme erinnern."""
+        k = L.schluessel_lesen(key)
+        if not k or not L.regel_aktiv(a):
+            return False
+        h, mi = (int(x) for x in k[2].split(":"))
+        r = self._regel(a, datetime.combine(date.fromisoformat(k[1]), time(h, mi), tzinfo=jetzt.tzinfo))
+        return bool(r and r["grenze"] is not None and jetzt >= r["grenze"])
 
     def _taeglich(self, jetzt: datetime) -> bool:
         geaendert = False
@@ -430,7 +482,7 @@ class Medikamente:
         name = self._person_name(a.get("person") or "")
         return {"titel": f"{a['name']}: Wechsel fällig" + (f" – {name}" if name else ""),
                 "text": "Neu gesetzt? Dann „Gewechselt“ – ist der Bestand schon abgebucht, wird nur bestätigt.",
-                "tag": f"pebsmed_w_{a['id']}", "ansicht": "heute",
+                "tag": f"pebsmed_w_{a['id']}", "ansicht": "heute", "vorrat": True,
                 "aktionen": [{"action": f"{AKTION_PRAEFIX}GEWECHSELT|{a['id']}", "title": "Gewechselt"},
                              {"action": "URI", "title": "Öffnen", "uri": self._link("heute")}]}
 
@@ -479,7 +531,7 @@ class Medikamente:
         if len(neu) == 1:
             aktionen.insert(0, {"action": f"{AKTION_PRAEFIX}BESTELLT|{neu[0]['id']}", "title": "Ist bestellt"})
         pushes.append({"titel": titel, "text": "\n".join(zeilen), "tag": "pebsmed_nachbestellen",
-                       "aktionen": aktionen, "ansicht": "nachbestellen"})
+                       "aktionen": aktionen, "ansicht": "nachbestellen", "vorrat": True})
         return True
 
     # ------------------------------------------------------------ Push
@@ -488,13 +540,19 @@ class Medikamente:
         return [n for n in (str(x).removeprefix("notify.") for x in self.einst.get("notify") or [])
                 if self.hass.services.has_service("notify", n)]
 
+    @staticmethod
+    def _kanal(p: dict[str, Any]) -> str:
+        if p.get("alarm"):
+            return PUSH_KANAL_ALARM
+        return PUSH_KANAL_VORRAT if p.get("vorrat") else PUSH_KANAL
+
     async def _push(self, p: dict[str, Any]) -> bool:
         gesendet = False
         for name in self._notify_dienste():
             daten: dict[str, Any] = {"title": p["titel"], "message": p["text"]}
             if name.startswith("mobile_app_"):
                 link = self._link(p.get("ansicht") or "")
-                daten["data"] = {"tag": p["tag"], "group": PUSH_GRUPPE, "channel": PUSH_KANAL,
+                daten["data"] = {"tag": p["tag"], "group": PUSH_GRUPPE, "channel": self._kanal(p),
                                  "notification_icon": "mdi:pill", "clickAction": link, "url": link,
                                  "importance": "high", "priority": "high", "ttl": 0}
                 if p.get("aktionen"):
@@ -1346,11 +1404,11 @@ class Medikamente:
             werte = p["notify"] if isinstance(p["notify"], list) else re.split(r"[\s,;]+", str(p["notify"] or ""))
             e["notify"] = [n for n in dict.fromkeys(str(x).strip().removeprefix("notify.") for x in werte)
                            if re.fullmatch(r"[a-z0-9_]+", n)][:5]
-        for k in ("push_einnahme", "push_nachbestellen", "push_wechsel", "nur_admins"):
+        for k in ("push_einnahme", "push_nachbestellen", "push_wechsel", "nur_admins", "wdh_an"):
             if k in p:
                 e[k] = bool(p[k])
         for k, lo, hi in (("ruhe_von", 0, 23), ("ruhe_bis", 0, 23), ("vorlauf", 0, 120), ("knapp", 0, 60),
-                          ("spaeter_min", 5, 240)):
+                          ("spaeter_min", 5, 240), ("wdh_min", 5, 60), ("wdh_dauer", 10, 240), ("wdh_alarm_ab", 0, 20)):
             if k in p:
                 x = L.zahl(p[k], minimum=lo, maximum=hi)
                 if x is None:
@@ -1371,11 +1429,14 @@ class Medikamente:
         self._letzte_pruefung = None  # Nachbestellen gleich neu prüfen
         return {"ok": True}
 
-    async def _dienst_test_push(self, _p: dict[str, Any]) -> dict[str, Any]:
+    async def _dienst_test_push(self, p: dict[str, Any]) -> dict[str, Any]:
         if not self._notify_dienste():
             return {"ok": False, "fehler": "Bitte zuerst ein Handy (Benachrichtigungsdienst) auswählen."}
-        ok = await self._push({"titel": "💊 peBs Medikamente", "text": "Test – so kommen die Erinnerungen an.",
-                               "tag": "pebsmed_test", "ansicht": "heute"})
+        alarm = bool(p.get("alarm"))
+        ok = await self._push({"titel": "⏰ peBs Medikamente" if alarm else "💊 peBs Medikamente",
+                               "text": "Test – so klingt der Alarm bei offenen Einnahmen." if alarm
+                               else "Test – so kommen die Erinnerungen an.",
+                               "tag": "pebsmed_test", "ansicht": "heute", "alarm": alarm})
         return {"ok": ok} if ok else {"ok": False, "fehler": "Senden ging nicht – siehe Protokoll."}
 
     async def _dienst_liste(self, _p: dict[str, Any]) -> dict[str, Any]:

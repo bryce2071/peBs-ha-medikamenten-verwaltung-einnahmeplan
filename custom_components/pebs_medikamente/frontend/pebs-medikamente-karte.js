@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.13.0";
+const VERSION = "1.14.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2860,6 +2860,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       html += `<div class="leer klein"><ha-icon icon="mdi:calendar-check"></ha-icon><div>${plan ? "Heute steht keine Einnahme mehr an." : "Noch kein Artikel mit Einnahmeplan – oben „+ Artikel“."}</div></div>`;
     }
     html += this._hilfe("heute", "So funktioniert's", [
+      `<b>Wiederholen und Alarm (neu in 1.14):</b> Solange eine Einnahme hier noch zu bestätigen ist, meldet sich das Handy mehrmals, zuletzt als lauter Alarm. Abstand, Dauer und Alarm stehen unter <b>Einstellungen</b>.`,
       `<b>Zuletzt aktualisiert (neu in 1.13):</b> Beim ⟳ steht immer mit Datum und Uhrzeit, wann die Daten zuletzt geholt wurden. Drückst du darauf, dreht es sich, bis es fertig ist – danach steht dort die neue Zeit.`,
       `<b>Orange Zahlen (neu in 1.11):</b> Die Zahl am Reiter verteilt sich auf die Bereiche „Rezept zuordnen“, „Wechsel fällig“, „Gestern“ und „Heute“, darin auf jede Uhrzeit. Einnahmen, die noch zu bestätigen sind, haben einen orangen Strich links. Auch an den Personen steht ihre Zahl. „Heute“ und „Nachbestellen“ zusammen ergeben die Zahl links bei „Gesundheit“.`,
       `<b>Verschoben und Auslassen (neu in 1.10):</b> Hat ein Artikel Abstandsregeln (Bearbeiten › Einnahmeplan), rechnet die Karte mit der <b>tatsächlichen</b> Uhrzeit der vorigen Einnahme desselben Wirkstoffs. War die später als geplant, rückt die nächste nach hinten: „verschoben auf …“, die Nachricht kommt erst dann. Wäre das zu nah am Schlafengehen, steht hier <b>auslassen empfohlen</b>.`,
@@ -3449,13 +3450,17 @@ class PebsMedikamenteKarte extends HTMLElement {
     const zahl = (k, min, max) => `<input class="feld mini-feld" type="number" min="${min}" max="${max}" data-feld="einst:${k}" value="${esc(e[k])}">`;
     return `<div class="einst">
       <h4><ha-icon icon="mdi:cellphone-message"></ha-icon>Handys für Erinnerungen</h4>${handy}
-      <div class="knoepfe"><button class="knopf klein flach" data-aktion="test-push"><ha-icon icon="mdi:send"></ha-icon>Test-Push senden</button></div>
+      <div class="knoepfe"><button class="knopf klein flach" data-aktion="test-push"><ha-icon icon="mdi:send"></ha-icon>Test-Push senden</button><button class="knopf klein flach" data-aktion="test-alarm"><ha-icon icon="mdi:alarm"></ha-icon>Alarm testen</button></div>
       <h4><ha-icon icon="mdi:bell-outline"></ha-icon>Push-Nachrichten</h4>
       ${schalter("push_einnahme", "Zur Einnahmezeit – mit Genommen, Nicht genommen, Später")}
       ${schalter("push_wechsel", "Wenn ein Wechsel fällig ist (Sensor, Infusionsset …)")}
       ${schalter("push_nachbestellen", "Zum Nachbestellen (nachbestellen, knapp, leer)")}
       <div class="formzeile">Ruhezeit (nur Nachbestellen): ${zahl("ruhe_von", 0, 23)} bis ${zahl("ruhe_bis", 0, 23)} Uhr</div>
       <div class="formzeile">„Später“ erinnert nach ${zahl("spaeter_min", 5, 240)} Minuten</div>
+      <h4><ha-icon icon="mdi:bell-ring-outline"></ha-icon>Wiederholen, bis du antwortest</h4>
+      ${schalter("wdh_an", "Unbeantwortete Einnahmen noch einmal melden")}
+      <div class="formzeile">Alle ${zahl("wdh_min", 5, 60)} Minuten, höchstens ${zahl("wdh_dauer", 10, 240)} Minuten lang</div>
+      <div class="formzeile">Als lauter Alarm ab der ${zahl("wdh_alarm_ab", 0, 20)}. Wiederholung (0 = nie)</div>
       <h4><ha-icon icon="mdi:bed-clock"></ha-icon>Schlafengehen</h4>
       <div class="formzeile">Üblicherweise um <input class="feld" type="time" data-feld="einst:schlafenszeit" value="${esc(e.schlafenszeit || "23:00")}"> Uhr</div>
       <h4><ha-icon icon="mdi:cart-outline"></ha-icon>Nachbestellen</h4>
@@ -3468,6 +3473,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}
       ${this._hilfe("einstellungen", "So funktioniert's", [
+        `<b>Wiederholen, bis du antwortest (neu in 1.14):</b> Bleibt eine Einnahme unbeantwortet, kommt die Nachricht nach der eingestellten Zeit noch einmal, auch wenn du sie weggewischt hast. Schluss ist, sobald du „Genommen“ oder „Nicht genommen“ antippst (Handy oder Karte), die eingestellte Dauer um ist oder bei Artikeln mit „Vor dem Schlafen“ die späteste Uhrzeit erreicht ist. „Später“ macht Pause, danach beginnt das Wiederholen neu.`,
+        `<b>Lauter Alarm (neu in 1.14):</b> Ab der eingestellten Wiederholung klingelt es auf Android in Wecker-Lautstärke, auch wenn das Handy stumm oder auf Vibrieren steht. „Nicht stören“ kann ihn trotzdem zurückhalten. „Alarm testen“ oben schickt einen Alarm sofort.`,
+        `<b>Eigener Ton (neu in 1.14):</b> Einnahmen kommen auf Android im Kanal „Medikamente“, Nachbestellen und Wechsel im Kanal „Medikamente Vorrat“. Den Ton stellst du am Handy je Kanal ein: Nachricht lange drücken › Zahnrad › Kanal › Ton.`,
         `<b>Schlafengehen (neu in 1.10):</b> gilt für Artikel mit der Regel „Vor dem Schlafen … Stunden“ (Bearbeiten › Einnahmeplan). Beispiel: 23:00 Uhr und 7 Stunden heißt spätestens 16:00 Uhr.`,
         `<b>Gründe in der Auswahlliste (neu in 1.9):</b> ein Tipp auf ✕ nimmt einen Grund (z. B. vertippt) aus der Auswahl. Gespeicherte Einnahmen behalten ihn.`,
         `<b>Handys</b>: An diese Benachrichtigungsdienste gehen die Push-Nachrichten – bei der Home-Assistant-App mit Knöpfen. Ein Tipp auf die Nachricht öffnet die Karte im passenden Reiter.`,
@@ -4060,6 +4068,9 @@ class PebsMedikamenteKarte extends HTMLElement {
         return;
       case "test-push":
         await this._mitKnopf(el, "test_push", {}, { laeuft: "Wird gesendet …", ok: "✓ Gesendet", fehler: "✗ Nicht gesendet" });
+        return;
+      case "test-alarm":
+        await this._mitKnopf(el, "test_push", { alarm: true }, { laeuft: "Wird gesendet …", ok: "✓ Gesendet", fehler: "✗ Nicht gesendet" });
         return;
       default:
     }

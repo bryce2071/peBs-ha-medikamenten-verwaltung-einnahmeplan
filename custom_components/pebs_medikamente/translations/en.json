@@ -526,13 +526,34 @@
         "schlafenszeit": {
           "name": "Bedtime",
           "description": "Time you go to bed, e.g. 23:00."
+        },
+        "wdh_an": {
+          "name": "Repeat",
+          "description": "Repeat reminders for unanswered intakes."
+        },
+        "wdh_min": {
+          "name": "Repeat every (minutes)",
+          "description": "Interval between repeats."
+        },
+        "wdh_dauer": {
+          "name": "Repeat for at most (minutes)",
+          "description": "Counted from the first message."
+        },
+        "wdh_alarm_ab": {
+          "name": "Alarm from repeat",
+          "description": "From this repeat on, ring at alarm volume (0 = never)."
         }
       }
     },
     "test_push": {
       "name": "Test push",
       "description": "Send a test message to the selected phones.",
-      "fields": {}
+      "fields": {
+        "alarm": {
+          "name": "Alarm",
+          "description": "Send as a loud alarm."
+        }
+      }
     },
     "liste": {
       "name": "List",

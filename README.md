@@ -43,6 +43,10 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 - **Push-Nachrichten** (Home-Assistant-App, andere Benachrichtigungsdienste ohne Knöpfe):
   - zur Einnahmezeit: eine Nachricht je Uhrzeit und Person – **Genommen** / **Nicht genommen** (bei mehreren:
     „Alle genommen“ und „Auswählen …“) / **In 15 Min.**; in der Karte bestätigt, verschwindet sie vom Handy;
+  - unbeantwortet (ab 1.14.0): noch einmal alle 10 Minuten, höchstens 60 Minuten lang, ab der 2. Wiederholung als Alarm
+    in Wecker-Lautstärke (Android, auch bei stummem Handy; „Nicht stören“ kann ihn zurückhalten). Schluss bei einer
+    Antwort oder der spätesten Uhrzeit („Vor dem Schlafen“). Abstand, Dauer und Alarm sind einstellbar;
+  - eigener Ton: Einnahmen im Android-Kanal „Medikamente“, Nachbestellen und Wechsel in „Medikamente Vorrat“;
   - Wechsel fällig: **Gewechselt** / Öffnen;
   - nachbestellen, knapp, leer: höchstens einmal je Stufe, nicht in der Ruhezeit, mit **Ist bestellt**.
 - **Bestand buchen**: Zugang (Packungen × Packungsgröße oder Menge, mit Verfall), Gezählt (genaue Zahl – die Differenz
@@ -174,8 +178,8 @@ Die drei Dexcom-Sensoren gibt es nur, wenn der Dexcom-Teil läuft.
 | `pruefen` | Rezept zuordnen: buchen (artikel, menge) oder verwerfen |
 | `scan` | Code einer Packung auswerten → `code` (pzn, verfall, charge, seriennummer), `treffer`, `doppelt` |
 | `rueckgaengig` | Buchung von Hand der letzten 7 Tage zurücknehmen |
-| `einstellungen` | notify, push_einnahme, push_nachbestellen, push_wechsel, ruhe_von, ruhe_bis, vorlauf, knapp, spaeter_min, link, nur_admins, grund_weg (Grund aus der Auswahlliste nehmen) |
-| `test_push` | Test-Nachricht an die gewählten Handys |
+| `einstellungen` | notify, push_einnahme, push_nachbestellen, push_wechsel, ruhe_von, ruhe_bis, vorlauf, knapp, spaeter_min, wdh_an, wdh_min, wdh_dauer, wdh_alarm_ab (0 = nie), link, nur_admins, grund_weg (Grund aus der Auswahlliste nehmen) |
+| `test_push` | Test-Nachricht an die gewählten Handys (alarm: als lauter Alarm) |
 | `liste` | alle Artikel mit Bestand, Reichweite und Stand (für Automationen) |
 | `protokoll` | Einnahmen mit geplanter und tatsächlicher Uhrzeit und Grund (tage, artikel, person) → `eintraege`, `anlaesse` |
 | `dexcom_*` | nur, wenn der Dexcom-Teil läuft – die Dienste der früheren Integration peBs Dexcom Sensorbestand mit gleichen Feldern und Antworten: `dexcom_liste`, `dexcom_sensor`, `dexcom_foto`, `dexcom_reklamation`, `dexcom_vorzeitig`, `dexcom_fall`, `dexcom_lieferung`, `dexcom_loeschen`, `dexcom_inventur`, `dexcom_transmitter`, `dexcom_rezept`, `dexcom_einstellungen`, `dexcom_gmail`, `dexcom_pruefen`, `dexcom_test_push`, `dexcom_mails`, `dexcom_mails_uebernehmen` (für den peBs Assistenten) |

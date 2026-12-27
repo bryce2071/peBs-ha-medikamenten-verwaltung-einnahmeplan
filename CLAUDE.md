@@ -90,6 +90,14 @@
   `empfohlen` weg. `_regeln_pruefen` entfernt unbeantwortete Einträge von heute, wenn sich die Grundlage ändert, der Takt
   legt sie neu an (`REGEL_FENSTER_TAGE`). Push-Aktionen `PEBSMED_AUS|DOCH|<Gruppe>`. Startseite:
   `<pebs-medikamente-hinweis>` liest nur `sensor.pebs_medikamente_einnahme_hinweise`.
+- Wiederholen ab 1.14.0 (Wunsch: Einnahme-Nachrichten gehen in der Flut der Meldungen unter): `daten["wdh"][<Gruppe>]` =
+  {seit, zuletzt, n}, angelegt mit jeder regulären Einnahme-Nachricht (`_wdh_beginnen` in `_plan` und `_spaeter`),
+  abgearbeitet im Takt von `_wiederholen`. Ende: nichts mehr offen (Status `auto`), `wdh_dauer` um, `_grenze_erreicht`
+  (Regel „Vor dem Schlafen“) oder abgeschaltet; „Später“ (`e["erinnern"]`) pausiert. „Auslassen empfohlen“ wird nicht
+  wiederholt. Einstellungen `wdh_an`, `wdh_min`, `wdh_dauer`, `wdh_alarm_ab` (0 = nie). Kanäle (`_kanal`): `alarm_stream`
+  (Vorgabe der Home-Assistant-App, Wecker-Lautstärke), „Medikamente“ nur Einnahmen, „Medikamente Vorrat“ Nachbestellen
+  und Wechsel (`p["vorrat"]`). Kanalnamen nicht ändern: Der Nutzer stellt den Ton am Handy je Kanal ein.
+  Tests: `tests/test_wiederholen.py`.
 - `tests/ha_attrappe.py` bildet die genutzten Home-Assistant-Schnittstellen nach (Kopie aus peBs Assistent, angepasst).
 - Dexcom-Teil ab 1.1.0 (`dexcom/`, früher die Integration peBs Dexcom Sensorbestand, Repo
   peBs-dexcom_auto_inventory_management_via_mailaccount, Domain `dexcom_bestand`): `logik.py`, `mail.py`, `speicher.py`

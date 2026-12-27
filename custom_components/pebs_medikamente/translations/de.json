@@ -526,13 +526,34 @@
         "schlafenszeit": {
           "name": "Schlafenszeit",
           "description": "Uhrzeit, zu der man ins Bett geht, z. B. 23:00."
+        },
+        "wdh_an": {
+          "name": "Wiederholen",
+          "description": "Unbeantwortete Einnahmen noch einmal melden."
+        },
+        "wdh_min": {
+          "name": "Wiederholen alle (Minuten)",
+          "description": "Abstand zwischen den Wiederholungen."
+        },
+        "wdh_dauer": {
+          "name": "Wiederholen höchstens (Minuten)",
+          "description": "So lange nach der ersten Nachricht."
+        },
+        "wdh_alarm_ab": {
+          "name": "Alarm ab Wiederholung",
+          "description": "Ab dieser Wiederholung als Alarm in Wecker-Lautstärke (0 = nie)."
         }
       }
     },
     "test_push": {
       "name": "Test-Push",
       "description": "Eine Test-Nachricht an die ausgewählten Handys schicken.",
-      "fields": {}
+      "fields": {
+        "alarm": {
+          "name": "Alarm",
+          "description": "Als lauten Alarm schicken."
+        }
+      }
     },
     "liste": {
       "name": "Liste",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.13.0"
+VERSION = "1.14.0"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"
@@ -67,7 +67,9 @@ DEXCOM_NUR_ANTWORT = ("dexcom_liste", "dexcom_mails")
 AKTION_EREIGNIS = "mobile_app_notification_action"
 AKTION_PRAEFIX = "PEBSMED_"
 PUSH_GRUPPE = "pebs_medikamente"
-PUSH_KANAL = "Medikamente"
+PUSH_KANAL = "Medikamente"  # nur Einnahmen (ab 1.14.0) – der Ton dafür lässt sich in Android getrennt einstellen
+PUSH_KANAL_VORRAT = "Medikamente Vorrat"  # Nachbestellen und Wechsel
+PUSH_KANAL_ALARM = "alarm_stream"  # Vorgabe der Home-Assistant-App: Wecker-Lautstärke, auch bei stummem Handy
 REGEL_FENSTER_TAGE = 2  # so weit zurück sucht der Takt nach verschobenen, noch nicht gebuchten Einnahmen
 PUSH_SPAETESTENS_MIN = 30  # ältere fällige Einnahmen (z. B. nach einem Neustart) ohne Push nachbuchen
 WECHSEL_PUSH_STUNDEN = 6
@@ -87,6 +89,10 @@ STANDARD_EINSTELLUNGEN: dict = {
     "vorlauf": 14,
     "knapp": 5,
     "spaeter_min": 15,
+    "wdh_an": True,
+    "wdh_min": 10,
+    "wdh_dauer": 60,
+    "wdh_alarm_ab": 2,
     "schlafenszeit": "23:00",
     "link": "",
     "nur_admins": False,
