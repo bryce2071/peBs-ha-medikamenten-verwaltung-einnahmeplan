@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.15.0";
+const DXK_VERSION = "1.15.1";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -2485,6 +2485,10 @@ class PebsLeeren {
     const an = (art, f) => wurzel.addEventListener(art, f, true);
     an("pointerdown", (e) => this.runter(e));
     an("mousedown", (e) => {
+      // Ohne frisches pointerdown hier prüfen: Am Handy schluckt der Griff zum Vergrößern niedriger Textfelder (unten rechts,
+      // für Finger größer) die Berührung, nur mousedown und click kommen an (seit 28.12.2026).
+      const t = this.treffer;
+      if (!t || t.el !== e.target || Date.now() - t.zeit > 2500) this.runter(e);
       if (this.treffer && this.treffer.el === e.target) e.preventDefault(); // Fokus und Einfügemarke bleiben, wo sie sind
     });
     an("click", (e) => this.klick(e));
