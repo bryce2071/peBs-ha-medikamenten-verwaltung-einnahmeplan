@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.12.0";
+const VERSION = "1.13.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -1004,6 +1004,16 @@ PebsAktualisieren.STIL = `
     .pebs-ak-laeuft::after, .pebs-ak-laeuft.pebs-ak-rund, .pebs-ak-ok .pebs-ak-ikon, .pebs-ak-fehler { animation:none; }
   }
 `;
+
+// ------------------------------------------------------------------ Zeile „Zuletzt aktualisiert“ (gleich in allen peBs-Karten)
+// Steht neben jedem Aktualisieren-Knopf: immer mit Datum und Uhrzeit, z. B. „Zuletzt aktualisiert: 27.12.2026, 17:13 Uhr“.
+// zeit: ISO-Text, Millisekunden oder leer (dann „noch nie“). Reiner Text ohne HTML.
+const pebsStand = (zeit) => {
+  const d = new Date(typeof zeit === "string" ? zeit.trim().replace(/^(\d{4}-\d{2}-\d{2}) (?=\d)/, "$1T") : zeit || NaN);
+  if (Number.isNaN(d.getTime())) return "Zuletzt aktualisiert: noch nie";
+  const z = (n) => String(n).padStart(2, "0");
+  return `Zuletzt aktualisiert: ${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()}, ${z(d.getHours())}:${z(d.getMinutes())} Uhr`;
+};
 // ------------------------------------------------------------------ Ende „Animierter Aktualisieren-Knopf“
 
 // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
@@ -2516,6 +2526,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     try {
       this._d = await this._hass.callWS({ type: `${DOMAIN}/daten` });
       this._fehler = null;
+      this._geladenUm = Date.now();
     } catch (err) {
       this._fehler = err?.message || String(err);
     }
@@ -2699,6 +2710,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (z.packungen) unter.push(`<button class="link" data-aktion="packungen"><span class="orange">${z.packungen} Packungsfoto${z.packungen === 1 ? "" : "s"} bestätigen</span></button>`);
     if (z.naechste_einnahme) unter.push(`nächste Einnahme ${esc(zeitText(z.naechste_einnahme))}`);
     if (!(d.einstellungen.notify || []).length) unter.push(`<button class="link" data-aktion="tab" data-wert="einstellungen">kein Handy für Erinnerungen</button>`);
+    unter.push(pebsStand(this._geladenUm));
     return `<div class="kopf" data-anker="kopf">
       <div><div class="titel"><ha-icon icon="mdi:pill"></ha-icon><span>${esc(titel)}</span></div><div class="unter">${unter.join(" · ")}</div></div>
       <div class="knoepfe oben">
@@ -2848,6 +2860,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       html += `<div class="leer klein"><ha-icon icon="mdi:calendar-check"></ha-icon><div>${plan ? "Heute steht keine Einnahme mehr an." : "Noch kein Artikel mit Einnahmeplan – oben „+ Artikel“."}</div></div>`;
     }
     html += this._hilfe("heute", "So funktioniert's", [
+      `<b>Zuletzt aktualisiert (neu in 1.13):</b> Beim ⟳ steht immer mit Datum und Uhrzeit, wann die Daten zuletzt geholt wurden. Drückst du darauf, dreht es sich, bis es fertig ist – danach steht dort die neue Zeit.`,
       `<b>Orange Zahlen (neu in 1.11):</b> Die Zahl am Reiter verteilt sich auf die Bereiche „Rezept zuordnen“, „Wechsel fällig“, „Gestern“ und „Heute“, darin auf jede Uhrzeit. Einnahmen, die noch zu bestätigen sind, haben einen orangen Strich links. Auch an den Personen steht ihre Zahl. „Heute“ und „Nachbestellen“ zusammen ergeben die Zahl links bei „Gesundheit“.`,
       `<b>Verschoben und Auslassen (neu in 1.10):</b> Hat ein Artikel Abstandsregeln (Bearbeiten › Einnahmeplan), rechnet die Karte mit der <b>tatsächlichen</b> Uhrzeit der vorigen Einnahme desselben Wirkstoffs. War die später als geplant, rückt die nächste nach hinten: „verschoben auf …“, die Nachricht kommt erst dann. Wäre das zu nah am Schlafengehen, steht hier <b>auslassen empfohlen</b>.`,
       `Bei „auslassen empfohlen“ wird <b>nichts abgebucht</b>, bis du „Trotzdem jetzt genommen“ antippst. Trägst du die Uhrzeit der vorigen Einnahme nach oder änderst sie, rechnet die Karte sofort neu. Es ist eine Empfehlung nach deinen eingetragenen Stunden, die Entscheidung bleibt bei dir und deinem Arzt.`,

@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.12.0";
+const DXK_VERSION = "1.13.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -436,6 +436,7 @@ export function hilfeAllgemeinHtml(m) {
     "<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach.",
     "<b>Weitergeben und fragen:</b> Unter dem Überblick oben (aktueller Sensor, Bestand, Lieferung, Reklamationen, Folgerezept und Hinweise) stehen <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>. Teilen schickt den Text an eine App (in der Android-App von Home Assistant „Teilen mit …“, dort „Nur einmal“ wählen), Als Aufgabe öffnet das Formular von peBs Familienaufgaben vorausgefüllt (Tag #Gesundheit, z. B. „Folgerezept besorgen“), Claude fragen schickt die Frage samt Text an den peBs Assistenten – die Antwort steht darunter. Unter der letzten Antwort von Claude steht <b>Antworten</b> (neu in 1.3): Das Feld öffnet sich genau dort, und Claude sieht beim Antworten seine Antwort davor.",
     "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.",
+    "<b>Zuletzt aktualisiert (neu in 1.13):</b> Beim ⟳ steht immer mit Datum und Uhrzeit, wann die Daten zuletzt geholt wurden. Drückst du darauf, dreht es sich, bis es fertig ist – danach steht dort die neue Zeit.",
     "<b>Im Postfach nachsehen:</b> Drückst du das Briefsymbol oben, wird es zum ⟳ und dreht sich mit pulsierendem Ring, bis das Postfach geprüft ist – danach kurz ein grünes ✓, bei einem Problem ein rotes ⚠. „Jetzt prüfen“ und „Alle neu einlesen“ in den Einstellungen zeigen es genauso am Knopf („Wird geprüft …“, dann „Geprüft“ mit ✓).",
     "<b>Ansicht bleibt stehen (neu in 1.2):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.",
   ]);
@@ -826,6 +827,7 @@ export function karteHtml(m) {
   ${m.cfg.titel ? `<div class="titel">${esc(m.cfg.titel)}</div>` : ""}
   <span class="spacer"></span>
   ${m.laedt ? `<span class="lade" title="Lade …">${icon("mdi:loading")}</span>` : ""}
+  ${d ? `<span class="pebs-stand">${pebsStand((d.gmail || {}).stand)}</span>` : ""}
   <button class="icon" data-a="gmail" data-pebs-ak${m.gmailLaeuft ? '="laeuft"' : ""} title="Jetzt im Postfach nachsehen"${d ? "" : " disabled"}>${icon("mdi:email-search-outline")}</button>
   <button class="icon" data-a="einstellungen" title="Einstellungen"${d ? "" : " disabled"}>${icon("mdi:cog-outline")}</button>
 </div>
@@ -1402,6 +1404,7 @@ ha-card { padding: 10px 12px 10px; }
 .kopf { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-height: 8px; }
 .titel { font-size: 1.1em; font-weight: 500; margin: 2px 0 4px; }
 .spacer { flex: 1; }
+.pebs-stand { font-size: 12px; line-height: 1.35; color: var(--secondary-text-color); }
 .icon { border: 0; background: none; color: var(--secondary-text-color); padding: 6px; border-radius: 50%; cursor: pointer; display: inline-flex; }
 .icon[disabled] { opacity: .35; cursor: default; }
 .lade { display: inline-flex; color: var(--secondary-text-color); padding: 6px; }
@@ -2429,6 +2432,16 @@ PebsAktualisieren.STIL = `
     .pebs-ak-laeuft::after, .pebs-ak-laeuft.pebs-ak-rund, .pebs-ak-ok .pebs-ak-ikon, .pebs-ak-fehler { animation:none; }
   }
 `;
+
+// ------------------------------------------------------------------ Zeile „Zuletzt aktualisiert“ (gleich in allen peBs-Karten)
+// Steht neben jedem Aktualisieren-Knopf: immer mit Datum und Uhrzeit, z. B. „Zuletzt aktualisiert: 27.12.2026, 17:13 Uhr“.
+// zeit: ISO-Text, Millisekunden oder leer (dann „noch nie“). Reiner Text ohne HTML.
+const pebsStand = (zeit) => {
+  const d = new Date(typeof zeit === "string" ? zeit.trim().replace(/^(\d{4}-\d{2}-\d{2}) (?=\d)/, "$1T") : zeit || NaN);
+  if (Number.isNaN(d.getTime())) return "Zuletzt aktualisiert: noch nie";
+  const z = (n) => String(n).padStart(2, "0");
+  return `Zuletzt aktualisiert: ${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()}, ${z(d.getHours())}:${z(d.getMinutes())} Uhr`;
+};
 // ------------------------------------------------------------------ Ende „Animierter Aktualisieren-Knopf“
 
 // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
