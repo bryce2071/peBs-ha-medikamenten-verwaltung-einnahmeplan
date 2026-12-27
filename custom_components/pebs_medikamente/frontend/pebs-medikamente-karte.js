@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.14.0";
+const VERSION = "1.15.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2229,6 +2229,7 @@ class PebsWeitergeben {
           kontext: PebsWeitergeben.kuerzen([e.titel, e.text].filter(Boolean).join("\n\n"), 4000), text, wann,
           ...(stunden ? { stunden: Number(stunden) } : {}), pfad: `${window.location.pathname}${window.location.search}`.slice(0, 300),
           ...(f.auf ? { antwort_auf: f.auf } : {}), ...(e.erledigen ? { erledigen: e.erledigen } : {}),
+          ...(PebsWeitergeben.reiterVon(karte) ? { reiter: PebsWeitergeben.reiterVon(karte) } : {}),
         },
       });
       const a = (r && r.response) || {};
@@ -2242,6 +2243,77 @@ class PebsWeitergeben {
     } finally {
       el.disabled = false;
     }
+  }
+
+  // ---- Fragen an Claude zählen (orange Zahl am Eintrag, am Bereich und am Reiter)
+
+  static reiterVon(karte) {
+    try {
+      const r = karte && typeof karte.pebsReiter === "function" ? karte.pebsReiter() : "";
+      const t = String(r || "").trim();
+      return /^[^\s<>"'`\\/?#&]{1,40}$/.test(t) ? t : "";
+    } catch (x) {
+      return "";
+    }
+  }
+
+  static claudeWerte(karte) {
+    const h = karte && karte._hass;
+    const st = h && h.states && h.states[PebsWeitergeben.CLAUDE_SENSOR];
+    return (st && st.attributes) || {};
+  }
+
+  static claudeOffen(karte, ...eintraege) {
+    const s = PebsWeitergeben.claudeWerte(karte).claude_schluessel;
+    if (!s || typeof s !== "object") return 0;
+    return eintraege.flat(4).filter(Boolean).reduce((n, e) => {
+      const k = typeof e === "string" ? e : PebsWeitergeben.schluessel(e);
+      return n + (Number(s[k]) || 0);
+    }, 0);
+  }
+
+  static claudeAnzahl(karte, quelle, ...ids) {
+    return PebsWeitergeben.claudeOffen(karte, ids.flat(4).filter((id) => id !== undefined && id !== null && id !== "").map((id) => ({ id: String(id), quelle })));
+  }
+
+  static claudeJeReiter(karte, quelle, reiter = [], rest = reiter[0]) {
+    const r = PebsWeitergeben.claudeWerte(karte).claude_reiter;
+    const q = r && typeof r === "object" && r[quelle] && typeof r[quelle] === "object" ? r[quelle] : {};
+    const aus = {};
+    reiter.forEach((x) => { aus[x] = 0; });
+    Object.entries(q).forEach(([x, n]) => {
+      const ziel = Object.prototype.hasOwnProperty.call(aus, x) ? x : rest;
+      if (ziel !== undefined) aus[ziel] = (aus[ziel] || 0) + (Number(n) || 0);
+    });
+    return aus;
+  }
+
+  static claudeReiter(karte, quelle, reiter) {
+    const r = PebsWeitergeben.claudeWerte(karte).claude_reiter;
+    const q = r && typeof r === "object" ? r[quelle] : null;
+    if (!q || typeof q !== "object") return 0;
+    if (reiter === undefined || reiter === null) return Object.values(q).reduce((n, x) => n + (Number(x) || 0), 0);
+    return Number(q[String(reiter)]) || 0;
+  }
+
+  static claudeZahl(karte, n, opt = {}) {
+    const z = Number(n) || 0;
+    if (z <= 0) return "";
+    if (karte) PebsWeitergeben.binden(karte);
+    const titel = opt.titel || `${z === 1 ? "1 Frage" : `${z} Fragen`} an Claude – offen oder die Antwort noch nicht gesehen`;
+    return `<span class="pebs-claude-zahl" title="${PebsWeitergeben.esc(titel)}"><ha-icon icon="mdi:chat-question-outline"></ha-icon>${z > 99 ? "99+" : z}</span>`;
+  }
+
+  static claudeNeu(karte, hass) {
+    const st = hass && hass.states && hass.states[PebsWeitergeben.CLAUDE_SENSOR];
+    if (!karte || karte.__pebsClaudeObj === st) return false;
+    karte.__pebsClaudeObj = st;
+    const a = (st && st.attributes) || {};
+    const stand = JSON.stringify([a.claude_schluessel || null, a.claude_reiter || null]);
+    const erst = karte.__pebsClaudeStand === undefined;
+    if (karte.__pebsClaudeStand === stand) return false;
+    karte.__pebsClaudeStand = stand;
+    return !erst;
   }
 
   static zeitText(iso) {
@@ -2379,7 +2451,12 @@ PebsWeitergeben.liste = null;
 PebsWeitergeben.fragenCache = new Map(); // Herkunft → { zeit, liste, darf, sofort, naechster, laedt, karten, uhr }
 PebsWeitergeben.hinweise = new Map(); // Schlüssel → Hinweis nach dem Senden
 PebsWeitergeben.neuGezeigt = new Set(); // Antworten, die beim Zeigen neu waren (bleiben bis zum Neuladen markiert)
-PebsWeitergeben.STIL = `.pebs-wg { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 2px; }
+PebsWeitergeben.CLAUDE_SENSOR = "sensor.pebs_assistent_in_arbeit"; // Zahlen der Fragen an Claude (Assistent ab 1.97.0)
+PebsWeitergeben.STIL = `.pebs-claude-zahl { display:inline-flex; align-items:center; justify-content:center; gap:2px; box-sizing:border-box;
+    min-width:20px; height:20px; padding:0 6px 0 4px; margin-inline-start:6px; border-radius:10px; font-size:12px; font-weight:600; line-height:1;
+    letter-spacing:0; vertical-align:middle; flex:none; white-space:nowrap; background:var(--accent-color, #ff9800); color:var(--text-accent-color, #fff); }
+  .pebs-claude-zahl ha-icon { --mdc-icon-size:13px; width:13px; height:13px; display:inline-flex; flex:none; margin:0; color:inherit; }
+  .pebs-wg { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 2px; }
   .pebs-wg .pebs-wg-knopf.pebs-wg-knopf { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-height:30px;
     padding:4px 12px; margin:0; border-radius:16px; border:1px solid var(--divider-color, #ddd); font:inherit; font-size:.85rem; line-height:1.2;
     white-space:nowrap; color:var(--primary-color, #03a9f4); background:transparent; cursor:pointer; -webkit-user-select:none; user-select:none; }
@@ -2480,10 +2557,17 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   getCardSize() { return 8; }
 
+  // ab 1.15.0: Reiter für die Fragen an Claude (Baustein „Weitergeben“ schickt ihn mit) und die orange Zahl je Eintrag
+  // bzw. Gruppe – Schlüssel wie bei PebsWeitergeben.knoepfe
+  pebsReiter() { return this._tab; }
+
+  _cz(...ids) { return PebsWeitergeben.claudeZahl(this, PebsWeitergeben.claudeAnzahl(this, HERKUNFT, ...ids)); }
+
   set hass(hass) {
     const erst = !this._hass;
     this._hass = hass;
     if (this._dexcomEl) this._dexcomEl.hass = hass;
+    if (PebsWeitergeben.claudeNeu(this, hass) && !erst && this._d) this._render();
     const dunkel = !!hass.themes?.darkMode;
     if (dunkel !== this._dunkel) { this._dunkel = dunkel; if (this._d) this._render(); }
     if (erst) { this._ortLesen(false); this._laden(); this._blockStandardLaden(); this._abonnieren(); }
@@ -2734,7 +2818,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       nachbestellen: z.nachbestellen || 0,
     };
     const tabs = TABS.filter(([k]) => k !== "sensoren" || d.dexcom?.zeigen);
-    return `<div class="tabs">${tabs.map(([k, t, icon]) => `<button class="tab${this._tab === k ? " an" : ""}" data-aktion="tab" data-wert="${k}"><ha-icon icon="${icon}"></ha-icon>${t}${zahl[k] ? `<span class="zahl">${zahl[k]}</span>` : ""}</button>`).join("")}</div>`;
+    // ab 1.15.0: Fragen an Claude am Reiter, an dem gefragt wurde (ältere ohne Reiter beim ersten Reiter)
+    const cz = PebsWeitergeben.claudeJeReiter(this, HERKUNFT, tabs.map((t) => t[0]), tabs[0] && tabs[0][0]);
+    return `<div class="tabs">${tabs.map(([k, t, icon]) => `<button class="tab${this._tab === k ? " an" : ""}" data-aktion="tab" data-wert="${k}"><ha-icon icon="${icon}"></ha-icon>${t}${zahl[k] ? `<span class="zahl">${zahl[k]}</span>` : ""}${PebsWeitergeben.claudeZahl(this, cz[k])}</button>`).join("")}</div>`;
   }
 
   _personenHtml() {
@@ -2861,6 +2947,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     html += this._hilfe("heute", "So funktioniert's", [
       `<b>Wiederholen und Alarm (neu in 1.14):</b> Solange eine Einnahme hier noch zu bestätigen ist, meldet sich das Handy mehrmals, zuletzt als lauter Alarm. Abstand, Dauer und Alarm stehen unter <b>Einstellungen</b>.`,
+      `<b>Fragen an Claude als orange Zahl (neu in 1.15):</b> Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Artikel, an seiner Gruppe, am Einnahmeplan und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast (Eintrag aufklappen). Grau ist sie, wenn „Fragen an Claude“ im Balken über der Karte nicht mitzählt.`,
       `<b>Zuletzt aktualisiert (neu in 1.13):</b> Beim ⟳ steht immer mit Datum und Uhrzeit, wann die Daten zuletzt geholt wurden. Drückst du darauf, dreht es sich, bis es fertig ist – danach steht dort die neue Zeit.`,
       `<b>Orange Zahlen (neu in 1.11):</b> Die Zahl am Reiter verteilt sich auf die Bereiche „Rezept zuordnen“, „Wechsel fällig“, „Gestern“ und „Heute“, darin auf jede Uhrzeit. Einnahmen, die noch zu bestätigen sind, haben einen orangen Strich links. Auch an den Personen steht ihre Zahl. „Heute“ und „Nachbestellen“ zusammen ergeben die Zahl links bei „Gesundheit“.`,
       `<b>Verschoben und Auslassen (neu in 1.10):</b> Hat ein Artikel Abstandsregeln (Bearbeiten › Einnahmeplan), rechnet die Karte mit der <b>tatsächlichen</b> Uhrzeit der vorigen Einnahme desselben Wirkstoffs. War die später als geplant, rückt die nächste nach hinten: „verschoben auf …“, die Nachricht kommt erst dann. Wäre das zu nah am Schlafengehen, steht hier <b>auslassen empfohlen</b>.`,
@@ -3100,7 +3187,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const alle = this._planDaten(); // Kopieren und Teilen: immer der ganze Plan
     for (const [k, p] of personen) {
       const name = this._personName(k);
-      html += `<div data-anker="plan:${esc(k)}">${name || personen.size > 1 ? `<h4><ha-icon icon="mdi:account"></ha-icon>${esc(name || "Ohne Person")}</h4>` : ""}`;
+      html += `<div data-anker="plan:${esc(k)}">${name || personen.size > 1 ? `<h4><ha-icon icon="mdi:account"></ha-icon>${esc(name || "Ohne Person")}${this._cz(`plan:${k}`)}</h4>` : ""}`;
       html += TAGESZEITEN.map(([t, text, icon]) => block(icon, text, p.zeiten[t].map(zeile).join(""))).join("");
       if (p.fehlt.length) html += block("mdi:calendar-remove-outline", `${g.text}: nicht eingetragen`, p.fehlt.map(fehlt).join(""));
       if (p.ohne.length) html += zuBlock("plan-ohne", k, p.ohne);
@@ -3156,7 +3243,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const warn = liste.filter((a) => !a.pausiert && !a.bestellt && ["nachbestellen", "knapp", "leer"].includes(a.stand));
     const chip = !offen && warn.length ? `<span class="chip ${warn.some((a) => a.stand !== "nachbestellen") ? "muss" : "sollte"}">${warn.length} nachbestellen</span>` : "";
     const merken = wahl !== undefined && wahl !== standard ? `<button class="link p-merken" data-aktion="block-standard" data-block="${art}" data-wert="${wahl ? 1 : 0}" title="„${esc(titel)}“ beim Öffnen immer ${wahl ? "aufgeklappt" : "zugeklappt"} zeigen"><ha-icon icon="mdi:pin-outline"></ha-icon>Als Standard</button>` : "";
-    return `<details class="p-block p-zu" data-anker="${art}:${esc(person)}"${offen ? " open" : ""}><summary class="p-kopf" data-aktion="block" data-block="${art}" data-person="${esc(person)}"><ha-icon icon="${icon}"></ha-icon><span>${esc(titel)} (${liste.length})</span>${chip}<span class="p-rechts">${merken}<ha-icon class="p-pfeil" icon="mdi:chevron-down"></ha-icon></span></summary>${inhalt}</details>`;
+    return `<details class="p-block p-zu" data-anker="${art}:${esc(person)}"${offen ? " open" : ""}><summary class="p-kopf" data-aktion="block" data-block="${art}" data-person="${esc(person)}"><ha-icon icon="${icon}"></ha-icon><span>${esc(titel)} (${liste.length})</span>${this._cz(liste.map((a) => `art:${a.id}`))}${chip}<span class="p-rechts">${merken}<ha-icon class="p-pfeil" icon="mdi:chevron-down"></ha-icon></span></summary>${inhalt}</details>`;
   }
 
   _blockOffenStandard(art) {
@@ -3197,7 +3284,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     return `<div class="artikel${auf ? " auf" : ""} st-${a.stand}" data-anker="art:${a.id}">
       <div class="a-zeile" data-aktion="auf" data-id="${a.id}">
         <ha-icon class="a-icon" icon="${a.icon}"></ha-icon>
-        <div class="a-text"><div class="a-name">${name}</div><div class="dezent">${esc(a.kategorie)} · ${esc(a.verbrauch_text)}</div><div class="chips">${this._chips(a)}</div></div>
+        <div class="a-text"><div class="a-name">${name}${this._cz(`art:${a.id}`)}</div><div class="dezent">${esc(a.kategorie)} · ${esc(a.verbrauch_text)}</div><div class="chips">${this._chips(a)}</div></div>
         <div class="a-bestand"><b class="${a.stand === "leer" ? "rot" : ""}">${bestand}</b><small>${esc(a.einheit || "")}</small></div>
         <ha-icon class="pfeil" icon="${auf ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>
       </div>
