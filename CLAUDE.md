@@ -83,6 +83,10 @@
   der Buchung. `protokoll()`/`anlaesse()` führen beides zusammen; die Karte holt es erst im Verlauf › Einnahmen
   (Dienst `protokoll`). `EINNAHMEN_TAGE` gilt auch für Buchungen mit `um`. Knöpfe für eine Einnahme und für die Gruppe
   kommen beide aus `_antwortKnoepfe` und schicken `keys`.
+  Die Gruppenzeile (`_gruppeHtml`) gilt nur für offene Einnahmen; sind alle beantwortet, öffnet „Alle … gemeinsam ändern“
+  sie für alle. „Wieder einplanen“ = Status `zuruecksetzen`, nur solange die Zeit noch nicht war. „Genommen“ in der
+  Push-Nachricht speichert die geplante Uhrzeit (`um_art` `plan`), nicht die des Antippens. `einstellungen` › `grund_weg`
+  nimmt einen Grund nur aus der Auswahlliste; gespeicherte Einnahmen behalten ihn. Tests: `tests/test_einnahmezeit.py`.
 - Abstandsregeln ab 1.10.0: `a["abstand_h"]`, `a["schlaf_h"]`, Einstellung `schlafenszeit`. `logik.regel()` rechnet immer
   neu (nichts wird vorab gespeichert), `regel_hinweis()` macht Text und `art` (verschoben|auslassen|zu_spaet). Der Schlüssel
   der Einnahme behält die geplante Uhrzeit, `e["zp"]` ist die verschobene – Gruppen deshalb aus dem Schlüssel bilden, nicht
