@@ -127,3 +127,26 @@ async def test_bestand_aus_sensor_wird_nicht_gebucht(hass):
     assert "bitte dort buchen" in e["hinweis"] and e["aktionen"][0]["key"] == "eintragen"
     assert not (await dienst(hass, "assistent_entscheiden", id=e["id"], aktion="buchen"))["ok"]
     assert not kern.daten["buchungen"]
+
+
+@pytest.mark.asyncio
+async def test_korrektur_aus_dem_assistenten(hass):
+    """Ab 1.12.0: Packungsfoto verwerfen, Buchung zurücknehmen, wiederherstellen."""
+    kern = await einrichten(hass)
+    await foto(hass, "d1", SET)
+    [e] = await offen(hass)
+    p = (await dienst(hass, "verbund_korrektur", paperless_id=1))["posten"][0]
+    assert p["id"] == e["id"] and not p["weg"] and "Zu entscheiden" in p["text"]
+    assert (await dienst(hass, "verbund_korrektur", dokument="d1", aktion="weg"))["ok"] and not await offen(hass)
+    assert (await dienst(hass, "verbund_korrektur", dokument="d1"))["posten"][0]["weg"]
+    assert (await dienst(hass, "verbund_korrektur", dokument="d1", aktion="zurueck"))["ok"] and await offen(hass)
+    r = await dienst(hass, "assistent_entscheiden", id=e["id"], aktion="eintragen",
+                     werte={"artikel": "neu:person.max", "menge": 10, "name": "Mein Set"})
+    assert r["ok"]
+    assert not (await dienst(hass, "verbund_korrektur", dokument="d1", aktion="weg"))["ok"]  # neuer Artikel: dort löschen
+    [a] = kern.daten["artikel"].values()
+    await foto(hass, "d2", dict(SET, charge="L2"))
+    [e] = await offen(hass)
+    assert (await dienst(hass, "assistent_entscheiden", id=e["id"], aktion="buchen"))["ok"] and a["bestand"] == 20
+    assert (await dienst(hass, "verbund_korrektur", dokument="d2", aktion="weg"))["ok"] and a["bestand"] == 10
+    assert (await dienst(hass, "verbund_korrektur", dokument="d9"))["posten"] == []

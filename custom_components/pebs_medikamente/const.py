@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"
@@ -47,10 +47,12 @@ DIENST_CLAUDE_ANTWORT = "claude_antwort"  # peBs Assistent: Antwort zu einer nac
 DIENST_PACKUNG = "packung"  # peBs Assistent: Angaben von einem Packungsfoto (ab 1.4.0)
 DIENST_ASSISTENT_OFFEN = "assistent_offen"  # „Zu entscheiden“ im peBs Assistenten
 DIENST_ASSISTENT_ENTSCHEIDEN = "assistent_entscheiden"
+DIENST_VERBUND_KORREKTUR = "verbund_korrektur"  # ab 1.12.0: Dokument im peBs Assistenten zurücknehmen
 DIENSTE = (DIENST_ARTIKEL, DIENST_BUCHEN, DIENST_EINNAHME, DIENST_WECHSEL, DIENST_BESTELLT, DIENST_REZEPT,
            DIENST_PRUEFEN, DIENST_SCAN, DIENST_RUECKGAENGIG, DIENST_EINSTELLUNGEN, DIENST_TEST_PUSH, DIENST_LISTE,
            DIENST_PROTOKOLL,
-           DIENST_CLAUDE_ANTWORT, DIENST_PACKUNG, DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN)
+           DIENST_CLAUDE_ANTWORT, DIENST_PACKUNG, DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN,
+           DIENST_VERBUND_KORREKTUR)
 NUR_ANTWORT = (DIENST_SCAN, DIENST_LISTE, DIENST_PROTOKOLL, DIENST_ASSISTENT_OFFEN)
 # Dienste des Dexcom-Teils: pebs_medikamente.dexcom_<name> (Felder und Antworten wie früher dexcom_bestand.<name>)
 DEXCOM_DIENSTE = ("dexcom_liste", "dexcom_sensor", "dexcom_foto", "dexcom_reklamation", "dexcom_vorzeitig",

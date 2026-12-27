@@ -661,8 +661,9 @@ class Medikamente:
         if funktion is None:
             return {"ok": False, "fehler": f"Unbekannter Dienst {name}."}
         ergebnis = await funktion(daten)
-        if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen", "protokoll"):
-            if name in ("einnahme", "artikel", "buchen", "rueckgaengig", "einstellungen"):
+        if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen", "protokoll") and \
+                not (name == "verbund_korrektur" and (daten.get("aktion") or "stand") == "stand"):
+            if name in ("einnahme", "artikel", "buchen", "rueckgaengig", "einstellungen", "verbund_korrektur"):
                 await self._push_aufraeumen(self._regeln_pruefen(dt_util.now()))
             self._speichern()
         return ergebnis
@@ -1097,6 +1098,43 @@ class Medikamente:
             d[da["id"]] = da
         return {"ok": True, "offen": True, "eintrag": da["id"], "text": "Packung erkannt – unter „Zu entscheiden“ bestätigen."}
 
+    async def _dienst_verbund_korrektur(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Ab 1.12.0 (Vertrag in docs/verbund.md des peBs Assistenten): stand, weg (Packungsfoto verwerfen, eine Buchung
+        daraus zurücknehmen, solange das geht), zurueck."""
+        dok, pid = str(p.get("dokument") or ""), str(p.get("paperless_id") or "")
+        x = next((v for v in self.daten["packungen"].values() if any(
+            (dok and f["dokument"] == dok) or (pid and str(f.get("paperless_id") or "") == pid) for f in v["fotos"])), None)
+        aktion = str(p.get("aktion") or "stand")
+        if aktion == "stand":
+            weg = bool(x) and x["status"] == "verworfen"
+            return {"ok": True, "name": NAME, "annehmen": "lesen",
+                    "lesen_hinweis": "Es zeigt eine Packung (Medikament, Nahrungsergänzung oder Diabetes- und "
+                                     "Medizinbedarf). Füll das Feld packung nach packung_anleitung.",
+                    "posten": [{"id": x["id"], "titel": x["packung"]["name"], "weg": weg, "weg_text": "Keine Packung",
+                                "text": "verworfen" if weg else "wartet unter „Zu entscheiden“" if x["status"] == "offen"
+                                else x.get("text") or "gebucht"}] if x else []}
+        if x is None:
+            return {"ok": False, "fehler": "Dieses Packungsfoto gibt es nicht mehr."}
+        jetzt = dt_util.now()
+        if aktion == "zurueck":
+            if x["status"] == "verworfen":
+                x["status"] = "offen"
+            return {"ok": True, "text": "Steht wieder unter „Zu entscheiden“."}
+        if aktion != "weg":
+            return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
+        text = "Verworfen – nichts gebucht."
+        if x["status"] == "gebucht":
+            if not x.get("buchung"):
+                return {"ok": False, "fehler": "Die Packung ist schon im Bestand. Bitte die Buchung in peBs Medikamente im "
+                                               "Verlauf zurücknehmen."}
+            r = await self._dienst_rueckgaengig({"buchung": x["buchung"]})
+            if not r.get("ok"):
+                return r
+            text = "Verworfen, die Buchung ist zurückgenommen."
+        x.update(status="verworfen", entschieden=L.iso(jetzt), text="Im peBs Assistenten zurückgenommen.")
+        x.pop("buchung", None)
+        return {"ok": True, "text": text}
+
     def _packung_vorschlag(self, x: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         """Eindeutig passender Artikel und Person zu einem Vorschlag."""
         p = x["packung"]
@@ -1248,6 +1286,8 @@ class Medikamente:
                 f"+{L.menge_text(menge, a['einheit'])} {self._mit_person(a)} – jetzt "
                 f"{L.menge_text(a['bestand'], a['einheit'])}")
         x.update(status="gebucht", entschieden=L.iso(jetzt), artikel=a["id"], text=text)
+        if not r.get("id"):  # Zugang zu einem vorhandenen Artikel: lässt sich im Assistenten zurücknehmen (ab 1.12.0)
+            x["buchung"] = next((b["id"] for b in reversed(self.daten["buchungen"]) if b["artikel"] == a["id"]), "")
         return {"ok": True, "text": text}
 
     async def _packung_anlegen(self, pk: dict[str, Any], person: str, menge: float, verfall: Any,

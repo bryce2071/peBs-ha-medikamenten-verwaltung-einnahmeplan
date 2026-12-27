@@ -135,3 +135,9 @@
   (`www/peBs-menue-zahlen/peBs-menue-zahlen.js` in Home Assistant, Liste PUNKTE) – ändert sich hier, was zählt, dort mitziehen.
 - Hier: `_offenChip` (Status auto/offen, je Bereich und Uhrzeit), `_personZahl` (je Person im offenen Reiter),
   `section.g-bereich`; der Reiter behält `.tab .zahl`.
+
+## Korrigieren aus dem peBs Assistenten (ab 1.12.0)
+
+- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-Assistent, Punkt 9; `aktion` stand | weg | zurueck |
+  aendern | annehmen, `paperless_id`/`dokument`, `id`, `wert`). „Keine Packung“ verwirft ein Packungsfoto und nimmt eine daraus gebuchte Menge zurück (7 Tage lang). Code: `kern._dienst_verbund_korrektur`; `packungen[…].buchung` merkt die Buchung.
+  Die Karte des Assistenten zeigt die Knöpfe unter „Verarbeitet und weitergeleitet an“ – ändern sich Felder, dort mitziehen.

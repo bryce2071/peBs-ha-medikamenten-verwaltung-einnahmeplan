@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.11.0";
+const VERSION = "1.12.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3159,6 +3159,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      "<b>Im peBs Assistenten korrigieren</b> (neu in 1.12): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „Keine Packung“ verwirft ein Packungsfoto und nimmt eine daraus gebuchte Menge zurück (7 Tage lang). Rückgängig geht an derselben Stelle.",
       `<b>Grund der Einnahme (neu in 1.9):</b> Für Medikamente, die du nur eine Zeit lang nimmst (Antibiotikum, Schmerzmittel), trägst du unter „Bearbeiten“ den Grund ein. Bisherige Gründe stehen zur Auswahl, „Neuer Grund …“ legt einen neuen an. Er gilt für alle Einnahmen ab dem Datum „Ab“ (ohne „Ab“: ab heute); frühere behalten ihren alten Grund. Nimmst du es später wieder: neues „Ab / bis“ und neuen Grund eintragen.`,
       `<b>Eingenommen (neu in 1.9):</b> Für Medikamente nach Bedarf – Menge, Zeitpunkt und Grund. Das bucht ab und steht unter <b>Verlauf › Einnahmen</b>.`,
       `<b>Gruppen (neu in 1.7):</b> Je Person stehen <b>Medikamente</b> (mit Insulin), <b>Hilfsmittel &amp; Zubehör</b> (Sensoren, Infusionssets, Lanzetten …) und <b>Pausiert</b> getrennt. Antippen klappt eine Gruppe auf oder zu. Weicht das von deinem Standard ab, steht rechts <b>Als Standard</b>: Damit öffnet sich die Gruppe künftig immer so – je Benutzer, auf allen Geräten. Im Reiter „Einnahmeplan“ geht das genauso. Ist in einer zugeklappten Gruppe etwas nachzubestellen, steht es neben dem Namen.`,
