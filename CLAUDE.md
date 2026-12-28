@@ -85,6 +85,15 @@
   Zusammengefasst werden dort nur Zeilen mit gleicher Uhrzeit und Menge ohne gemeinsame Tage (sonst fehlte eine Dosis).
   „nicht eingetragen“ (`fehlt` in `_planDaten`): Einnahmen der übrigen Tage ohne nächstgelegene eigene Uhrzeit in der
   gewählten Ansicht. Kopieren und Teilen geben immer den ganzen Plan weiter.
+- Urlaubszeiten ab 1.17.0 (Wunsch des Nutzers vom 28.12.2026: im Urlaub befristet spätere Zeiten, „bis Datum“ oder „für x Tage“):
+  `daten["urlaub"][id]` = {person, von, bis, zeiten je Tageszeit, schlafenszeit, basis}, Dienst `urlaub` (speichern|beenden),
+  Karte `_urlaubHtml`, Formular `_urlaubForm`. Der Plan wird nie geändert; `logik.tag_plan` rechnet je Einnahmetag
+  (4 Uhr bis 4 Uhr) um: erste Einnahme der Tageszeit → Urlaubszeit, spätere behalten ihren Abstand (`basis`, beim Speichern
+  festgehalten). Der Schlüssel der Einnahme hat die Urlaubszeit, `e["soll"]` = „Tag|HH:MM“ laut Plan. Keine Dosis doppelt oder
+  verloren: eingetragene Einnahmen behalten ihre Uhrzeit (`plan_termine`, `fest`), Speichern lehnt ab, was heute schon vorbei
+  wäre oder zusammenfiele, „beenden“ wirkt erst ab dem nächsten Tag, vergangene Einträge bleiben `URLAUB_BEHALTEN_TAGE`.
+  `plan_termine`, `tag_termine`, `plan_faellig`, `heute_liste` und `reichweite` deshalb immer mit `daten` aufrufen.
+  Tageszeiten stehen in `logik.TAGESZEITEN` und in der Karte – gleich halten. Tests: `tests/test_urlaub.py`.
 - Farbige Tageszeiten im Einnahmeplan ab 1.8.3 (Wunsch des Nutzers): Klasse `p-tag` an den Blöcken aus `block` in
   `_planHtml`; Überschrift mit Einnahmen kräftig (26 % `--akzent`), ohne Einnahme (`p-leer`) deutlich blasser (7 %).
   Neue Tageszeit-Blöcke ebenso; die zuklappbaren Gruppen (`_blockHtml`) haben `p-tag` nicht.

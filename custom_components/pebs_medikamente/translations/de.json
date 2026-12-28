@@ -1115,6 +1115,44 @@
           "description": "Angaben aus dem Dokument."
         }
       }
+    },
+    "urlaub": {
+      "name": "Urlaubszeiten",
+      "description": "Befristet andere Einnahmezeiten je Tageszeit und Person. Der Einnahmeplan selbst bleibt unverändert.",
+      "fields": {
+        "aktion": {
+          "name": "Aktion",
+          "description": "speichern (Vorgabe) oder beenden. Beendete gelten noch heute, geplante entfallen ganz."
+        },
+        "id": {
+          "name": "Kennung",
+          "description": "Nur zum Ändern oder Beenden vorhandener Urlaubszeiten."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Für wessen Einnahmen (leer = Artikel ohne Person)."
+        },
+        "von": {
+          "name": "Ab",
+          "description": "Erster Tag (leer = heute)."
+        },
+        "bis": {
+          "name": "Bis",
+          "description": "Letzter Tag mit den Urlaubszeiten."
+        },
+        "tage": {
+          "name": "Tage",
+          "description": "Statt „Bis“: für so viele Tage, der erste zählt mit."
+        },
+        "zeiten": {
+          "name": "Uhrzeiten",
+          "description": "Je Tageszeit (morgens, mittags, nachmittags, abends, nachts) die Uhrzeit der ersten Einnahme. Spätere behalten ihren Abstand."
+        },
+        "schlafenszeit": {
+          "name": "Schlafengehen",
+          "description": "Schlafenszeit in diesem Zeitraum für die Regel „Vor dem Schlafen“ (leer = wie in den Einstellungen)."
+        }
+      }
     }
   }
 }

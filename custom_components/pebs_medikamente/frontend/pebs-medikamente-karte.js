@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.16.0";
+const VERSION = "1.17.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2553,6 +2553,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     this._verlaufArt = "bestand"; // Verlauf: bestand | einnahmen
     this._prot = { tage: 30, daten: null, fehler: "" }; // Verlauf › Einnahmen
     this._planForm = null; // offene Uhrzeit im Einnahmeplan {id, i, dazu, zeit}
+    this._urlaubForm = null; // Urlaubszeiten {id, person, laeuft, von, art: bis|tage, bis, tage, zeiten, schlaf}
     this._meldungText = null;
     this._gesternAuf = true;
     this._demnaechstAuf = false;
@@ -3021,7 +3022,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const hinweis = h ? `<div class="e-hinweis${leer ? " aus" : ""}"><ha-icon icon="${leer ? "mdi:sleep" : "mdi:timer-sand"}"></ha-icon><span>${esc(h.text)}</span></div>` : "";
     const grund = x.grund ? ` · ${esc(x.grund)}` : "";
     const erinnern = x.erinnern ? ` · erinnert ${esc(uhr(x.erinnern))}` : "";
-    return `<div class="einnahme st-${x.status}${["auto", "offen"].includes(x.status) ? " zaehlt" : ""}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${klasse}"><ha-icon icon="${h ? "mdi:clock-alert-outline" : s.icon}"></ha-icon>${esc(wann)}</span>${grund}${erinnern}</div>${hinweis}</div><div class="e-knoepfe">${knoepfe}</div>${this._zeitFormHtml(x.key)}</div>`;
+    return `<div class="einnahme st-${x.status}${["auto", "offen"].includes(x.status) ? " zaehlt" : ""}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b> · ${esc(mengeText(x.menge, a.einheit))}<div class="dezent"><span class="chip ${klasse}"><ha-icon icon="${h ? "mdi:clock-alert-outline" : s.icon}"></ha-icon>${esc(wann)}</span>${x.sonst ? ` · Urlaubszeit, sonst ${esc(x.sonst)}` : ""}${grund}${erinnern}</div>${hinweis}</div><div class="e-knoepfe">${knoepfe}</div>${this._zeitFormHtml(x.key)}</div>`;
   }
 
   /* Uhrzeit; an einem anderen Tag als geplant mit Datum davor */
@@ -3170,6 +3171,54 @@ class PebsMedikamenteKarte extends HTMLElement {
     return teile.join("\n\n");
   }
 
+  // ---- Urlaubszeiten (ab 1.17): befristet andere Uhrzeiten je Tageszeit, der Plan selbst bleibt
+
+  _urlaube(k) { return (this._d?.urlaub || []).filter((u) => (u.person || "-") === k); }
+
+  _urlaubText(u) {
+    const zeiten = TAGESZEITEN.filter(([t]) => u.zeiten[t]).map(([t, text]) => `${text} ab ${u.zeiten[t]}`);
+    if (u.schlafenszeit) zeiten.push(`Schlafengehen ${u.schlafenszeit}`);
+    return zeiten.join(" · ");
+  }
+
+  _urlaubRaum(u) { return u.laeuft ? `noch bis ${datumText(u.bis)}` : u.von === u.bis ? `nur ${datumText(u.von)}` : `ab ${datumText(u.von)} bis ${datumText(u.bis)}`; }
+
+  _urlaubEnde(u) {
+    const tage = Number(u.tage);
+    if (!u.von || !Number.isInteger(tage) || tage < 1 || tage > 180) return "";
+    const d = new Date(`${u.von}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + tage - 1);
+    return `letzter Tag: ${datumText(d.toISOString().slice(0, 10))}`;
+  }
+
+  _urlaubHtml(k, p) {
+    const f = this._urlaubForm;
+    const offen = f && f.person === k;
+    let html = "";
+    for (const u of this._urlaube(k)) {
+      if (offen && f.id === u.id) continue;
+      const knopf = !u.laeuft ? "Entfernen" : u.bis > heuteIso() ? "Ab morgen wieder normal" : "";
+      html += `<div class="u-box" data-anker="ub:${u.id}"><ha-icon icon="mdi:beach"></ha-icon><div class="z-text"><b>Urlaubszeiten ${esc(this._urlaubRaum(u))}</b><div>${esc(this._urlaubText(u))}</div>
+        ${u.konflikt.length ? `<div class="u-warn">Normaler Plan bleibt an manchen Tagen für: ${esc(u.konflikt.join(", "))} (Uhrzeiten passen nicht zusammen)</div>` : ""}
+        <div class="knoepfe"><button class="knopf klein flach" data-aktion="urlaub-aendern" data-id="${u.id}"><ha-icon icon="mdi:pencil"></ha-icon>Ändern</button>${knopf ? `<button class="knopf klein flach leise" data-aktion="urlaub-beenden" data-id="${u.id}">${knopf}</button>` : ""}</div></div></div>`;
+    }
+    if (!offen) return `${html}${TAGESZEITEN.some(([t]) => p.zeiten[t].length) ? `<button class="knopf klein flach u-neu" data-aktion="urlaub-neu" data-person="${esc(k)}"><ha-icon icon="mdi:beach"></ha-icon>${html ? "Weitere Urlaubszeiten" : "Urlaubszeiten"}</button>` : ""}`;
+    const zeilen = TAGESZEITEN.filter(([t]) => p.zeiten[t].length || f.zeiten[t]).map(([t, text, icon]) => {
+      const sonst = [...new Set(p.zeiten[t].map((x) => x.zeit))].join(", ");
+      return `<label><ha-icon icon="${icon}"></ha-icon><span class="u-tz">${text}<small>${sonst ? `sonst ${esc(sonst)}` : ""}</small></span><input class="feld p-zeitfeld" type="time" data-feld="u:z:${t}" value="${esc(f.zeiten[t] || "")}"></label>`;
+    }).join("");
+    const art = (w, text) => `<button class="${f.art === w ? "an" : ""}" aria-pressed="${f.art === w}" data-aktion="urlaub-art" data-wert="${w}">${text}</button>`;
+    return `${html}<div class="p-form u-form" data-anker="uf:${esc(k)}"><div class="unterkopf"><ha-icon icon="mdi:beach"></ha-icon> Urlaubszeiten</div>
+      ${f.laeuft ? `<div class="dezent">läuft seit ${esc(datumText(f.von))}</div>` : `<label><span class="u-tz">Ab</span><input class="feld" type="date" data-feld="u:von" min="${heuteIso()}" value="${esc(f.von)}"></label>`}
+      <div class="p-wahl" role="group" aria-label="Wie lange">${art("bis", "Bis Datum")}${art("tage", "Für … Tage")}</div>
+      ${f.art === "bis" ? `<label><span class="u-tz">Bis einschließlich</span><input class="feld" type="date" data-feld="u:bis" min="${esc(f.von)}" value="${esc(f.bis)}"></label>`
+        : `<label><span class="u-tz">Tage${f.laeuft ? "<small>ab dem ersten Tag</small>" : ""}</span><input class="feld u-tage" type="number" inputmode="numeric" min="1" max="180" data-feld="u:tage" value="${esc(f.tage)}"><span class="u-ende">${esc(this._urlaubEnde(f))}</span></label>`}
+      ${zeilen}
+      <label><ha-icon icon="mdi:bed-outline"></ha-icon><span class="u-tz">Schlafengehen<small>sonst ${esc(this._d.einstellungen.schlafenszeit || "23:00")}</small></span><input class="feld p-zeitfeld" type="time" data-feld="u:schlaf" value="${esc(f.schlaf)}"></label>
+      <div class="dezent">Leere Felder bleiben wie im Plan. Stehen zu einer Tageszeit mehrere Uhrzeiten, gilt deine für die erste, die anderen behalten ihren Abstand.</div>
+      <div class="knoepfe"><button class="knopf klein" data-aktion="urlaub-speichern"><ha-icon icon="mdi:content-save"></ha-icon>Speichern</button><button class="knopf klein flach" data-aktion="urlaub-zu">Abbrechen</button></div></div>`;
+  }
+
   _planFormHtml(x) {
     const f = this._planForm;
     const g = PLAN_TAGE[this._planTage];
@@ -3199,8 +3248,10 @@ class PebsMedikamenteKarte extends HTMLElement {
         const hier = tageVoll(x.tage).filter((t) => g.tage.includes(t));
         tage = hier.length < g.tage.length ? `<span class="chip">nur ${hier.map((t) => WT[t]).join(", ")}</span>` : "";
       }
+      const uz = this._urlaube(x.a.person || "-").map((u) => u.zeilen[x.a.id]?.[x.i]).find(Boolean) || [];
+      const urlaub = uz.some((z) => z !== x.zeit) ? `<span class="chip akzent"><ha-icon icon="mdi:beach"></ha-icon>Urlaub ${esc(uz.join(", "))}</span>` : "";
       const zeit = g.tage ? `<button class="p-uhr p-knopf" data-aktion="planzeit" data-id="${x.a.id}" data-i="${x.i}" aria-label="${esc(x.zeit)} ändern: ${esc(x.a.name)}">${esc(x.zeit)}<ha-icon icon="mdi:pencil"></ha-icon></button>` : `<span class="p-uhr">${esc(x.zeit)}</span>`;
-      return `<div class="p-zeile" data-anker="pz:${x.a.id}:${x.i}">${zeit}<div class="z-text"><b>${esc(x.a.name)}</b> · ${esc(mengeText(x.menge, x.a.einheit))}${tage || raum ? `<div class="p-tage">${tage}${raum ? `<span class="chip">${esc(raum)}</span>` : ""}</div>` : ""}${notiz(x.a)}</div>${g.tage ? "" : stift(x.a)}</div>${this._planFormHtml(x)}`;
+      return `<div class="p-zeile" data-anker="pz:${x.a.id}:${x.i}">${zeit}<div class="z-text"><b>${esc(x.a.name)}</b> · ${esc(mengeText(x.menge, x.a.einheit))}${tage || raum || urlaub ? `<div class="p-tage">${tage}${raum ? `<span class="chip">${esc(raum)}</span>` : ""}${urlaub}</div>` : ""}${notiz(x.a)}</div>${g.tage ? "" : stift(x.a)}</div>${this._planFormHtml(x)}`;
     };
     const fehlt = (x) => `<div class="p-zeile" data-anker="pf:${x.a.id}:${x.i}"><ha-icon class="a-icon" icon="${x.a.icon}"></ha-icon><div class="z-text"><b>${esc(x.a.name)}</b> · ${esc(mengeText(x.menge, x.a.einheit))}<div class="dezent">sonst ${esc(x.zeit)}</div></div><button class="knopf klein flach" data-aktion="planzeit" data-id="${x.a.id}" data-i="${x.i}" data-dazu="1"><ha-icon icon="mdi:plus"></ha-icon>Uhrzeit</button></div>${this._planFormHtml(x)}`;
     const einfach = (a, text) => `<div class="p-zeile"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b><div class="dezent">${esc(text)}</div>${notiz(a)}</div>${stift(a)}</div>`;
@@ -3210,13 +3261,16 @@ class PebsMedikamenteKarte extends HTMLElement {
     for (const [k, p] of personen) {
       const name = this._personName(k);
       html += `<div data-anker="plan:${esc(k)}">${name || personen.size > 1 ? `<h4><ha-icon icon="mdi:account"></ha-icon>${esc(name || "Ohne Person")}${this._cz(`plan:${k}`)}</h4>` : ""}`;
+      html += this._urlaubHtml(k, alle.get(k) || p);
       html += TAGESZEITEN.map(([t, text, icon]) => block(icon, text, p.zeiten[t].map(zeile).join(""))).join("");
       if (p.fehlt.length) html += block("mdi:calendar-remove-outline", `${g.text}: nicht eingetragen`, p.fehlt.map(fehlt).join(""));
       if (p.ohne.length) html += zuBlock("plan-ohne", k, p.ohne);
       if (p.pause.length) html += zuBlock("plan-pause", k, p.pause);
-      html += `${PebsWeitergeben.knoepfe(this, { id: `plan:${k}`, titel: `Einnahmeplan${name ? ` ${name}` : ""}`, text: this._planText(alle.get(k) || p), quelle: HERKUNFT, tags: ["Medikamente"] })}</div>`;
+      html += `${PebsWeitergeben.knoepfe(this, { id: `plan:${k}`, titel: `Einnahmeplan${name ? ` ${name}` : ""}`, text: [...this._urlaube(k).map((u) => `Urlaubszeiten ${this._urlaubRaum(u)}: ${this._urlaubText(u)}`), this._planText(alle.get(k) || p)].join("\n\n"), quelle: HERKUNFT, tags: ["Medikamente"] })}</div>`;
     }
     return html + this._hilfe("plan", "So funktioniert's", [
+      `<b>Urlaubszeiten (neu in 1.17):</b> Stehst du eine Weile später auf, tippe oben auf <b>Urlaubszeiten</b>: Beginn wählen, dann <b>Bis Datum</b> oder <b>Für … Tage</b>, und je Tageszeit die neue Uhrzeit eintragen. Danach gilt von selbst wieder der normale Plan. Erinnerung, Abbuchung und „Heute“ richten sich danach, der Plan hier bleibt unverändert; neben jeder Einnahme steht „Urlaub 10:00“.`,
+      `Urlaubszeiten gelten an allen Wochentagen und je Person. Stehen morgens 07:00 und 07:30 im Plan und du trägst 10:00 ein, werden daraus 10:00 und 10:30. <b>Schlafengehen</b> gilt in dieser Zeit für die Regel „Vor dem Schlafen“. Was heute schon fällig war, bleibt, wie es ist. „Ab morgen wieder normal“ beendet sie früher. Ob ein Medikament so verschoben werden darf, weiß die Karte nicht – im Zweifel in der Apotheke fragen.`,
       `<b>Abstandsregeln (neu in 1.10):</b> Der <b>Stift</b> öffnet den Artikel. Unter den Uhrzeiten stehen „Mindestabstand“ (Stunden nach der vorigen Einnahme desselben Wirkstoffs) und „Vor dem Schlafen“. Der Plan hier bleibt, wie er ist. Verschoben oder zum Auslassen empfohlen wird nur der einzelne Tag im Reiter „Heute“, in der Nachricht und in der Hinweiskarte.`,
       `<b>Neu in 1.5:</b> der ganze Einnahmeplan auf einen Blick, je Person nach Tageszeit. „Heute“ zeigt dagegen nur, was heute ansteht und bestätigt werden kann.`,
       `<b>Andere Uhrzeit am Wochenende (neu in 1.6):</b> oben <b>Wochenende</b> wählen, Uhrzeit antippen, neue eintragen, „Speichern“. Montag bis Freitag bleibt, wie es ist. Mit <b>Mo–Fr</b> geht es genauso umgekehrt.`,
@@ -3827,6 +3881,16 @@ class PebsMedikamenteKarte extends HTMLElement {
       return;
     }
     if (f.startsWith("einst:")) { if (change) this._einstellung(f.slice(6), el); return; }
+    if (f.startsWith("u:")) {
+      const u = this._urlaubForm;
+      if (!u) return;
+      const k = f.slice(2);
+      if (k.startsWith("z:")) u.zeiten[k.slice(2)] = wert;
+      else u[k] = wert;
+      const ende = this.shadowRoot.querySelector(".u-ende"); // ohne Neuzeichnen: sonst ginge der Tipp auf „Speichern“ verloren
+      if (ende) ende.textContent = this._urlaubEnde(u);
+      return;
+    }
     if (f === "planzeit") { if (this._planForm) this._planForm.zeit = wert; return; }
     if (f === "einnahmezeit") { if (this._zeitForm) this._zeitForm.zeit = wert; return; }
     if (f === "v_grund_wahl") {
@@ -3935,6 +3999,35 @@ class PebsMedikamenteKarte extends HTMLElement {
         PebsPosition.zeigen(this.shadowRoot.querySelector(".edit"));
         return;
       case "edit-zu": this._edit = null; this._render(); return;
+      case "urlaub-neu": {
+        const morgen = new Date(`${heuteIso()}T12:00:00Z`);
+        this._urlaubForm = { id: "", person: el.dataset.person, laeuft: false, von: heuteIso(), art: "bis", bis: "", tage: "7", zeiten: {}, schlaf: "" };
+        if (new Date().getHours() >= 20) { morgen.setUTCDate(morgen.getUTCDate() + 1); this._urlaubForm.von = morgen.toISOString().slice(0, 10); }
+        this._render();
+        PebsPosition.zeigen(this.shadowRoot.querySelector(".u-form"), { ganz: true });
+        return;
+      }
+      case "urlaub-aendern": {
+        const u = (this._d.urlaub || []).find((x) => x.id === id);
+        if (!u) return;
+        this._urlaubForm = { id: u.id, person: u.person || "-", laeuft: u.laeuft, von: u.von, art: "bis", bis: u.bis, tage: String(tageBis(u.bis) - tageBis(u.von) + 1), zeiten: { ...u.zeiten }, schlaf: u.schlafenszeit || "" };
+        this._render();
+        PebsPosition.zeigen(this.shadowRoot.querySelector(".u-form"), { ganz: true });
+        return;
+      }
+      case "urlaub-art": if (this._urlaubForm) this._urlaubForm.art = el.dataset.wert; this._render(); return;
+      case "urlaub-zu": this._urlaubForm = null; this._render(); return;
+      case "urlaub-beenden": await this._mitKnopf(el, "urlaub", { aktion: "beenden", id }); return;
+      case "urlaub-speichern": {
+        const u = this._urlaubForm;
+        if (!u) return;
+        const daten = { aktion: "speichern", von: u.von, zeiten: u.zeiten, schlafenszeit: u.schlaf };
+        if (u.id) daten.id = u.id;
+        else if (u.person !== "-") daten.person = u.person;
+        daten[u.art] = u.art === "tage" ? Number(u.tage) || 0 : u.bis;
+        await this._mitKnopf(el, "urlaub", daten, {}, () => { this._urlaubForm = null; });
+        return;
+      }
       case "plan-tage": this._planTage = el.dataset.wert; this._planForm = null; this._render(); return;
       case "planzeit": {
         const i = Number(el.dataset.i);
@@ -4331,6 +4424,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       .p-wahl button.an { background: var(--akzent); color: var(--text-primary-color, #fff); font-weight: 600; } .p-tipp { margin: 0 2px 8px; }
       .p-knopf { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; border: 1px solid color-mix(in srgb, var(--akzent) 50%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--akzent) 10%, transparent); color: var(--akzent); font-family: inherit; padding: 4px 10px; cursor: pointer; } .p-knopf ha-icon { --mdc-icon-size: 15px; }
       .p-form { background: var(--wash); border-radius: 12px; padding: 8px 10px; margin: 2px 0 8px; } .p-form label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--ink2); } .p-zeitfeld { font-size: 20px; font-weight: 600; width: 150px; }
+      .u-box { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; background: color-mix(in srgb, var(--akzent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--akzent) 40%, transparent); border-radius: 12px; padding: 8px 10px; margin: 6px 0; } .u-box > ha-icon { color: var(--akzent); flex: none; } .u-box .knoepfe { margin-top: 6px; } .u-warn { color: var(--orange); margin-top: 3px; }
+      .u-neu { margin: 2px 0 6px; } .u-form label { margin: 8px 0; } .u-form label > ha-icon { --mdc-icon-size: 20px; color: var(--akzent); } .u-tz { min-width: 110px; } .u-tz small { display: block; font-size: 11px; } .u-tage { width: 80px; } .u-form .knoepfe { margin-top: 8px; }
       .wt-chip.aus { opacity: .5; }
       details.mehr { margin: 8px 0; } details.mehr > summary { cursor: pointer; font-size: 13px; color: var(--akzent); }
       .einst .schalter { margin: 4px 0; } .version { margin-top: 12px; text-align: right; }

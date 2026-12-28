@@ -54,7 +54,7 @@ STATUS_TEXT = {"genommen": "genommen", "nicht": "nicht genommen", "auto": "fäll
 
 def _leer() -> dict[str, Any]:
     return {"artikel": {}, "buchungen": [], "einnahmen": {}, "pruefen": {}, "rezepte": {}, "gemeldet": {},
-            "serien": {}, "stand": {}, "packungen": {}, "gruende": {}, "wdh": {},
+            "serien": {}, "stand": {}, "packungen": {}, "gruende": {}, "wdh": {}, "urlaub": {},
             "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
 
 
@@ -154,7 +154,7 @@ class Medikamente:
         ende = self._zustand_zeit(v.get("ende_entity") or "") if v.get("art") == "intervall" else None
         return L.reichweite(a, jetzt=jetzt, bestand=bestand, sensorwert=sensorwert, ende=ende,
                             buchungen=self.daten["buchungen"], vorlauf=int(self.einst["vorlauf"]),
-                            knapp=int(self.einst["knapp"]))
+                            knapp=int(self.einst["knapp"]), daten=self.daten)
 
     def _buchen(self, a: dict[str, Any], menge: float, art: str, *, jetzt: datetime, text: str = "",
                 quelle: str = "", **mehr: Any) -> dict[str, Any]:
@@ -228,12 +228,14 @@ class Medikamente:
             seit = bis_vorher
             if seit is not None and L.regel_aktiv(a):  # verschobene sind später dran als geplant
                 seit = min(seit, jetzt - timedelta(days=REGEL_FENSTER_TAGE))
-            for key, zp, menge in L.plan_faellig(a, d["einnahmen"], bis_vorher=seit, jetzt=jetzt):
+            for key, zp, s in L.plan_faellig(a, d["einnahmen"], bis_vorher=seit, jetzt=jetzt, daten=d):
+                menge = float(s["menge"])
+                soll = {"soll": s["soll"]} if s.get("soll") else {}  # Urlaubszeiten: Uhrzeit laut Plan
                 gruppe = L.gruppe_schluessel(zp, a.get("person") or "")
                 r = self._regel(a, zp)
                 if r and r["art"] == "auslassen":  # Empfehlung: nichts abbuchen, bis jemand „trotzdem genommen“ sagt
                     d["einnahmen"][key] = {"artikel": a["id"], "zp": L.iso(zp), "menge": menge, "status": "nicht",
-                                           "empfohlen": True, "geaendert": L.iso(jetzt)}
+                                           "empfohlen": True, "geaendert": L.iso(jetzt)} | soll
                     geaendert = True
                     if a.get("erinnern", True) and jetzt - zp <= timedelta(minutes=PUSH_SPAETESTENS_MIN):
                         gruppen.setdefault(gruppe, []).append(key)
@@ -243,7 +245,7 @@ class Medikamente:
                         continue
                     zp = r["ab"]
                 e = {"artikel": a["id"], "zp": L.iso(zp), "menge": menge, "status": "auto",
-                     "geaendert": L.iso(jetzt)}
+                     "geaendert": L.iso(jetzt)} | soll
                 if a.get("grund"):
                     e["grund"] = a["grund"]
                 if not a.get("bestand_entity"):
@@ -265,7 +267,8 @@ class Medikamente:
     # ---- Abstandsregeln (ab 1.10.0): Mindestabstand zur vorigen Einnahme, nicht zu nah am Schlafengehen
 
     def _regel(self, a: dict[str, Any], zp: datetime) -> dict[str, Any] | None:
-        return L.regel(a, zp, self.daten, str(self.einst.get("schlafenszeit") or "23:00"))
+        u = L.urlaub_am(self.daten, a.get("person") or "", L.einnahmetag(zp)) or {}
+        return L.regel(a, zp, self.daten, str(u.get("schlafenszeit") or self.einst.get("schlafenszeit") or "23:00"))
 
     def _regeln_pruefen(self, jetzt: datetime) -> set[str]:
         """Hat sich die vorige Einnahme geändert (Uhrzeit nachgetragen, doch nicht genommen …)? Unbeantwortete Einnahmen
@@ -302,7 +305,8 @@ class Medikamente:
         return gruppen
 
     def _heute(self, jetzt: datetime) -> list[dict[str, Any]]:
-        return L.heute_liste(list(self.daten["artikel"].values()), self.daten["einnahmen"], jetzt, self._regel)
+        return L.heute_liste(list(self.daten["artikel"].values()), self.daten["einnahmen"], jetzt, self._regel,
+                             self.daten)
 
     def _hinweise(self, jetzt: datetime, heute: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         """Verschobene und nicht empfohlene Einnahmen von heute, solange sie nicht beantwortet sind."""
@@ -632,7 +636,7 @@ class Medikamente:
                 return False, fehler
         if e is None:
             tag = date.fromisoformat(teile[1])
-            slot = next(((zp, s) for zp, s in L.tag_termine(a, tag, tz)
+            slot = next(((zp, s) for zp, s in L.tag_termine(a, tag, tz, d)
                          if L.einnahme_schluessel(a["id"], zp) == key), None)
             if slot is None:
                 return False, "Diese Einnahme steht nicht im Plan."
@@ -642,6 +646,8 @@ class Medikamente:
             wann = r["ab"] if r and r["art"] == "verschoben" else slot[0]
             e = {"artikel": a["id"], "zp": L.iso(wann), "menge": float(slot[1]["menge"]), "status": "nicht",
                  "vorab": True}
+            if slot[1].get("soll"):
+                e["soll"] = slot[1]["soll"]
             if a.get("grund"):
                 e["grund"] = a["grund"]
             d["einnahmen"][key] = e
@@ -724,7 +730,8 @@ class Medikamente:
         ergebnis = await funktion(daten)
         if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen", "protokoll") and \
                 not (name == "verbund_korrektur" and (daten.get("aktion") or "stand") == "stand"):
-            if name in ("einnahme", "artikel", "buchen", "rueckgaengig", "einstellungen", "verbund_korrektur"):
+            if name in ("einnahme", "artikel", "buchen", "rueckgaengig", "einstellungen", "verbund_korrektur",
+                        "urlaub"):
                 await self._push_aufraeumen(self._regeln_pruefen(dt_util.now()))
             self._speichern()
         return ergebnis
@@ -1569,6 +1576,21 @@ class Medikamente:
         self._letzte_pruefung = None  # Nachbestellen gleich neu prüfen
         return {"ok": True}
 
+    async def _dienst_urlaub(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Urlaubszeiten (ab 1.17.0): befristet andere Uhrzeiten je Tageszeit – speichern oder beenden."""
+        jetzt = dt_util.now()
+        aktion = str(p.get("aktion") or "speichern")
+        if aktion == "beenden":
+            fehler = L.urlaub_beenden(self.daten, p.get("id"), jetzt)
+            return {"ok": False, "fehler": fehler} if fehler else {"ok": True}
+        if aktion != "speichern":
+            return {"ok": False, "fehler": "Unbekannte Aktion (speichern, beenden)."}
+        u, fehler = L.urlaub_pruefen(p, self.daten, jetzt)
+        if fehler:
+            return {"ok": False, "fehler": fehler}
+        self.daten["urlaub"][u["id"]] = u
+        return {"ok": True, "id": u["id"], "von": u["von"], "bis": u["bis"]}
+
     async def _dienst_test_push(self, p: dict[str, Any]) -> dict[str, Any]:
         if not self._notify_dienste():
             return {"ok": False, "fehler": "Bitte zuerst ein Handy (Benachrichtigungsdienst) auswählen."}
@@ -1668,6 +1690,7 @@ class Medikamente:
             "artikel": artikel,
             "heute": heute,
             "wechsel": wechsel,
+            "urlaub": L.urlaub_liste(d, jetzt),
             "pruefen": sorted(d["pruefen"].values(), key=lambda x: x.get("z") or "", reverse=True),
             "buchungen": buchungen,
             "notify_dienste": [x for x in dienste if x not in ("send_message", "persistent_notification")],
@@ -1705,7 +1728,7 @@ class Medikamente:
             morgen = jetzt.date() + timedelta(days=1)
             spaeter = []
             for a in self._aktive():
-                spaeter += [zp for zp, _s in L.tag_termine(a, morgen, jetzt.tzinfo)]
+                spaeter += [zp for zp, _s in L.tag_termine(a, morgen, jetzt.tzinfo, self.daten)]
             naechste_zp = min(spaeter) if spaeter else None
         else:
             naechste_zp = L.zeitpunkt(naechste["zp"], jetzt.tzinfo)

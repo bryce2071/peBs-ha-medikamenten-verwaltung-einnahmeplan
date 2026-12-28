@@ -85,7 +85,7 @@ def test_plan_faellig_nichts_rueckwirkend():
     assert L.plan_faellig(a, {}, bis_vorher=None, jetzt=JETZT) == []
     morgen = zeit(8, 8, 1)
     faellig = L.plan_faellig(a, {}, bis_vorher=JETZT, jetzt=morgen)
-    assert [(k.split("|")[1:], m) for k, _z, m in faellig] == [(["2026-12-08", "08:00"], 1.0)]
+    assert [(k.split("|")[1:], s["menge"]) for k, _z, s in faellig] == [(["2026-12-08", "08:00"], 1.0)]
     # schon eingetragen: nicht noch einmal
     assert L.plan_faellig(a, {faellig[0][0]: {}}, bis_vorher=JETZT, jetzt=morgen) == []
 

@@ -1115,6 +1115,44 @@
           "description": "Document details."
         }
       }
+    },
+    "urlaub": {
+      "name": "Holiday times",
+      "description": "Temporarily different intake times per time of day and person. The intake plan itself stays unchanged.",
+      "fields": {
+        "aktion": {
+          "name": "Action",
+          "description": "speichern (save, default) or beenden (end). Running ones still apply today, planned ones are removed."
+        },
+        "id": {
+          "name": "ID",
+          "description": "Only for changing or ending existing holiday times."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Whose intakes (empty = items without a person)."
+        },
+        "von": {
+          "name": "From",
+          "description": "First day (empty = today)."
+        },
+        "bis": {
+          "name": "Until",
+          "description": "Last day with holiday times."
+        },
+        "tage": {
+          "name": "Days",
+          "description": "Instead of until: for this many days, including the first."
+        },
+        "zeiten": {
+          "name": "Times",
+          "description": "Per time of day (morgens, mittags, nachmittags, abends, nachts) the time of the first intake. Later ones keep their distance."
+        },
+        "schlafenszeit": {
+          "name": "Bedtime",
+          "description": "Bedtime in this period for the before-sleep rule (empty = as in the settings)."
+        }
+      }
     }
   }
 }

@@ -622,46 +622,263 @@ def plan_aktiv(a: dict[str, Any]) -> bool:
     return (a.get("verbrauch") or {}).get("art") == "plan" and not a.get("pausiert")
 
 
-def plan_termine(a: dict[str, Any], von: datetime, bis: datetime) -> list[tuple[datetime, dict[str, Any]]]:
-    """Einnahmen des Plans mit von < Zeitpunkt ≤ bis – mit Ab/Bis und Wochentagen."""
+# ---- Urlaubszeiten (ab 1.17.0): befristet andere Uhrzeiten je Tageszeit und Person, der Plan selbst bleibt
+# daten["urlaub"][id] = {id, person, von, bis, zeiten {morgens: "10:00"}, schlafenszeit, basis {Wochentag: {Tageszeit: Minuten}}}
+# Gerechnet wird je Einnahmetag von 4 Uhr bis 4 Uhr, in Minuten ab Mitternacht (0:30 Uhr = 1470).
+
+TAGESZEITEN = {"morgens": ("Morgens", 240, 660), "mittags": ("Mittags", 660, 840), "nachmittags": ("Nachmittags", 840, 1020),
+               "abends": ("Abends", 1020, 1320), "nachts": ("Nachts", 1320, 1680)}  # wie in der Karte
+TAGESWECHSEL_H = 4
+URLAUB_MAX_TAGE = 180
+URLAUB_BEHALTEN_TAGE = 40  # länger als NACHHOLEN_TAGE: vergangene Tage rechnen weiter mit ihren Uhrzeiten
+
+
+def _minuten(zeit: str) -> int:
+    h, mi = (int(x) for x in zeit.split(":"))
+    return h * 60 + mi + (1440 if h < TAGESWECHSEL_H else 0)
+
+
+def _tageszeit(minuten: int) -> str:
+    return next(k for k, (_t, von, bis) in TAGESZEITEN.items() if von <= minuten < bis)
+
+
+def einnahmetag(zp: datetime) -> date:
+    """Tag, zu dem ein Zeitpunkt gehört: bis 4 Uhr nachts noch der Tag davor."""
+    return zp.date() - timedelta(days=1) if zp.hour < TAGESWECHSEL_H else zp.date()
+
+
+def urlaub_am(daten: dict[str, Any] | None, person: str, tag: date) -> dict[str, Any] | None:
+    d = tag.isoformat()
+    return next((u for u in ((daten or {}).get("urlaub") or {}).values()
+                 if u["person"] == (person or "") and u["von"] <= d <= u["bis"]), None)
+
+
+def tag_plan(a: dict[str, Any], tag: date, u: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
+    """Einnahmen eines Einnahmetags: [{i, s, kal (Kalendertag laut Plan), min, neu}] und ob die Urlaubszeiten passen.
+    Die erste Einnahme einer Tageszeit (basis) rückt auf die Urlaubszeit, spätere behalten ihren Abstand dazu. Fielen
+    zwei Einnahmen eines Artikels zusammen oder vertauschten sie sich, gilt an diesem Tag der normale Plan."""
+    ab, ende = datum(a.get("ab")), datum(a.get("bis"))
+    aus: list[dict[str, Any]] = []
+    for i, s in enumerate(a["verbrauch"]["plan"]):
+        m = _minuten(s["zeit"])
+        kal = tag + timedelta(days=m // 1440)
+        if (ab is not None and kal < ab) or (ende is not None and kal > ende) or \
+                (s["tage"] and kal.weekday() not in s["tage"]):
+            continue
+        aus.append({"i": i, "s": s, "kal": kal, "min": m, "neu": m})
+    aus.sort(key=lambda x: x["min"])
+    if not u or not u.get("zeiten"):
+        return aus, True
+    basis = (u.get("basis") or {}).get(str(tag.weekday())) or {}
+    eigene: dict[str, int] = {}
+    for x in aus:
+        eigene.setdefault(_tageszeit(x["min"]), x["min"])
+    for x in aus:
+        tz = _tageszeit(x["min"])
+        if ziel := u["zeiten"].get(tz):
+            x["neu"] = _minuten(ziel) + x["min"] - basis.get(tz, eigene[tz])
+    passt = all(TAGESWECHSEL_H * 60 <= x["neu"] < 1440 + TAGESWECHSEL_H * 60 for x in aus) and \
+        all(y["neu"] > x["neu"] or y["min"] == x["min"] for x, y in zip(aus, aus[1:]))
+    if not passt:
+        for x in aus:
+            x["neu"] = x["min"]
+    return aus, passt
+
+
+def soll_zeit(soll: str) -> str:
+    return soll.split("|")[-1]
+
+
+def plan_termine(a: dict[str, Any], von: datetime, bis: datetime,
+                 daten: dict[str, Any] | None = None) -> list[tuple[datetime, dict[str, Any]]]:
+    """Einnahmen des Plans mit von < Zeitpunkt ≤ bis – mit Ab/Bis, Wochentagen und (mit daten) Urlaubszeiten.
+    Verschobene haben „soll“ = „Tag|HH:MM“ laut Plan. Eine schon eingetragene Einnahme behält ihre Uhrzeit, auch wenn
+    sich die Urlaubszeiten danach ändern – sonst käme sie am selben Tag doppelt."""
     if not plan_aktiv(a) or bis <= von:
         return []
     tz = bis.tzinfo
-    ab, ende = datum(a.get("ab")), datum(a.get("bis"))
-    tag, letzter = von.astimezone(tz).date(), bis.astimezone(tz).date()
+    einnahmen = (daten or {}).get("einnahmen") or {}
+    fest: dict[str, str] = {}
+    if (daten or {}).get("urlaub"):
+        for key, e in einnahmen.items():
+            if e.get("soll") and key.startswith(f"{a['id']}|"):
+                fest[e["soll"]] = key.split("|", 1)[1]
+    tag, letzter = von.astimezone(tz).date() - timedelta(days=1), bis.astimezone(tz).date()
     aus: list[tuple[datetime, dict[str, Any]]] = []
     while tag <= letzter:
-        if (ab is None or tag >= ab) and (ende is None or tag <= ende):
-            for s in a["verbrauch"]["plan"]:
-                if s["tage"] and tag.weekday() not in s["tage"]:
-                    continue
-                h, mi = (int(x) for x in s["zeit"].split(":"))
-                zp = datetime.combine(tag, time(h, mi), tzinfo=tz)
-                if von < zp <= bis:
-                    aus.append((zp, s))
+        for x in tag_plan(a, tag, urlaub_am(daten, a.get("person") or "", tag))[0]:
+            soll = f"{x['kal']:%Y-%m-%d}|{x['s']['zeit']}"
+            wann = f"{tag + timedelta(days=x['neu'] // 1440):%Y-%m-%d}|{x['neu'] // 60 % 24:02d}:{x['neu'] % 60:02d}"
+            if soll in fest:
+                wann = fest[soll]
+            elif wann != soll and not (einnahmen.get(f"{a['id']}|{soll}") or {"soll": "-"}).get("soll"):
+                wann = soll
+            t, uhr = wann.split("|")
+            zp = datetime.combine(date.fromisoformat(t), time(int(uhr[:2]), int(uhr[3:])), tzinfo=tz)
+            if von < zp <= bis:
+                aus.append((zp, x["s"] if wann == soll else x["s"] | {"soll": soll}))
         tag += timedelta(days=1)
     aus.sort(key=lambda x: x[0])
     return aus
 
 
-def plan_faellig(a: dict[str, Any], einnahmen: dict[str, Any], *, bis_vorher: datetime | None,
-                 jetzt: datetime) -> list[tuple[str, datetime, float]]:
-    """Seit dem letzten Lauf fällig gewordene Einnahmen ohne Eintrag (höchstens NACHHOLEN_TAGE zurück)."""
+def plan_faellig(a: dict[str, Any], einnahmen: dict[str, Any], *, bis_vorher: datetime | None, jetzt: datetime,
+                 daten: dict[str, Any] | None = None) -> list[tuple[str, datetime, dict[str, Any]]]:
+    """Seit dem letzten Lauf fällig gewordene Einnahmen ohne Eintrag (höchstens NACHHOLEN_TAGE zurück).
+    → [(Schlüssel, Zeitpunkt, Einnahme mit menge und ggf. soll)]"""
     tz = jetzt.tzinfo
     seit = zeitpunkt(a.get("plan_seit"), tz) or jetzt
     von = max(x for x in (seit, bis_vorher, jetzt - timedelta(days=NACHHOLEN_TAGE)) if x is not None)
     aus = []
-    for zp, s in plan_termine(a, von, jetzt):
+    for zp, s in plan_termine(a, von, jetzt, daten):
         key = einnahme_schluessel(a["id"], zp)
         if key not in einnahmen:
-            aus.append((key, zp, float(s["menge"])))
+            aus.append((key, zp, s))
     return aus
 
 
-def tag_termine(a: dict[str, Any], tag: date, tz: Any) -> list[tuple[datetime, dict[str, Any]]]:
+def tag_termine(a: dict[str, Any], tag: date, tz: Any,
+                daten: dict[str, Any] | None = None) -> list[tuple[datetime, dict[str, Any]]]:
     start = datetime.combine(tag, time(0, 0), tzinfo=tz) - timedelta(seconds=1)
     ende = datetime.combine(tag, time(23, 59), tzinfo=tz)
-    return plan_termine(a, start, ende)
+    return plan_termine(a, start, ende, daten)
+
+
+def _urlaub_artikel(daten: dict[str, Any], u: dict[str, Any]) -> list[dict[str, Any]]:
+    return [a for a in daten["artikel"].values() if plan_aktiv(a) and (a.get("person") or "") == u["person"]
+            and (not a.get("bis") or a["bis"] >= u["von"]) and (not a.get("ab") or a["ab"] <= u["bis"])]
+
+
+def _urlaub_basis(daten: dict[str, Any], u: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """Je Wochentag und Tageszeit die früheste Einnahme der Person – beim Speichern festgehalten, damit Pausieren oder
+    Bearbeiten eines Artikels die Uhrzeiten der anderen nicht verschiebt."""
+    aus: dict[str, dict[str, int]] = {}
+    for a in _urlaub_artikel(daten, u):
+        for s in a["verbrauch"]["plan"]:
+            m = _minuten(s["zeit"])
+            for wt in s["tage"] or range(7):
+                tag = aus.setdefault(str((wt - m // 1440) % 7), {})
+                tz = _tageszeit(m)
+                tag[tz] = min(tag.get(tz, m), m)
+    return aus
+
+
+def _offene_termine(a: dict[str, Any], daten: dict[str, Any], jetzt: datetime) -> dict[str, tuple[datetime, str]]:
+    """Einnahmen des laufenden Einnahmetags ohne Eintrag: soll → (Zeitpunkt, Schlüssel)."""
+    tag = einnahmetag(jetzt)
+    start = datetime.combine(tag, time(TAGESWECHSEL_H, 0), tzinfo=jetzt.tzinfo) - timedelta(seconds=1)
+    aus = {}
+    for zp, s in plan_termine(a, start, start + timedelta(days=1), daten):
+        key = einnahme_schluessel(a["id"], zp)
+        if (daten["einnahmen"].get(key) or {"soll": "-"}).get("soll") != s.get("soll"):
+            aus[s.get("soll") or key.split("|", 1)[1]] = (zp, key)
+    return aus
+
+
+def urlaub_pruefen(p: dict[str, Any], daten: dict[str, Any], jetzt: datetime) -> tuple[dict[str, Any], str]:
+    """Eingabe (id zum Ändern, person, von, bis oder tage, zeiten, schlafenszeit) prüfen. → (Eintrag, Fehler)"""
+    heute = einnahmetag(jetzt)
+    alt = daten["urlaub"].get(str(p.get("id") or ""))
+    if p.get("id") and (alt is None or alt["bis"] < heute.isoformat()):
+        return {}, "Diese Urlaubszeiten gibt es nicht mehr."
+    person = alt["person"] if alt else str(p.get("person") or "").strip().removeprefix("-")
+    if alt and alt["von"] <= heute.isoformat():
+        von = date.fromisoformat(alt["von"])  # läuft schon: Beginn bleibt
+    else:
+        von = datum(p.get("von")) if p.get("von") else heute
+        if von is None or von < heute:
+            return {}, "Ab: bitte heute oder einen späteren Tag eintragen."
+    if p.get("tage") not in (None, ""):
+        tage = zahl(p["tage"], minimum=1, maximum=URLAUB_MAX_TAGE)
+        if tage is None or tage != int(tage):
+            return {}, f"Tage: bitte eine ganze Zahl von 1 bis {URLAUB_MAX_TAGE}."
+        bis = von + timedelta(days=int(tage) - 1)
+    else:
+        bis = datum(p.get("bis"))
+        if bis is None:
+            return {}, "Bitte ein Datum bei „bis“ oder die Zahl der Tage eintragen."
+    if bis < max(von, heute):
+        return {}, "„bis“ liegt vor dem Beginn." if bis < von else "„bis“ liegt in der Vergangenheit."
+    if (bis - von).days >= URLAUB_MAX_TAGE:
+        return {}, f"Höchstens {URLAUB_MAX_TAGE} Tage."
+    zeiten: dict[str, str] = {}
+    roh = p.get("zeiten") if isinstance(p.get("zeiten"), dict) else {}
+    for k, wert in roh.items():
+        if k not in TAGESZEITEN:
+            return {}, f"Unbekannte Tageszeit „{txt(k, 20)}“."
+        if not str(wert or "").strip():
+            continue
+        z = zeit_lesen(wert)
+        if not z:
+            return {}, f"{TAGESZEITEN[k][0]}: bitte eine Uhrzeit wie 10:00."
+        if _minuten(z) >= 1440 and k not in ("abends", "nachts"):
+            return {}, f"{TAGESZEITEN[k][0]}: bitte eine Uhrzeit ab 04:00."
+        zeiten[k] = z
+    schlaf = zeit_lesen(p.get("schlafenszeit")) if p.get("schlafenszeit") else ""
+    if p.get("schlafenszeit") and not schlaf:
+        return {}, "Schlafengehen: bitte eine Uhrzeit wie 01:00."
+    if not zeiten:
+        return {}, "Bitte mindestens eine Uhrzeit eintragen."
+    u = {"id": alt["id"] if alt else neue_id("u"), "person": person, "von": von.isoformat(), "bis": bis.isoformat(),
+         "zeiten": zeiten, "schlafenszeit": schlaf}
+    if any(x["id"] != u["id"] and x["person"] == person and x["von"] <= u["bis"] and u["von"] <= x["bis"]
+           for x in daten["urlaub"].values()):
+        return {}, "In diesem Zeitraum gibt es schon andere Urlaubszeiten."
+    if not _urlaub_artikel(daten, u):
+        return {}, "Für diese Person gibt es keinen Artikel mit Einnahmeplan."
+    u["basis"] = _urlaub_basis(daten, u)
+    danach = {**daten, "urlaub": {**daten["urlaub"], u["id"]: u}}
+    for a in _urlaub_artikel(daten, u):
+        tag = max(von, heute)
+        while tag <= min(bis, max(von, heute) + timedelta(days=6)):
+            if not tag_plan(a, tag, u)[1]:
+                return {}, (f"{a['name']}: Mit diesen Uhrzeiten fielen Einnahmen zusammen, vertauschten sich oder lägen "
+                            "nach 4 Uhr nachts. Bitte die Uhrzeiten anpassen.")
+            tag += timedelta(days=1)
+        neu = _offene_termine(a, danach, jetzt)
+        for soll, (zp, _key) in _offene_termine(a, daten, jetzt).items():
+            if zp > jetzt and (soll not in neu or neu[soll][0] <= jetzt):
+                return {}, (f"{a['name']} (sonst {soll_zeit(soll)} Uhr) läge heute auf einer Uhrzeit, die schon vorbei "
+                            "ist. Bitte später legen oder erst ab morgen beginnen.")
+    return u, ""
+
+
+def urlaub_beenden(daten: dict[str, Any], kennung: Any, jetzt: datetime) -> str:
+    """Geplante entfernen; laufende gelten noch heute, ab morgen der normale Plan (so fällt heute nichts aus). → Fehler"""
+    heute = einnahmetag(jetzt).isoformat()
+    u = daten["urlaub"].get(str(kennung or ""))
+    if u is None or u["bis"] < heute:
+        return "Diese Urlaubszeiten gibt es nicht mehr."
+    if u["von"] > heute:
+        daten["urlaub"].pop(u["id"])
+    else:
+        u["bis"] = heute
+    return ""
+
+
+def urlaub_liste(daten: dict[str, Any], jetzt: datetime) -> list[dict[str, Any]]:
+    """Laufende und geplante Urlaubszeiten für die Karte; je Artikel und Plan-Zeile die Uhrzeiten im Urlaub."""
+    heute = einnahmetag(jetzt)
+    aus = []
+    for u in sorted(daten["urlaub"].values(), key=lambda x: x["von"]):
+        if u["bis"] < heute.isoformat():
+            continue
+        ab = max(date.fromisoformat(u["von"]), heute)
+        zeilen: dict[str, dict[str, list[str]]] = {}
+        konflikt = []
+        for a in _urlaub_artikel(daten, u):
+            for n in range(min(7, (date.fromisoformat(u["bis"]) - ab).days + 1)):
+                liste, passt = tag_plan(a, ab + timedelta(days=n), u)
+                if not passt and a["name"] not in konflikt:
+                    konflikt.append(a["name"])
+                for x in liste:
+                    uhr = f"{x['neu'] // 60 % 24:02d}:{x['neu'] % 60:02d}"
+                    z = zeilen.setdefault(a["id"], {}).setdefault(str(x["i"]), [])
+                    if uhr not in z:
+                        z.append(uhr)
+        aus.append({k: u[k] for k in ("id", "person", "von", "bis", "zeiten", "schlafenszeit")} |
+                   {"laeuft": u["von"] <= heute.isoformat(), "zeilen": zeilen, "konflikt": konflikt})
+    return aus
 
 
 # ---------------------------------------------------------------- Abstandsregeln (ab 1.10.0)
@@ -947,12 +1164,15 @@ def tagesverbrauch(a: dict[str, Any], *, jetzt: datetime, sensorwert: Any = None
     return (rate, "verlauf") if rate else (None, "")
 
 
-def _plan_leer_am(a: dict[str, Any], bestand: float, jetzt: datetime) -> date | None:
+def _plan_leer_am(a: dict[str, Any], bestand: float, jetzt: datetime,
+                  daten: dict[str, Any] | None = None) -> date | None:
     """Erster Tag, dessen Einnahmen der Vorrat nicht mehr ganz deckt; None = reicht bis zum Planende."""
     v = a["verbrauch"]
     heute = jetzt.date()
     ab, ende = datum(a.get("ab")), datum(a.get("bis"))
     rest = bestand
+    verschoben = {s["soll"]: zp for zp, s in plan_termine(a, jetzt - timedelta(days=1), jetzt + timedelta(days=2), daten)
+                  if s.get("soll")} if daten else {}
     for i in range(MAX_VORAUS_TAGE + 1):
         tag = heute + timedelta(days=i)
         if ende is not None and tag > ende:
@@ -964,7 +1184,9 @@ def _plan_leer_am(a: dict[str, Any], bestand: float, jetzt: datetime) -> date | 
             if s["tage"] and tag.weekday() not in s["tage"]:
                 continue
             h, mi = (int(x) for x in s["zeit"].split(":"))
-            if i == 0 and time(h, mi) <= jetzt.time().replace(second=0, microsecond=0):
+            wann = verschoben.get(f"{tag:%Y-%m-%d}|{s['zeit']}")  # Urlaubszeiten: heute zählt, was noch kommt
+            if i == 0 and (wann <= jetzt if wann else
+                           time(h, mi) <= jetzt.time().replace(second=0, microsecond=0)):
                 continue
             bedarf += float(s["menge"])
         if bedarf <= 0:
@@ -977,7 +1199,8 @@ def _plan_leer_am(a: dict[str, Any], bestand: float, jetzt: datetime) -> date | 
 
 def reichweite(a: dict[str, Any], *, jetzt: datetime, bestand: float | None = None, sensorwert: Any = None,
                ende: datetime | None = None, buchungen: list[dict[str, Any]] | None = None,
-               vorlauf: int = STANDARD_VORLAUF, knapp: int = STANDARD_KNAPP) -> dict[str, Any]:
+               vorlauf: int = STANDARD_VORLAUF, knapp: int = STANDARD_KNAPP,
+               daten: dict[str, Any] | None = None) -> dict[str, Any]:
     """Wie lange reicht der Vorrat, ab wann nachbestellen, Stand (ok, nachbestellen, knapp, leer, unbekannt,
     pausiert, beendet) und ein kurzer Text."""
     heute = jetzt.date()
@@ -997,7 +1220,7 @@ def reichweite(a: dict[str, Any], *, jetzt: datetime, bestand: float | None = No
     reicht_bis: date | None = None
     bis_planende = False
     if art == "plan" and pro_tag:
-        leer_am = _plan_leer_am(a, b, jetzt)
+        leer_am = _plan_leer_am(a, b, jetzt, daten)
         if leer_am is None:
             bis_planende = True
         else:
@@ -1574,7 +1797,7 @@ def antwort_werte(text: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------- Heute
 
 def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt: datetime,
-                regeln: Any = None) -> list[dict[str, Any]]:
+                regeln: Any = None, daten: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Einnahmen von heute (geplant, erledigt) und von gestern, die noch nicht bestätigt sind.
     regeln(a, zp) → regel(): dann mit verschobener Zeit (zp) und Hinweis, solange die Einnahme nicht beantwortet ist."""
     tz = jetzt.tzinfo
@@ -1585,7 +1808,7 @@ def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt:
             continue
         seit = zeitpunkt(a.get("plan_seit"), tz)
         for tag in (gestern, heute):
-            for zp, s in tag_termine(a, tag, tz):
+            for zp, s in tag_termine(a, tag, tz, daten):
                 key = einnahme_schluessel(a["id"], zp)
                 e = einnahmen.get(key) or {}
                 if not e and seit is not None and zp <= seit:
@@ -1600,7 +1823,7 @@ def heute_liste(artikel: list[dict[str, Any]], einnahmen: dict[str, Any], jetzt:
                     continue
                 aus.append({"key": key, "artikel": a["id"], "zeit": zp.strftime("%H:%M"), "datum": tag.isoformat(),
                             "zp": iso(wann), "menge": float(e.get("menge") or s["menge"]), "status": status,
-                            "hinweis": hinweis,
+                            "hinweis": hinweis, "sonst": soll_zeit(s["soll"]) if s.get("soll") else "",
                             "person": a.get("person") or "", "gruppe": gruppe_schluessel(zp, a.get("person") or ""),
                             "erinnern": e.get("erinnern") or "", "um": e.get("um") or "",
                             "um_art": e.get("um_art") or "", "grund": e.get("grund") or a.get("grund") or ""})
@@ -1684,6 +1907,10 @@ def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
         -BUCHUNGEN_MAX:]
     behalten = {id(b) for b in lang + kurz}
     daten["buchungen"] = [b for b in daten["buchungen"] if id(b) in behalten]
+    urlaub = daten.get("urlaub") or {}
+    alt_urlaub = (jetzt - timedelta(days=URLAUB_BEHALTEN_TAGE)).date().isoformat()
+    for k in [k for k, u in urlaub.items() if u["bis"] < alt_urlaub]:
+        urlaub.pop(k, None)
     alt = jetzt - timedelta(days=200)
     for k in [k for k, v in daten["gemeldet"].items() if (zeitpunkt(v, tz) or jetzt) < alt]:
         daten["gemeldet"].pop(k, None)

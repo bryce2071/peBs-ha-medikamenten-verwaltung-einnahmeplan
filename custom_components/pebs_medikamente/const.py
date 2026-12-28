@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.16.0"
+VERSION = "1.17.0"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"
@@ -41,6 +41,7 @@ DIENST_SCAN = "scan"
 DIENST_RUECKGAENGIG = "rueckgaengig"
 DIENST_EINSTELLUNGEN = "einstellungen"
 DIENST_TEST_PUSH = "test_push"
+DIENST_URLAUB = "urlaub"  # Urlaubszeiten: befristet andere Einnahmezeiten (ab 1.17.0)
 DIENST_LISTE = "liste"
 DIENST_PROTOKOLL = "protokoll"  # Einnahmen mit Uhrzeit und Grund (ab 1.9.0)
 DIENST_CLAUDE_ANTWORT = "claude_antwort"  # peBs Assistent: Antwort zu einer nachgeschlagenen PZN (ab 1.4.0)
@@ -50,7 +51,7 @@ DIENST_ASSISTENT_ENTSCHEIDEN = "assistent_entscheiden"
 DIENST_VERBUND_KORREKTUR = "verbund_korrektur"  # ab 1.12.0: Dokument im peBs Assistenten zurücknehmen
 DIENSTE = (DIENST_ARTIKEL, DIENST_BUCHEN, DIENST_EINNAHME, DIENST_WECHSEL, DIENST_BESTELLT, DIENST_REZEPT,
            DIENST_PRUEFEN, DIENST_SCAN, DIENST_RUECKGAENGIG, DIENST_EINSTELLUNGEN, DIENST_TEST_PUSH, DIENST_LISTE,
-           DIENST_PROTOKOLL,
+           DIENST_PROTOKOLL, DIENST_URLAUB,
            DIENST_CLAUDE_ANTWORT, DIENST_PACKUNG, DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN,
            DIENST_VERBUND_KORREKTUR)
 NUR_ANTWORT = (DIENST_SCAN, DIENST_LISTE, DIENST_PROTOKOLL, DIENST_ASSISTENT_OFFEN)

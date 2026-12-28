@@ -289,6 +289,42 @@ rueckgaengig:
       required: true
       selector:
         text:
+urlaub:
+  fields:
+    aktion:
+      default: speichern
+      example: speichern
+      selector:
+        text:
+    id:
+      selector:
+        text:
+    person:
+      example: person.max
+      selector:
+        entity:
+          domain: person
+    von:
+      selector:
+        date:
+    bis:
+      selector:
+        date:
+    tage:
+      selector:
+        number:
+          min: 1
+          max: 180
+          mode: box
+    zeiten:
+      example: '{"morgens": "10:00", "mittags": "16:00"}'
+      selector:
+        object:
+    schlafenszeit:
+      example: "01:00"
+      selector:
+        text:
+
 einstellungen:
   fields:
     notify:
