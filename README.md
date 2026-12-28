@@ -52,7 +52,7 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 - **Bestand buchen**: Zugang (Packungen × Packungsgröße oder Menge, mit Verfall), Gezählt (genaue Zahl – die Differenz
   wird gebucht), Verbraucht, Wechsel. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen. Der Verlauf zeigt alle
   Buchungen der letzten 400 Tage.
-- **Rezepte** (mit [peBs Assistent](https://github.com/bryce2071/peBs-Assistent) ab 1.40.0): Wird ein Rezept dort als
+- **Rezepte** (mit [peBs Assistent](https://github.com/bryce2071/peBs-ha-assistent) ab 1.40.0): Wird ein Rezept dort als
   eingelöst markiert, ruft der Assistent den Dienst `pebs_medikamente.rezept` auf. Passt es sicher zu einem Artikel
   (PZN, oder Name mit gleicher Stärke – bei „für …“ der Person mit diesem Vornamen) und ist die Menge klar
   („3 x 100 St“, „N3“ = eine Packung, „5x3 ml“ = 1500 IE bei U100), wird gebucht; sonst steht es in der Karte unter
@@ -79,7 +79,7 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 - **Bestand aus Sensor**: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die
   Dexcom-Sensoren (`sensor.dexcom_bestand`). Dann zeigt die Karte ihn nur an; gebucht wird dort.
 - **Dexcom-Sensoren** (ab 1.1.0, früher die Integration
-  [peBs Dexcom Sensorbestand](https://github.com/bryce2071/peBs-dexcom_auto_inventory_management_via_mailaccount)):
+  [peBs Dexcom Sensorbestand](https://github.com/bryce2071/peBs-ha-dexcom-lieferungen-mailauswertung)):
   Bestand je Modell, aktueller Sensor mit Restzeit, Sensorwechsel per Etikett-Foto oder aus der CGM-Integration,
   Lieferungen, Versand und DHL aus den Mails (eigenes Postfach oder über den peBs Assistenten), G6-Transmitter,
   Reklamationen und vorzeitig beendete Sensoren. Reiter **Sensoren** in der Karte, dazu wie bisher die Karte
@@ -110,7 +110,7 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 
 - Home Assistant 2025.6 oder neuer.
 - Für Push mit Knöpfen: die Home-Assistant-App auf dem Handy (`notify.mobile_app_…`).
-- Optional: [peBs Assistent](https://github.com/bryce2071/peBs-Assistent) für Rezepte und „Claude nachschlagen“.
+- Optional: [peBs Assistent](https://github.com/bryce2071/peBs-ha-assistent) für Rezepte und „Claude nachschlagen“.
 
 ## Installation
 

@@ -41,7 +41,7 @@
 - Daten, die nur im Speicher stehen: `stand.plan_bis` und `sensor_tage` werden nicht bei jedem Takt gespeichert (der Takt
   holt nach einem Neustart nach; doppelt gebucht wird nichts, weil jede Einnahme einen Eintrag in `einnahmen` hat).
   `NACHHOLEN_TAGE` muss kleiner bleiben als `EINNAHMEN_TAGE`.
-- peBs Assistent (Repo peBs-Assistent): Der Assistent ruft bei jedem Wechsel eines Rezepts auf „eingelöst“ bzw. zurück
+- peBs Assistent (Repo peBs-ha-assistent): Der Assistent ruft bei jedem Wechsel eines Rezepts auf „eingelöst“ bzw. zurück
   auf „offen“ den Dienst `pebs_medikamente.rezept` auf (id, status, medikament, menge, fuer, pzn, art) und zeigt den
   `text` der Antwort am Rezept. Ändern sich Dienst, Felder oder Antwort, dort (`kern.py`, `_rezept_weitergeben`)
   mitziehen. Die Karte liest offene Rezepte aus `sensor.pebs_assistent_rezepte` (Attribut `rezepte`) und fragt Claude
@@ -110,7 +110,7 @@
   Tests: `tests/test_wiederholen.py`.
 - `tests/ha_attrappe.py` bildet die genutzten Home-Assistant-Schnittstellen nach (Kopie aus peBs Assistent, angepasst).
 - Dexcom-Teil ab 1.1.0 (`dexcom/`, früher die Integration peBs Dexcom Sensorbestand, Repo
-  peBs-dexcom_auto_inventory_management_via_mailaccount, Domain `dexcom_bestand`): `logik.py`, `mail.py`, `speicher.py`
+  peBs-ha-dexcom-lieferungen-mailauswertung, Domain `dexcom_bestand`): `logik.py`, `mail.py`, `speicher.py`
   und `kern.py` (Klasse `DexcomKern`) waren unveränderte Kopien von dort (Stand 1.10.1); das alte Repo wird nicht
   weiterentwickelt (Hinweis oben in dessen README/CLAUDE.md), Änderungen nur noch hier; `const.py` und `einrichtung.py` (Optionen) sind angepasst. `teil.py`
   (`DexcomTeil`, am Kern als `kern.dexcom`): Solange ein Eintrag `dexcom_bestand` existiert (auch deaktiviert – seine
@@ -198,7 +198,7 @@
 
 ## Korrigieren aus dem peBs Assistenten (ab 1.12.0)
 
-- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-Assistent, Punkt 9; `aktion` stand | weg | zurueck |
+- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-ha-assistent, Punkt 9; `aktion` stand | weg | zurueck |
   aendern | annehmen, `paperless_id`/`dokument`, `id`, `wert`). „Keine Packung“ verwirft ein Packungsfoto und nimmt eine daraus gebuchte Menge zurück (7 Tage lang). Code: `kern._dienst_verbund_korrektur`; `packungen[…].buchung` merkt die Buchung.
   Die Karte des Assistenten zeigt die Knöpfe unter „Verarbeitet und weitergeleitet an“ – ändern sich Felder, dort mitziehen.
 
@@ -211,7 +211,7 @@
     (nebeneinander, am Handy untereinander). Nur dann eine Aufgabe.
   - Anderes Datum, anderer Betrag, andere Nummer oder eine andere Person im Haushalt: kein Doppel, keine Frage.
 - Dokumente (Paperless, Synology Drive) prüft und löscht nur peBs Assistent; hier geht es um die eigenen Einträge.
-  Vorbild: Repo peBs-Assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
+  Vorbild: Repo peBs-ha-assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
   `_dubletteFrageHtml` (dort in der CLAUDE.md: „Dubletten ab“).
 - Diese Regel ist hier nur festgehalten. Was es in dieser Integration schon gegen Doppeltes gibt, steht oben; bei der
   nächsten passenden Änderung angleichen. Verlangt eine Regel oben ausdrücklich ein OK vor dem Löschen, vorher fragen.
