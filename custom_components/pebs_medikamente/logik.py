@@ -624,6 +624,7 @@ def plan_aktiv(a: dict[str, Any]) -> bool:
 
 # ---- Urlaubszeiten (ab 1.17.0): befristet andere Uhrzeiten je Tageszeit und Person, der Plan selbst bleibt
 # daten["urlaub"][id] = {id, person, von, bis, zeiten {morgens: "10:00"}, schlafenszeit, basis {Wochentag: {Tageszeit: Minuten}}}
+# „von“ darf zurückliegen (ab 1.17.1), umgerechnet wird erst ab „ab“ (Tag des Eintragens): Vergangenes bleibt, wie es war.
 # Gerechnet wird je Einnahmetag von 4 Uhr bis 4 Uhr, in Minuten ab Mitternacht (0:30 Uhr = 1470).
 
 TAGESZEITEN = {"morgens": ("Morgens", 240, 660), "mittags": ("Mittags", 660, 840), "nachmittags": ("Nachmittags", 840, 1020),
@@ -647,10 +648,15 @@ def einnahmetag(zp: datetime) -> date:
     return zp.date() - timedelta(days=1) if zp.hour < TAGESWECHSEL_H else zp.date()
 
 
+def urlaub_ab(u: dict[str, Any]) -> str:
+    """Erster Tag, an dem die Urlaubszeiten wirklich umrechnen (Einträge vor 1.17.1: der Beginn)."""
+    return u.get("ab") or u["von"]
+
+
 def urlaub_am(daten: dict[str, Any] | None, person: str, tag: date) -> dict[str, Any] | None:
     d = tag.isoformat()
     return next((u for u in ((daten or {}).get("urlaub") or {}).values()
-                 if u["person"] == (person or "") and u["von"] <= d <= u["bis"]), None)
+                 if u["person"] == (person or "") and urlaub_ab(u) <= d <= u["bis"]), None)
 
 
 def tag_plan(a: dict[str, Any], tag: date, u: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
@@ -746,7 +752,7 @@ def tag_termine(a: dict[str, Any], tag: date, tz: Any,
 
 def _urlaub_artikel(daten: dict[str, Any], u: dict[str, Any]) -> list[dict[str, Any]]:
     return [a for a in daten["artikel"].values() if plan_aktiv(a) and (a.get("person") or "") == u["person"]
-            and (not a.get("bis") or a["bis"] >= u["von"]) and (not a.get("ab") or a["ab"] <= u["bis"])]
+            and (not a.get("bis") or a["bis"] >= urlaub_ab(u)) and (not a.get("ab") or a["ab"] <= u["bis"])]
 
 
 def _urlaub_basis(daten: dict[str, Any], u: dict[str, Any]) -> dict[str, dict[str, int]]:
@@ -782,12 +788,16 @@ def urlaub_pruefen(p: dict[str, Any], daten: dict[str, Any], jetzt: datetime) ->
     if p.get("id") and (alt is None or alt["bis"] < heute.isoformat()):
         return {}, "Diese Urlaubszeiten gibt es nicht mehr."
     person = alt["person"] if alt else str(p.get("person") or "").strip().removeprefix("-")
-    if alt and alt["von"] <= heute.isoformat():
-        von = date.fromisoformat(alt["von"])  # läuft schon: Beginn bleibt
+    laeuft = alt is not None and alt["von"] <= heute.isoformat()
+    von = datum(p.get("von")) if p.get("von") else date.fromisoformat(alt["von"]) if laeuft else heute
+    if von is None:
+        return {}, "Ab: bitte ein Datum eintragen."
+    if laeuft:  # umgerechnet wird schon: Der Beginn darf nur noch davor liegen
+        ab = date.fromisoformat(urlaub_ab(alt))
+        if von > ab:
+            return {}, f"Ab: Die Urlaubszeiten gelten schon seit {ab:%d.%m.%Y}, der Beginn kann nicht später liegen."
     else:
-        von = datum(p.get("von")) if p.get("von") else heute
-        if von is None or von < heute:
-            return {}, "Ab: bitte heute oder einen späteren Tag eintragen."
+        ab = max(von, heute)
     if p.get("tage") not in (None, ""):
         tage = zahl(p["tage"], minimum=1, maximum=URLAUB_MAX_TAGE)
         if tage is None or tage != int(tage):
@@ -819,7 +829,8 @@ def urlaub_pruefen(p: dict[str, Any], daten: dict[str, Any], jetzt: datetime) ->
         return {}, "Schlafengehen: bitte eine Uhrzeit wie 01:00."
     if not zeiten:
         return {}, "Bitte mindestens eine Uhrzeit eintragen."
-    u = {"id": alt["id"] if alt else neue_id("u"), "person": person, "von": von.isoformat(), "bis": bis.isoformat(),
+    u = {"id": alt["id"] if alt else neue_id("u"), "person": person, "von": von.isoformat(), "ab": ab.isoformat(),
+         "bis": bis.isoformat(),
          "zeiten": zeiten, "schlafenszeit": schlaf}
     if any(x["id"] != u["id"] and x["person"] == person and x["von"] <= u["bis"] and u["von"] <= x["bis"]
            for x in daten["urlaub"].values()):

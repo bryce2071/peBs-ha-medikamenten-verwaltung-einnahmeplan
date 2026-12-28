@@ -1134,7 +1134,7 @@
         },
         "von": {
           "name": "From",
-          "description": "First day (empty = today)."
+          "description": "First day (empty = today), may be in the past. Past intakes stay unchanged."
         },
         "bis": {
           "name": "Until",

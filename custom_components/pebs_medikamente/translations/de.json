@@ -1134,7 +1134,7 @@
         },
         "von": {
           "name": "Ab",
-          "description": "Erster Tag (leer = heute)."
+          "description": "Erster Tag (leer = heute), darf zurückliegen. Vergangene Einnahmen bleiben unverändert."
         },
         "bis": {
           "name": "Bis",

@@ -93,6 +93,9 @@
   verloren: eingetragene Einnahmen behalten ihre Uhrzeit (`plan_termine`, `fest`), Speichern lehnt ab, was heute schon vorbei
   wäre oder zusammenfiele, „beenden“ wirkt erst ab dem nächsten Tag, vergangene Einträge bleiben `URLAUB_BEHALTEN_TAGE`.
   `plan_termine`, `tag_termine`, `plan_faellig`, `heute_liste` und `reichweite` deshalb immer mit `daten` aufrufen.
+  Ab 1.17.1 darf `von` zurückliegen (Wunsch des Nutzers vom 29.12.2026: Urlaubsbeginn richtig eintragen, auch über „Ändern“):
+  `von` ist dann nur Angabe, umgerechnet wird ab `ab` (`urlaub_ab`, Tag des Eintragens) – sonst könnten vergangene Einnahmen
+  neu entstehen und abgebucht werden. Tage bei „Für … Tage“ zählen ab `von`.
   Tageszeiten stehen in `logik.TAGESZEITEN` und in der Karte – gleich halten. Tests: `tests/test_urlaub.py`.
 - Farbige Tageszeiten im Einnahmeplan ab 1.8.3 (Wunsch des Nutzers): Klasse `p-tag` an den Blöcken aus `block` in
   `_planHtml`; Überschrift mit Einnahmen kräftig (26 % `--akzent`), ohne Einnahme (`p-leer`) deutlich blasser (7 %).

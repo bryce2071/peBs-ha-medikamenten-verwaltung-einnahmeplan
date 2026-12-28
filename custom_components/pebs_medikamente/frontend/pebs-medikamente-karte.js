@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.17.0";
+const VERSION = "1.17.1";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3181,7 +3181,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     return zeiten.join(" · ");
   }
 
-  _urlaubRaum(u) { return u.laeuft ? `noch bis ${datumText(u.bis)}` : u.von === u.bis ? `nur ${datumText(u.von)}` : `ab ${datumText(u.von)} bis ${datumText(u.bis)}`; }
+  _urlaubRaum(u) { return u.laeuft ? `seit ${datumText(u.von)}, noch bis ${datumText(u.bis)}` : u.von === u.bis ? `nur ${datumText(u.von)}` : `ab ${datumText(u.von)} bis ${datumText(u.bis)}`; }
 
   _urlaubEnde(u) {
     const tage = Number(u.tage);
@@ -3209,10 +3209,10 @@ class PebsMedikamenteKarte extends HTMLElement {
     }).join("");
     const art = (w, text) => `<button class="${f.art === w ? "an" : ""}" aria-pressed="${f.art === w}" data-aktion="urlaub-art" data-wert="${w}">${text}</button>`;
     return `${html}<div class="p-form u-form" data-anker="uf:${esc(k)}"><div class="unterkopf"><ha-icon icon="mdi:beach"></ha-icon> Urlaubszeiten</div>
-      ${f.laeuft ? `<div class="dezent">läuft seit ${esc(datumText(f.von))}</div>` : `<label><span class="u-tz">Ab</span><input class="feld" type="date" data-feld="u:von" min="${heuteIso()}" value="${esc(f.von)}"></label>`}
+      <label><span class="u-tz">Ab<small>auch rückwirkend</small></span><input class="feld" type="date" data-feld="u:von" value="${esc(f.von)}"></label>
       <div class="p-wahl" role="group" aria-label="Wie lange">${art("bis", "Bis Datum")}${art("tage", "Für … Tage")}</div>
-      ${f.art === "bis" ? `<label><span class="u-tz">Bis einschließlich</span><input class="feld" type="date" data-feld="u:bis" min="${esc(f.von)}" value="${esc(f.bis)}"></label>`
-        : `<label><span class="u-tz">Tage${f.laeuft ? "<small>ab dem ersten Tag</small>" : ""}</span><input class="feld u-tage" type="number" inputmode="numeric" min="1" max="180" data-feld="u:tage" value="${esc(f.tage)}"><span class="u-ende">${esc(this._urlaubEnde(f))}</span></label>`}
+      ${f.art === "bis" ? `<label><span class="u-tz">Bis einschließlich</span><input class="feld" type="date" data-feld="u:bis" min="${esc(f.von > heuteIso() ? f.von : heuteIso())}" value="${esc(f.bis)}"></label>`
+        : `<label><span class="u-tz">Tage<small>ab dem ersten Tag</small></span><input class="feld u-tage" type="number" inputmode="numeric" min="1" max="180" data-feld="u:tage" value="${esc(f.tage)}"><span class="u-ende">${esc(this._urlaubEnde(f))}</span></label>`}
       ${zeilen}
       <label><ha-icon icon="mdi:bed-outline"></ha-icon><span class="u-tz">Schlafengehen<small>sonst ${esc(this._d.einstellungen.schlafenszeit || "23:00")}</small></span><input class="feld p-zeitfeld" type="time" data-feld="u:schlaf" value="${esc(f.schlaf)}"></label>
       <div class="dezent">Leere Felder bleiben wie im Plan. Stehen zu einer Tageszeit mehrere Uhrzeiten, gilt deine für die erste, die anderen behalten ihren Abstand.</div>
@@ -3270,7 +3270,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     return html + this._hilfe("plan", "So funktioniert's", [
       `<b>Urlaubszeiten (neu in 1.17):</b> Stehst du eine Weile später auf, tippe oben auf <b>Urlaubszeiten</b>: Beginn wählen, dann <b>Bis Datum</b> oder <b>Für … Tage</b>, und je Tageszeit die neue Uhrzeit eintragen. Danach gilt von selbst wieder der normale Plan. Erinnerung, Abbuchung und „Heute“ richten sich danach, der Plan hier bleibt unverändert; neben jeder Einnahme steht „Urlaub 10:00“.`,
-      `Urlaubszeiten gelten an allen Wochentagen und je Person. Stehen morgens 07:00 und 07:30 im Plan und du trägst 10:00 ein, werden daraus 10:00 und 10:30. <b>Schlafengehen</b> gilt in dieser Zeit für die Regel „Vor dem Schlafen“. Was heute schon fällig war, bleibt, wie es ist. „Ab morgen wieder normal“ beendet sie früher. Ob ein Medikament so verschoben werden darf, weiß die Karte nicht – im Zweifel in der Apotheke fragen.`,
+      `Urlaubszeiten gelten an allen Wochentagen und je Person. Stehen morgens 07:00 und 07:30 im Plan und du trägst 10:00 ein, werden daraus 10:00 und 10:30. <b>Schlafengehen</b> gilt in dieser Zeit für die Regel „Vor dem Schlafen“. Was heute schon fällig war, bleibt, wie es ist. Der Beginn darf auch zurückliegen (neu in 1.17.1), auch nachträglich über „Ändern“: Vergangene Einnahmen, Verlauf und Bestand ändern sich dadurch nicht, die neuen Uhrzeiten gelten ab dem Tag des Eintragens. „Ab morgen wieder normal“ beendet sie früher. Ob ein Medikament so verschoben werden darf, weiß die Karte nicht – im Zweifel in der Apotheke fragen.`,
       `<b>Abstandsregeln (neu in 1.10):</b> Der <b>Stift</b> öffnet den Artikel. Unter den Uhrzeiten stehen „Mindestabstand“ (Stunden nach der vorigen Einnahme desselben Wirkstoffs) und „Vor dem Schlafen“. Der Plan hier bleibt, wie er ist. Verschoben oder zum Auslassen empfohlen wird nur der einzelne Tag im Reiter „Heute“, in der Nachricht und in der Hinweiskarte.`,
       `<b>Neu in 1.5:</b> der ganze Einnahmeplan auf einen Blick, je Person nach Tageszeit. „Heute“ zeigt dagegen nur, was heute ansteht und bestätigt werden kann.`,
       `<b>Andere Uhrzeit am Wochenende (neu in 1.6):</b> oben <b>Wochenende</b> wählen, Uhrzeit antippen, neue eintragen, „Speichern“. Montag bis Freitag bleibt, wie es ist. Mit <b>Mo–Fr</b> geht es genauso umgekehrt.`,

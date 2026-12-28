@@ -141,7 +141,7 @@ async def test_schlafenszeit(hass):
 async def test_eingaben(hass):
     kern = await einrichten(hass)
     await tablette(hass, verbrauch=plan(("07:00", []), ("12:30", [])))
-    for falsch in ({}, {"tage": 0}, {"bis": "2026-12-01"}, {"von": "2026-12-01", "tage": 3}, {"tage": 3, "zeiten": {}},
+    for falsch in ({}, {"tage": 0}, {"bis": "2026-12-01"}, {"von": "2026-12-01", "tage": 3}, {"von": "quatsch", "tage": 3}, {"tage": 3, "zeiten": {}},
                    {"tage": 3, "zeiten": {"morgens": "17:00", "mittags": "16:00"}, "von": "2026-12-08"},
                    {"tage": 3, "zeiten": {"morgens": "02:00"}}, {"tage": 3, "person": "person.mia"},
                    {"tage": 3, "schlafenszeit": "spät"}, {"tage": 3, "id": "gibtsnicht"}):
@@ -160,3 +160,38 @@ async def test_reichweite_zaehlt_heute_richtig(hass):
     assert (await urlaub(hass, tage=3))["ok"]
     await takt(kern, bis=zeit(7, 14))
     assert next(x for x in kern.ergebnis()["artikel"] if x["id"] == a)["reicht_bis"] == "2026-12-08"
+
+
+@pytest.mark.asyncio
+async def test_beginn_in_der_vergangenheit(hass):
+    """Beginn zurückdatiert: Vergangenes und Bestand bleiben, auch bei Artikeln mit Regel und späterem Planbeginn."""
+    kern = await einrichten(hass)
+    await takt(kern, bis=zeit(7, 8))  # nach 07:00: Der 7.12. hat morgens keine Einnahme
+    a = await tablette(hass, abstand_h=5, verbrauch=plan(("07:00", []), ("12:30", [])))
+    await laufen(kern, zeit(7, 8), zeit(8, 8))
+    vorher, bestand = tage(kern, a), kern.daten["artikel"][a]["bestand"]
+    assert vorher == [("2026-12-07", "12:30"), ("2026-12-08", "07:00")]
+    r = await urlaub(hass, von="2026-12-03", tage=7)
+    assert r["ok"] and (r["von"], r["bis"]) == ("2026-12-03", "2026-12-09"), r
+    await takt(kern, bis=zeit(8, 9))
+    assert tage(kern, a) == vorher and kern.daten["artikel"][a]["bestand"] == bestand
+    u = kern.ergebnis()["urlaub"][0]
+    assert u["laeuft"] and u["von"] == "2026-12-03"
+    await laufen(kern, zeit(8, 9), zeit(10, 8))
+    assert tage(kern, a) == [*vorher, ("2026-12-08", "16:00"), ("2026-12-09", "10:00"), ("2026-12-09", "16:00"),
+                             ("2026-12-10", "07:00")]
+
+
+@pytest.mark.asyncio
+async def test_beginn_nachtraeglich_aendern(hass):
+    kern = await einrichten(hass)
+    a = await tablette(hass, verbrauch=plan(("07:00", []), ("12:30", [])))
+    u = (await urlaub(hass, von="2026-12-08", tage=5))["id"]
+    await laufen(kern, zeit(7, 12, 15), zeit(9, 11))
+    vorher = tage(kern, a)
+    assert "nicht später" in (await urlaub(hass, id=u, von="2026-12-09", bis="2026-12-12"))["fehler"]
+    assert (await urlaub(hass, id=u, von="2026-12-04", bis="2026-12-12"))["ok"]
+    await takt(kern, bis=zeit(9, 12))
+    assert tage(kern, a) == vorher and kern.ergebnis()["urlaub"][0]["von"] == "2026-12-04"
+    assert (await urlaub(hass, id=u, bis="2026-12-11"))["ok"]  # ohne „von“ bleibt der Beginn
+    assert kern.daten["urlaub"][u]["von"] == "2026-12-04" and kern.daten["urlaub"][u]["ab"] == "2026-12-08"

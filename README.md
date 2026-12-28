@@ -94,7 +94,7 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   Alle Tage, Mo–Fr und Wochenende: Uhrzeit antippen und nur für diese Tage ändern.
 - **Urlaubszeiten** (ab 1.17.0): befristet andere Uhrzeiten je Tageszeit und Person, z. B. morgens 10:00 und mittags
   16:00 – bis zu einem Datum oder für die nächsten x Tage, danach gilt von selbst wieder der normale Plan. Optional mit
-  späterer Schlafenszeit für die Abstandsregeln. Auch als Dienst `pebs_medikamente.urlaub`.
+  späterer Schlafenszeit für die Abstandsregeln. Der Beginn darf zurückliegen (ab 1.17.1), Vergangenes bleibt unverändert. Auch als Dienst `pebs_medikamente.urlaub`.
 - **Gruppen zum Auf- und Zuklappen** (ab 1.7.0): im Bestand Medikamente, Hilfsmittel & Zubehör und Pausiert, im
   Einnahmeplan „Ohne feste Uhrzeit“ und Pausiert. „Als Standard“ merkt je Benutzer, ob eine Gruppe offen oder zu ist.
 - **Uhrzeit der Einnahme** (ab 1.9.0): „Jetzt genommen“, „Genommen um …“ (mit Uhrzeitfeld), „Um 08:00 genommen“ (wie
