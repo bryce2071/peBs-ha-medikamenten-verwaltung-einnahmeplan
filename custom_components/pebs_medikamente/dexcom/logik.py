@@ -1292,7 +1292,7 @@ def _auswerten(daten, mails, jetzt, tz):
             warn.append({"art": "rezept", "text": "Folgerezept im Original bis " + bis.strftime("%d.%m.%Y") + " an Dexcom schicken."})
     for s in sens:
         if s.get("quelle") == "automatisch" and not s.get("lot") and s["status"] in ("laeuft", "nachlauf"):
-            warn.append({"art": "foto", "text": "Aktueller Sensor ohne Etikett-Daten – Etikett-Foto in der Karte aufnehmen."})
+            warn.append({"art": "foto", "text": "Aktueller Sensor ohne Etikett-Daten – Etikett-Foto in der Karte aufnehmen oder im peBs Assistenten hochladen."})
     # Vorzeitig beendete Sensoren der letzten 30 Tage ohne Angabe des Grundes
     for s in sens:
         weg = _zeit(s.get("entfernt_eff"), tz) if s.get("frage_offen") else None

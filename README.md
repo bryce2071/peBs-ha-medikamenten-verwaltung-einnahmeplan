@@ -73,6 +73,10 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   Artikel buchen (PZN, gemerkte GTIN/REF oder Name mit gleicher Stärke und Größe) oder neu anlegen – mit Person, Menge,
   Haltbarkeit und Einnahme. Mehrere Fotos derselben Packung innerhalb einer Stunde werden ein Vorschlag. Kam in den letzten
   14 Tagen schon ein Zugang dazu, steht das dabei. Gebucht wird erst nach Bestätigung.
+- **Dexcom-Etiketten** (ab 1.16.0): Läuft der Dexcom-Teil, wird aus dem Foto eines Dexcom-Etiketts kein Artikel. Die Angaben
+  tragen sich von selbst bei dem Sensor ein, der bis zu 24 Stunden vor oder nach dem Foto gesetzt wurde (nur leere Felder,
+  der Bestand bleibt gleich); vor dem Setzen wartet das Foto. Passt kein Sensor, fragt „Zu entscheiden“ nach dem Sensor.
+  Ein Transmitter-Etikett geht über die Seriennummer an den Transmitter. Zurücknehmen lässt es sich im Assistenten.
 - **Claude nachschlagen** (mit peBs Assistent): Claude sucht Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet;
   „Angaben übernehmen“ trägt sie beim Artikel ein. Unter jedem Artikel außerdem der Baustein „Weitergeben“ (Kopieren,
   Teilen, Als Aufgabe, Claude fragen) wie in allen peBs-Karten.

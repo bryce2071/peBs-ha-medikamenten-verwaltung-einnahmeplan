@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.15.2";
+const DXK_VERSION = "1.16.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -457,6 +457,7 @@ export function hilfeTabHtml(m) {
   ]);
   return hilfeHtml(m, "sensoren", titel, [
     "„Neuer Sensor“ öffnet die Kamera, „Aus Galerie“ nimmt ein vorhandenes Foto, „von Hand“ geht ohne Foto. Der Code auf dem Etikett wird direkt im Browser gelesen.",
+    "<b>Neu in 1.16:</b> Du kannst das Etikett-Foto auch im peBs Assistenten hochladen – es trägt sich dann von selbst bei dem Sensor ein, der bis zu 24 Stunden vor oder nach dem Foto gesetzt wurde. Der Bestand ändert sich dadurch nicht.",
     "Oben steht der laufende Sensor: Tag x von 10 (bzw. 15), Restzeit und Ende samt Nachlaufzeit. Antippen öffnet ihn zum Ändern.",
     "Endet ein Sensor deutlich vor dem geplanten Ende (Standard mehr als 12 Stunden), fragt die Karte nach dem Grund und ob er reklamiert wurde – „Ja“ legt die Reklamation an.",
     "G6: Die Kachel Transmitter zeigt Vorrat, den laufenden Transmitter und bis wann noch ein neuer Sensor damit startet. „Neuer Transmitter“ liest die Codes auf der Verpackung. Beim G7 steckt der Transmitter im Sensor.",

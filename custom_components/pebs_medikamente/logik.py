@@ -1377,6 +1377,8 @@ def packung_pruefen(roh: Any) -> tuple[dict[str, Any] | None, str]:
         "packungen": max(1, int(zahl(roh.get("packungen"), minimum=1, maximum=50) or 1)),
         "pzn": pzn, "gtin": _ziffern(roh.get("gtin"), 14), "ref": _ziffern(roh.get("ref"), 30),
         "charge": txt(roh.get("charge"), 20), "seriennummer": txt(roh.get("seriennummer"), 20),
+        "code": c if re.fullmatch(r"\d{4}", c := txt(roh.get("code"), 12)) else "",
+        "hergestellt": datum_iso(roh.get("hergestellt")),
         "verfall": datum_iso(roh.get("verfall")), "wirkstoff": txt(roh.get("wirkstoff"), 80),
         "staerke": txt(roh.get("staerke"), 40), "zweck": txt(roh.get("zweck"), 200), "fuer": txt(roh.get("fuer"), 60),
         "hinweis": txt(roh.get("hinweis"), 300), "unsicher": str(roh.get("sicherheit") or "").lower() != "hoch",

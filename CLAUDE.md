@@ -61,6 +61,15 @@
   Vorausgewählt wird ein Artikel nur bei PZN, gemerktem Code (`a["codes"]`: gtin/ref nach dem ersten Buchen) oder
   `_name_passt` mit gleicher Kategorie. Ändern sich Dienst oder Felder, im Assistenten (`logik.PACKUNG_ANLEITUNG`,
   `packung_pruefen`, `kern._packung_melden`) mitziehen.
+- Dexcom-Etiketten ab 1.16.0 (Wunsch des Nutzers: nie als Artikel anlegen, sondern automatisch in die Dexcom-Verwaltung):
+  `dexcom/packung.py` (reine Logik: `erkennen`, `angaben`, `sensor_finden`, `FENSTER` 24 h) und in `kern.py`
+  `_packung_dexcom` (nach jedem `packung` und im Takt), `_dexcom_eintragen`, `_dexcom_zuruecknehmen`, `_dexcom_eintrag`.
+  Status `wartet` = Foto vor dem Setzen (zählt nicht als offen); `dexcom_frage` = kein Sensor passt bzw. zurückgenommen,
+  dann nur noch Frage nach dem Sensor, nie mehr von selbst. `x["dexcom"]` = {id, vorher} zum Zurücknehmen. Nur leere
+  Felder füllen und den Bestand nie ändern – er zählt Lieferungen minus gesetzte Sensoren, ein Etikett ist kein Zugang.
+  Gleiche LOT bei mehreren Sensoren ist normal (eine Lieferung), also kein Zeichen für ein Doppel. Fotos für eine andere
+  Person oder mit eigenem Artikel ohne `bestand_entity` gehen weiter den normalen Weg. `code` und `hergestellt` liefert der
+  Assistent ab 1.102.0. Tests: `tests/test_dexcom_etikett.py`.
 - Karte `frontend/pebs-medikamente-karte.js`: oben eigene Hilfen, dann die Bausteine „gleich in allen peBs-Karten“
   (Rückmeldung beim Speichern, Aktualisieren-Knopf, ✕ zum Leeren, Markieren, Weitergeben) unverändert aus der Karte
   des peBs Assistenten – ändern sie sich dort, hier ersetzen; danach die Karte selbst und `<pebs-medikamente-panel>`

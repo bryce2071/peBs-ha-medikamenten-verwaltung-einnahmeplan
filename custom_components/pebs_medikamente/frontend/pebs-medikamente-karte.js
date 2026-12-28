@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.15.2";
+const VERSION = "1.16.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2900,6 +2900,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Früher war das die eigene Integration „peBs Dexcom Sensorbestand“. Seit peBs Medikamente 1.1.0 gehört sie hierher – mit denselben Daten (Ordner /config/dexcom), denselben Sensoren (sensor.dexcom_bestand, sensor.dexcom_sensor_ende, sensor.dexcom_lieferung), derselben Karte für eigene Dashboards (custom:dexcom-karte) und der Seite „Dexcom“ in der Seitenleiste.`,
       `<b>Einstellungen</b> (Postfach bzw. peBs Assistent, Sensorende, Transmitter, Handy, Seite „Dexcom“): Einstellungen › Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom.`,
       `Im Reiter <b>Bestand</b> stehen die Sensoren als Artikel „aus sensor.dexcom_bestand“ – mit „reicht bis“ wie alle anderen. Gebucht wird hier in der Dexcom-Karte (Sensor setzen, Lieferung, Inventur).`,
+      `<b>Etikett im peBs Assistenten hochladen</b> (neu in 1.16): Ein Foto vom Etikett trägt sich von selbst beim Sensor ein, der bis zu 24 Stunden vor oder nach dem Foto gesetzt wurde – LOT, Haltbarkeit, REF, GTIN und Sensor-Code. Ist der Sensor noch nicht gesetzt, wartet das Foto auf ihn. Nur leere Felder werden gefüllt, der Bestand ändert sich nicht (er zählt Lieferungen minus gesetzte Sensoren). Passt kein Sensor, fragt der Assistent unter „Zu entscheiden“, zu welchem es gehört. Zurücknehmen: dort am Dokument unter „Verarbeitet und weitergeleitet an“ „Nicht dieser Sensor“.`,
       `Die Mails von Dexcom und DHL gibt der peBs Assistent hierher weiter (Dienst pebs_medikamente.dexcom_mails_uebernehmen).`,
     ])];
   }

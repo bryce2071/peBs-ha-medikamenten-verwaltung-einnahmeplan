@@ -45,6 +45,7 @@ from .const import (
     VERSION,
     WECHSEL_PUSH_STUNDEN,
 )
+from .dexcom import packung as DP
 
 _LOGGER = logging.getLogger(__name__)
 ABGEBUCHT = {"auto": True, "genommen": True, "nicht": False}
@@ -187,6 +188,8 @@ class Medikamente:
             geaendert |= self._taeglich(jetzt)
             geaendert |= self._wechsel_takt(jetzt, pushes)
             geaendert |= self._sensor(jetzt)
+            for x in list(self.daten["packungen"].values()):
+                geaendert |= await self._packung_dexcom(x, jetzt)
             if self._letzte_pruefung is None or jetzt - self._letzte_pruefung >= timedelta(
                     minutes=NACHBESTELLEN_ALLE_MIN):
                 self._letzte_pruefung = jetzt
@@ -1133,14 +1136,17 @@ class Medikamente:
         foto = {"dokument": dok, "titel": L.txt(p.get("titel"), 120),
                 "paperless_id": int(L.zahl(p.get("paperless_id"), minimum=1) or 0) or None}
         da = next((x for x in d.values() if any(f["dokument"] == dok for f in x["fotos"])), None)
-        if da is not None and da["status"] != "offen":
+        if da is not None and da.get("dexcom") and da["status"] == "gebucht":  # neu ausgewertet: Fehlendes ergänzen
+            L.packung_ergaenzen(da["packung"], angaben)
+            await self._dexcom_eintragen(da, da["dexcom"]["id"], jetzt)
+        if da is not None and da["status"] not in ("offen", "wartet"):
             return {"ok": True, "offen": False, "eintrag": da["id"], "text": da.get("text") or "Schon entschieden."}
         zp = L.zeitpunkt(p.get("hochgeladen"), jetzt.tzinfo) or jetzt
         if da is None:
             serie = angaben["seriennummer"]
             if serie and serie in self.daten["serien"]:
                 return {"ok": True, "offen": False, "text": "Diese Packung ist schon gebucht (gleiche Seriennummer)."}
-            da = next((x for x in d.values() if x["status"] == "offen" and L.gleiche_packung(x["packung"], angaben) and
+            da = next((x for x in d.values() if x["status"] in ("offen", "wartet") and L.gleiche_packung(x["packung"], angaben) and
                        abs((L.zeitpunkt(x["hochgeladen"], jetzt.tzinfo) or jetzt) - zp) <= timedelta(
                            minutes=L.PACKUNG_FENSTER_MIN)), None)
             if da is not None:
@@ -1154,7 +1160,122 @@ class Medikamente:
             da = {"id": L.neue_id("f"), "z": L.iso(jetzt), "hochgeladen": L.iso(zp), "status": "offen",
                   "packung": angaben, "fotos": [foto]}
             d[da["id"]] = da
+        await self._packung_dexcom(da, jetzt)
+        if da["status"] != "offen":
+            return {"ok": True, "offen": False, "eintrag": da["id"], "text": da["text"]}
         return {"ok": True, "offen": True, "eintrag": da["id"], "text": "Packung erkannt – unter „Zu entscheiden“ bestätigen."}
+
+    # ------------------------------------------------------------ Dexcom-Etiketten (ab 1.16.0)
+
+    def _dexcom_art(self, x: dict[str, Any]) -> str:
+        """„sensor“ oder „transmitter“, wenn das Foto zum Dexcom-Teil gehört (nicht zu einem eigenen Artikel und nicht
+        zu einer anderen Person)."""
+        kern = self.dexcom.kern if self.dexcom is not None else None
+        if kern is None:
+            return ""
+        p = x["packung"]
+        person = L.person_finden(p.get("fuer"), self._personen())
+        eigene = {a.get("person") or "" for a in self._aktive() if a.get("bestand_entity") == "sensor.dexcom_bestand"}
+        if person and eigene and person not in eigene:
+            return ""
+        if any(not self.daten["artikel"][i].get("bestand_entity") for i in L.packung_artikel(p, self._aktive(), person)):
+            return ""
+        return DP.erkennen(p, kern.daten)
+
+    async def _packung_dexcom(self, x: dict[str, Any], jetzt: datetime) -> bool:
+        """Etikett von selbst beim passenden Sensor bzw. Transmitter eintragen. Noch keiner da (Foto vor dem Setzen):
+        warten; erst danach fragen."""
+        if x["status"] not in ("offen", "wartet") or x.get("dexcom_frage"):
+            return False
+        art = self._dexcom_art(x)
+        if not art:
+            if x["status"] == "wartet":  # Dexcom-Teil inzwischen ausgeschaltet
+                x["status"] = "offen"
+                return True
+            return False
+        daten = self.dexcom.kern.daten
+        hoch = L.zeitpunkt(x["hochgeladen"], jetzt.tzinfo) or jetzt
+        ziel = DP.sensor_finden(daten, x["packung"], hoch, jetzt.tzinfo) if art == "sensor" else \
+            DP.transmitter_finden(daten, x["packung"])
+        if ziel is not None:
+            r = await self._dexcom_eintragen(x, ziel["id"], jetzt)
+            if not r["ok"]:
+                x.update(status="offen", dexcom_frage=True)
+            return True
+        if jetzt - hoch > DP.FENSTER:
+            if art == "transmitter":  # nichts zu entscheiden: Der Vorrat zählt über die Lieferungen
+                x.update(status="verworfen", entschieden=L.iso(jetzt),
+                         text="Dexcom-Transmitter – der Vorrat zählt über die Lieferungen, nichts eingetragen.")
+            else:
+                x.update(status="offen", dexcom_frage=True)
+            return True
+        if x["status"] == "wartet":
+            return False
+        x.update(status="wartet", text="Dexcom-Etikett erkannt – wird beim nächsten gesetzten Sensor eingetragen."
+                 if art == "sensor" else "Dexcom-Transmitter erkannt – wird eingetragen, sobald er in Betrieb ist.")
+        return True
+
+    async def _dexcom_eintragen(self, x: dict[str, Any], ziel: str, jetzt: datetime) -> dict[str, Any]:
+        """Leere Felder beim Sensor (s…) bzw. Transmitter (t…) füllen – nichts überschreiben, der Bestand bleibt gleich."""
+        kern = self.dexcom.kern if self.dexcom is not None else None
+        art = "transmitter" if ziel.startswith("t") else "sensor"
+        alt = next((s for s in kern.daten["transmitter" if art == "transmitter" else "sensoren"] if s["id"] == ziel),
+                   None) if kern is not None else None
+        if alt is None:
+            return {"ok": False, "fehler": "Diesen Sensor gibt es nicht (mehr)."}
+        neu = {k: v for k, v in DP.angaben(x["packung"], art, alt.get("modell")).items() if not alt.get(k)}
+        name = DP.sensor_name(alt, jetzt.tzinfo) if art == "sensor" else f"Transmitter {alt.get('sn') or ''}".strip()
+        vorher = dict((x.get("dexcom") or {}).get("vorher") or {})
+        stand = {k: x.get(k) for k in ("status", "entschieden", "dexcom", "text")}
+        for k in neu:
+            vorher.setdefault(k, alt.get(k) or "")
+        if neu and art == "sensor" and alt.get("quelle") == "automatisch":
+            vorher.setdefault("quelle", "automatisch")
+            neu["quelle"] = "foto"
+        lot = x["packung"].get("charge")
+        text = f"Etikett beim {name} eingetragen" + (f" (LOT {lot})" if lot else "")
+        if not vorher:
+            text = f"Etikett steht schon beim {name}"
+        # Stand vor dem Aufruf setzen, damit Takt und Dienst dasselbe Foto nicht gleichzeitig eintragen
+        x.update(status="gebucht", entschieden=L.iso(jetzt), dexcom={"id": ziel, "vorher": vorher},
+                 text=f"{text} – der Bestand bleibt gleich.")
+        if neu:
+            r = await kern.async_dienst(art, {"id": ziel, **neu})
+            if not r.get("ok"):
+                x.update(stand)
+                return {"ok": False, "fehler": r.get("fehler") or "Nicht eingetragen."}
+        x.pop("dexcom_frage", None)
+        return {"ok": True, "text": x["text"]}
+
+    async def _dexcom_zuruecknehmen(self, x: dict[str, Any]) -> dict[str, Any]:
+        """Eingetragenes wieder leeren – nur, was seitdem niemand geändert hat."""
+        kern = self.dexcom.kern if self.dexcom is not None else None
+        if kern is None:
+            return {"ok": False, "fehler": "Der Dexcom-Teil läuft nicht."}
+        ziel, vorher = x["dexcom"]["id"], x["dexcom"]["vorher"]
+        art = "transmitter" if ziel.startswith("t") else "sensor"
+        da = next((s for s in kern.daten["transmitter" if art == "transmitter" else "sensoren"] if s["id"] == ziel), None)
+        if da is None:
+            return {"ok": True}
+        neu = {**DP.angaben(x["packung"], art, da.get("modell")), "quelle": "foto"}
+        felder = {k: v for k, v in vorher.items() if da.get(k) == neu.get(k)}
+        return await kern.async_dienst(art, {"id": ziel, **felder}) if felder else {"ok": True}
+
+    def _dexcom_eintrag(self, x: dict[str, Any], jetzt: datetime) -> dict[str, Any]:
+        """„Zu entscheiden“: Kein Sensor passt von selbst – nur die Wahl des Sensors, kein Artikel."""
+        p = x["packung"]
+        sensoren = DP.ohne_etikett(self.dexcom.kern.daten, p) if self._dexcom_art(x) == "sensor" else []
+        optionen = [{"wert": "", "name": "Bitte wählen …"}]
+        optionen += [{"wert": s["id"], "name": DP.sensor_name(s, jetzt.tzinfo)} for s in sensoren]
+        aktionen = [{"key": "eintragen", "name": "Beim Sensor eintragen", "icon": "mdi:needle", "formular": True,
+                     "haupt": True}] if sensoren else []
+        aktionen.append({"key": "verwerfen", "name": "Keinem Sensor zuordnen", "icon": "mdi:close"})
+        return {
+            "hinweis": "Dexcom-Etikett: Rund um das Foto wurde kein passender Sensor gesetzt – zu welchem gehört es?\n"
+                       "Der Bestand ändert sich dadurch nicht, er zählt gelieferte minus gesetzte Sensoren.",
+            "felder": [{"key": "sensor", "name": "Sensor", "typ": "auswahl", "pflicht": True, "wert": "",
+                        "optionen": optionen}] if sensoren else [],
+            "aktionen": aktionen}
 
     async def _dienst_verbund_korrektur(self, p: dict[str, Any]) -> dict[str, Any]:
         """Ab 1.12.0 (Vertrag in docs/verbund.md des peBs Assistenten): stand, weg (Packungsfoto verwerfen, eine Buchung
@@ -1168,7 +1289,7 @@ class Medikamente:
             return {"ok": True, "name": NAME, "annehmen": "lesen",
                     "lesen_hinweis": "Es zeigt eine Packung (Medikament, Nahrungsergänzung oder Diabetes- und "
                                      "Medizinbedarf). Füll das Feld packung nach packung_anleitung.",
-                    "posten": [{"id": x["id"], "titel": x["packung"]["name"], "weg": weg, "weg_text": "Keine Packung",
+                    "posten": [{"id": x["id"], "titel": x["packung"]["name"], "weg": weg, "weg_text": "Nicht dieser Sensor" if x.get("dexcom") else "Keine Packung",
                                 "text": "verworfen" if weg else "wartet unter „Zu entscheiden“" if x["status"] == "offen"
                                 else x.get("text") or "gebucht"}] if x else []}
         if x is None:
@@ -1176,12 +1297,18 @@ class Medikamente:
         jetzt = dt_util.now()
         if aktion == "zurueck":
             if x["status"] == "verworfen":
-                x["status"] = "offen"
+                self._packung_wieder(x)
             return {"ok": True, "text": "Steht wieder unter „Zu entscheiden“."}
         if aktion != "weg":
             return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
         text = "Verworfen – nichts gebucht."
-        if x["status"] == "gebucht":
+        if x.get("dexcom") and x["status"] == "gebucht":
+            r = await self._dexcom_zuruecknehmen(x)
+            if not r.get("ok"):
+                return r
+            x.pop("dexcom", None)
+            text = "Zurückgenommen – die Etikett-Daten stehen nicht mehr beim Sensor."
+        elif x["status"] == "gebucht":
             if not x.get("buchung"):
                 return {"ok": False, "fehler": "Die Packung ist schon im Bestand. Bitte die Buchung in peBs Medikamente im "
                                                "Verlauf zurücknehmen."}
@@ -1192,6 +1319,12 @@ class Medikamente:
         x.update(status="verworfen", entschieden=L.iso(jetzt), text="Im peBs Assistenten zurückgenommen.")
         x.pop("buchung", None)
         return {"ok": True, "text": text}
+
+    def _packung_wieder(self, x: dict[str, Any]) -> None:
+        """Verworfenes zurückholen. Dexcom-Etiketten fragen dann nach dem Sensor, statt sich wieder selbst einzutragen."""
+        x["status"] = "offen"
+        if self._dexcom_art(x):
+            x["dexcom_frage"] = True
 
     def _packung_vorschlag(self, x: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         """Eindeutig passender Artikel und Person zu einem Vorschlag."""
@@ -1232,7 +1365,7 @@ class Medikamente:
         tabelle = [{"name": n, "wert": w, "unsicher": bool(p.get("unsicher"))} for n, w in (
             ("Inhalt", f"{p['packungen']} × {L.menge_text(p['packung'], p['einheit'])}" if p.get("packung") else ""),
             ("Haltbar bis", L.datum(p["verfall"]).strftime("%d.%m.%Y") if p.get("verfall") else ""),
-            ("Charge", p.get("charge")), ("PZN", p.get("pzn")), ("Artikelnummer", p.get("ref")),
+            ("Charge", p.get("charge")), ("Sensor-Code", p.get("code")), ("PZN", p.get("pzn")), ("Artikelnummer", p.get("ref")),
             ("Wirkstoff", " ".join(y for y in (p.get("wirkstoff"), p.get("staerke")) if y))) if w]
         optionen = [{"wert": "", "name": "Bitte wählen …"}]
         optionen += [{"wert": f"neu:{k}", "name": f"Neuer Artikel für {v}"}
@@ -1270,6 +1403,8 @@ class Medikamente:
                "dokument": fotos[0]["dokument"], "paperless_id": fotos[0]["paperless_id"],
                "dokumente": [f["paperless_id"] for f in fotos if f["paperless_id"]],
                "felder": felder, "aktionen": aktionen}
+        if x.get("dexcom_frage") and self._dexcom_art(x):
+            aus.update(self._dexcom_eintrag(x, jetzt))
         if len(fotos) > 1:
             aus["details_titel"] = f"{len(fotos)} Fotos dieser Packung"
             aus["details"] = [{"id": f["dokument"], "titel": f["titel"] or "Foto", "dokument": f["dokument"],
@@ -1290,7 +1425,8 @@ class Medikamente:
             "text": "Fotos von Medikamenten und Diabetesbedarf, die du hochgeladen hast – mehrere Fotos derselben "
                     "Packung stehen zusammen.\nGebucht wird erst, wenn du bestätigst. „Ändern“ bzw. „Als Artikel "
                     "anlegen“ zeigt Person, Menge, Haltbarkeit und Einnahme.\nEine Buchung lässt sich in peBs "
-                    "Medikamente im Verlauf 7 Tage lang zurücknehmen.",
+                    "Medikamente im Verlauf 7 Tage lang zurücknehmen.\nEtiketten von Dexcom-Sensoren tragen sich selbst "
+                    "beim gesetzten Sensor ein (Reiter „Sensoren“); hier steht nur, was zu keinem Sensor passt.",
             "leer": "Keine Packungsfotos offen.",
             "eintraege": [self._packung_eintrag(x, jetzt) for x in alle if x["status"] == "offen"],
             "verworfen": weg}]}
@@ -1302,7 +1438,7 @@ class Medikamente:
         aktion = str(p.get("aktion") or "").strip().lower()
         jetzt = dt_util.now()
         if aktion == "wiederherstellen" and x["status"] == "verworfen":
-            x["status"] = "offen"
+            self._packung_wieder(x)
             return {"ok": True, "text": "Wiederhergestellt."}
         if x["status"] != "offen":
             return {"ok": False, "fehler": x.get("text") or "Schon entschieden."}
@@ -1313,6 +1449,10 @@ class Medikamente:
             return {"ok": False, "fehler": "Unbekannte Aktion (buchen, eintragen, verwerfen, wiederherstellen)."}
         pk = x["packung"]
         werte = p.get("werte") if isinstance(p.get("werte"), dict) else {}
+        if x.get("dexcom_frage") and self._dexcom_art(x):
+            if not werte.get("sensor"):
+                return {"ok": False, "fehler": "Bitte einen Sensor wählen."}
+            return await self._dexcom_eintragen(x, str(werte["sensor"]), jetzt)
         if aktion == "buchen":  # wie vorgeschlagen, ohne Formular
             a, _person = self._packung_vorschlag(x)
             ziel, menge, verfall = (a or {}).get("id") or "", L.packung_menge(pk, a), pk.get("verfall")
