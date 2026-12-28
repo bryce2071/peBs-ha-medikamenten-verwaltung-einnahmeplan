@@ -132,6 +132,11 @@
   `frontend/pebs-medikamente-dexcom.js` (Kopie von `dexcom-karte.js`: `DXK_VERSION` = diese Version, `_dienst` nimmt
   pebs_medikamente, sonst dexcom_bestand (dessen Dienste bleiben nach dem Entfernen bis zum Neustart), sonst pyscript; Leser `pebs-medikamente-dm.js`) und Seite `dexcom-bestand`
   nur, wenn der Teil läuft. Optionen: Menü „Allgemein“/„Dexcom“ (`config_flow.py`, Platzhalter `{hinweis}`).
+- Transmitter-Laufzeit (28.12.2026): `_transmitter_quelle` rechnet den Start aus dem gemeldeten Ende minus
+  `transmitter_tage`. DBLG1/YourLoops meldet das Ende 110 Tage nach dem Start (nicht 90): Mit 90 lag der Start eines neuen
+  Transmitters rund 20 Tage in der Zukunft, `_transmitter_quelle` gab stumm None zurück, und der alte lief weiter. Für
+  DBLG1 deshalb `transmitter_tage` 110 einstellen (Karte › Einstellungen › Transmitter › Laufzeit; Vorgabe im Code bleibt 90).
+  Je Quartalslieferung (9 Sensoren) kommt ein Transmitter mit und wird mit deren Sensoren benutzt.
 - Reiter „Sensoren“ der Karte (nur mit `ergebnis()["dexcom"]["zeigen"]`): bettet `<dexcom-karte>` in einen Halter
   zwischen den neu gezeichneten Teilen „oben“ und „unten“ ein (`_geruest`, `_dexcomEinsetzen`) – sie wird nie neu
   gezeichnet und nur beim Reiterwechsel ausgehängt; Klicks darin stoppen am Halter (sonst zeigte PebsMarkieren
