@@ -157,6 +157,27 @@
   sonst noch an `dexcom_bestand.mails_uebernehmen`); der Dexcom-Teil ruft dort `mails_abrufen` und `postfach_lesen`
   auf. Ändern sich Dienste, Felder oder Antworten, im Assistenten (`const.MAIL_ZIELE`, `mails.py`) mitziehen.
 
+## Nicht bestandsgeführt (ab 1.20.0)
+
+- Wunsch des Nutzers (30.12.2026): Alle Medikamente sollen in der Liste stehen, manche aber ohne Bestandsführung – dann
+  keine Zahlen prüfen, kein Plus und Minus; umgestellt auf bestandsgeführt geht alles wieder wie vorher.
+- `a["ohne_bestand"]` (bool, Dienst `artikel` anlegen/aendern, Feld `ohne_bestand`; `logik.gefuehrt(a)`, `wahr`).
+  `reichweite` gibt dann Stand `ohne` („nicht bestandsgeführt“) mit `bestand: None` zurück – keine Stufe in
+  `STAND_STUFE`, also nie in „Nachbestellen“, im Zähler oder als Push. Der gespeicherte `a["bestand"]` bleibt unberührt.
+- Nichts wird gebucht: `logik.buchen` ändert den Bestand nicht (Buchung mit `ohne: True` nur als Vermerk – so bleibt
+  „Eingenommen“ mit `um` im Verlauf › Einnahmen); Tagesmenge und Sensor ruhen (`taeglich_faellig`, `sensor_*`); der
+  Einnahmeplan legt Einnahmen ohne Buchung an (`e["ohne"]`, danach bucht `_einnahme_bestand` für diese Einnahme nie);
+  automatische Wechsel zählen `letzter_wechsel` weiter, ohne Buchung. Dienst `buchen` lehnt Zugang, Gezählt, Korrektur
+  und Verbraucht ab (`OHNE_FEHLER`), `rezept`/`pruefen`/Packungsfoto buchen nicht. `_storno` einer `ohne`-Buchung ändert
+  den Bestand nie.
+- Zurück auf bestandsgeführt: `logik.wieder_gefuehrt` setzt `taeglich_bis`/`sensor_bis` auf heute – nichts wird für die
+  Zeit dazwischen nachgebucht, der alte Bestand gilt weiter.
+- Karte: Haken „Nicht bestandsgeführt“ im Formular (blendet „Bestand jetzt“, Vorlauf, Mindestbestand, „Bestand aus
+  Sensor“ aus – die Angaben bleiben gespeichert), Knopf „Nicht bestandsgeführt“ / „Bestand wieder führen“ am
+  aufgeklappten Artikel (Aktion `ohne-bestand`), statt der Zahl „ohne Bestand“, `STAND.ohne`. Erklärt zugeklappt in
+  „So funktioniert's“ des Reiters Bestand. Neue Stellen, die buchen oder den Bestand zeigen, immer mit
+  `L.gefuehrt(a)` bzw. `a.ohne_bestand` absichern. Tests: `tests/test_ohne_bestand.py`.
+
 ## Position halten (gemeinsamer Baustein)
 
 - `PebsPosition` steht vor den übrigen gemeinsamen Bausteinen und ist in allen peBs-Karten gleich (zuletzt aus peBs

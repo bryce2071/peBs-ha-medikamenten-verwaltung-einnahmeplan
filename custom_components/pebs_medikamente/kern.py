@@ -50,6 +50,8 @@ from .dexcom import packung as DP
 _LOGGER = logging.getLogger(__name__)
 ABGEBUCHT = {"auto": True, "genommen": True, "nicht": False}
 STATUS_TEXT = {"genommen": "genommen", "nicht": "nicht genommen", "auto": "fällig"}
+OHNE_FEHLER = ("{name} ist nicht bestandsgeführt – nichts gebucht. Zum Buchen unter „Bearbeiten“ den Haken "
+               "„Nicht bestandsgeführt“ wieder herausnehmen.")
 
 
 def _leer() -> dict[str, Any]:
@@ -136,7 +138,7 @@ class Medikamente:
 
     def _bestand(self, a: dict[str, Any]) -> float | None:
         """Bestand – bei verknüpften Artikeln aus der anderen Integration (z. B. peBs Dexcom Sensorbestand)."""
-        if a.get("bestand_entity"):
+        if a.get("bestand_entity") and L.gefuehrt(a):
             return self._zustand_zahl(a["bestand_entity"])
         return float(a.get("bestand") or 0)
 
@@ -248,7 +250,9 @@ class Medikamente:
                      "geaendert": L.iso(jetzt)} | soll
                 if a.get("grund"):
                     e["grund"] = a["grund"]
-                if not a.get("bestand_entity"):
+                if not L.gefuehrt(a):
+                    e["ohne"] = True  # nicht bestandsgeführt: nichts abgebucht – auch später nichts zurückbuchen
+                elif not a.get("bestand_entity"):
                     b = self._buchen(a, -menge, "einnahme", jetzt=zp, quelle="plan", einnahme=key,
                                      text=f"Einnahme {zp:%d.%m. %H:%M}")
                     e["buchung"] = b["id"]
@@ -297,7 +301,7 @@ class Medikamente:
                 continue
             if not neu:
                 continue
-            if e.get("status") == "auto" and not a.get("bestand_entity"):
+            if e.get("status") == "auto" and not a.get("bestand_entity") and not e.get("ohne") and L.gefuehrt(a):
                 self._buchen(a, float(e.get("menge") or 0), "nicht_genommen", jetzt=jetzt, quelle="plan", einnahme=key,
                              text=f"Einnahme {zp:%d.%m. %H:%M} neu eingeplant")
             self.daten["einnahmen"].pop(key, None)
@@ -479,8 +483,9 @@ class Medikamente:
                     pushes.append(self._wechsel_push(a))
                     geaendert = True
             for zp in L.intervall_faellig(a, jetzt):
-                self._buchen(a, -float(v["menge"]), "wechsel", jetzt=zp, quelle="automatisch",
-                             text=f"Wechsel {zp:%d.%m. %H:%M} (laut Plan)")
+                if L.gefuehrt(a):
+                    self._buchen(a, -float(v["menge"]), "wechsel", jetzt=zp, quelle="automatisch",
+                                 text=f"Wechsel {zp:%d.%m. %H:%M} (laut Plan)")
                 a["letzter_wechsel"] = L.iso(zp)
                 geaendert = True
         return geaendert
@@ -511,8 +516,8 @@ class Medikamente:
     def _nachbestellen(self, jetzt: datetime, pushes: list[dict[str, Any]]) -> bool:
         liste = []
         for a in self._aktive():
-            if a.get("bestand_entity"):
-                continue  # meldet die andere Integration selbst
+            if a.get("bestand_entity") or not L.gefuehrt(a):
+                continue  # meldet die andere Integration selbst bzw. nicht bestandsgeführt: keine Meldung
             if (a.get("nachschlagen") or {}).get("status") == "laeuft":
                 continue  # nur mit PZN angelegt – Packungsgröße und Bestand kommen gleich
             r = self._reichweite(a, jetzt)
@@ -676,7 +681,7 @@ class Medikamente:
     def _einnahme_bestand(self, a: dict[str, Any], e: dict[str, Any], abbuchen: bool, *, jetzt: datetime,
                           quelle: str, key: str) -> None:
         jetzt_ab = ABGEBUCHT.get(e.get("status"), False)
-        if jetzt_ab == abbuchen or a.get("bestand_entity"):
+        if jetzt_ab == abbuchen or a.get("bestand_entity") or e.get("ohne") or not L.gefuehrt(a):
             return
         zp = L.zeitpunkt(e.get("zp"), jetzt.tzinfo) or jetzt
         menge = float(e.get("menge") or 0)
@@ -709,6 +714,9 @@ class Medikamente:
         zp = min(am or jetzt, jetzt)
         vorher = a.get("letzter_wechsel") or ""
         auto = L.wechsel_von_hand(a, self.daten["buchungen"], jetzt)
+        if not L.gefuehrt(a):
+            a["letzter_wechsel"] = L.iso(zp)
+            return "Wechsel eingetragen (nicht bestandsgeführt – nichts abgebucht)."
         if a.get("bestand_entity"):
             a["letzter_wechsel"] = L.iso(zp)
             return "Wechsel eingetragen (Bestand kommt aus der anderen Integration)."
@@ -759,7 +767,7 @@ class Medikamente:
             anfang = float(a.get("bestand") or 0)
             a["bestand"] = 0.0
             d["artikel"][a["id"]] = a
-            if anfang and not a.get("bestand_entity"):
+            if anfang and not a.get("bestand_entity") and L.gefuehrt(a):
                 self._buchen(a, anfang, "anfang", jetzt=jetzt, quelle="karte", text="Anfangsbestand")
             if nur_pzn:
                 a["nachschlagen"] = {"packung_buchen": L.zahl(p.get("bestand")) is None}
@@ -918,7 +926,8 @@ class Medikamente:
         uebernommen = self._angaben_uebernehmen(a, werte)
         if berichtigt:
             uebernommen.append(berichtigt)
-        if n.get("packung_buchen") and a.get("packung") and not a.get("bestand_entity") and not a.get("bestand"):
+        if n.get("packung_buchen") and a.get("packung") and not a.get("bestand_entity") and not a.get("bestand") \
+                and L.gefuehrt(a):
             self._buchen(a, float(a["packung"]), "anfang", jetzt=jetzt, quelle="karte", text="Anfangsbestand: 1 Packung")
             uebernommen.append("Bestand (1 Packung)")
         a["geaendert"] = L.iso(jetzt)
@@ -933,6 +942,8 @@ class Medikamente:
         if a.get("bestand_entity"):
             return {"ok": False, "fehler": f"Der Bestand kommt aus {a['bestand_entity']} – bitte dort ändern."}
         art = str(p.get("art") or "zugang").strip().lower()
+        if not L.gefuehrt(a) and not (art == "verbraucht" and p.get("um")):  # „Eingenommen“ bleibt als Vermerk
+            return {"ok": False, "fehler": OHNE_FEHLER.format(name=a["name"])}
         jetzt = dt_util.now()
         text = L.txt(p.get("text"), 120)
         vorher = float(a.get("bestand") or 0)
@@ -1059,6 +1070,10 @@ class Medikamente:
             return {"ok": False, "fehler": "Zum Rezept fehlt das Medikament."}
         z = L.rezept_zuordnen(rezept, self._aktive(), self._personen())
         a = self._artikel(z["artikel"])
+        if a is not None and not L.gefuehrt(a):
+            text = f"{a['name']}: nicht bestandsgeführt – nichts gebucht."
+            d["rezepte"][rid] = {"artikel": a["id"], "z": L.iso(jetzt), "text": text}
+            return {"ok": True, "gebucht": False, "text": text, "artikel": a["id"]}
         if a is not None and a.get("bestand_entity"):
             text = f"{a['name']}: Bestand kommt aus {a['bestand_entity']} – nichts gebucht."
             d["rezepte"][rid] = {"artikel": a["id"], "z": L.iso(jetzt), "text": text}
@@ -1099,6 +1114,8 @@ class Medikamente:
         a = self._artikel(p.get("artikel") or (pr.get("vorschlag") or {}).get("artikel"))
         if a is None:
             return {"ok": False, "fehler": "Bitte einen Artikel wählen."}
+        if not L.gefuehrt(a):
+            return {"ok": False, "fehler": OHNE_FEHLER.format(name=a["name"])}
         if a.get("bestand_entity"):
             return {"ok": False, "fehler": f"Der Bestand kommt aus {a['bestand_entity']} – bitte dort buchen."}
         menge = L.zahl(p.get("menge"), minimum=0, maximum=1000000)
@@ -1354,7 +1371,10 @@ class Medikamente:
         menge = L.packung_menge(p, a)
         einheit = (a or p).get("einheit")
         hinweise = []
-        if verknuepft:
+        if a and not L.gefuehrt(a):
+            hinweise.append(f"{self._mit_person(a)} ist nicht bestandsgeführt – zum Buchen erst unter „Bearbeiten“ "
+                            "wieder einschalten.")
+        elif verknuepft:
             hinweise.append(f"Der Bestand von {self._mit_person(a)} kommt aus {a['bestand_entity']} – bitte dort buchen.")
         elif a:
             hinweise.append(f"Passt zu {self._mit_person(a)}, im Bestand: {L.menge_text(a.get('bestand') or 0, einheit)}.")
@@ -1520,8 +1540,8 @@ class Medikamente:
 
     def _storno(self, b: dict[str, Any], a: dict[str, Any], *, jetzt: datetime, quelle: str,
                 text: str) -> dict[str, Any]:
-        r = self._buchen(a, -float(b["menge"]), "rueckgaengig", jetzt=jetzt, quelle=quelle, storno=b["id"],
-                         text=text)
+        menge = 0.0 if b.get("ohne") else -float(b["menge"])  # ohne Bestandsführung gebucht: Bestand blieb, bleibt
+        r = self._buchen(a, menge, "rueckgaengig", jetzt=jetzt, quelle=quelle, storno=b["id"], text=text)
         b["storniert"] = r["id"]
         if b.get("art") == "wechsel" and b.get("vorher") is not None:
             a["letzter_wechsel"] = b.get("vorher") or a.get("letzter_wechsel")

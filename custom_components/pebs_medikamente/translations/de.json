@@ -229,6 +229,10 @@
           "name": "Mindestbestand",
           "description": "Darunter immer nachbestellen (gut für „nach Bedarf“)."
         },
+        "ohne_bestand": {
+          "name": "Nicht bestandsgeführt",
+          "description": "Der Artikel steht in der Liste, aber ohne Bestand: nichts wird gezählt, abgebucht oder zum Nachbestellen gemeldet. Wieder ausschalten, und alles läuft wie vorher."
+        },
         "pzn": {
           "name": "PZN",
           "description": "Pharmazentralnummer(n) der Packung – mehrere mit Komma."

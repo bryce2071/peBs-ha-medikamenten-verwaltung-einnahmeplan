@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.19.0";
+const VERSION = "1.20.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -37,6 +37,7 @@ const STAND = {
   unbekannt: { klasse: "", icon: "mdi:help-circle-outline" },
   pausiert: { klasse: "", icon: "mdi:pause-circle-outline" },
   beendet: { klasse: "", icon: "mdi:flag-checkered" },
+  ohne: { klasse: "", icon: "mdi:numeric-off" }, // ab 1.20: nicht bestandsgeführt
 };
 const BUCHUNG = {
   anfang: "Anfangsbestand", einnahme: "Einnahme", nicht_genommen: "Nicht genommen", zugang: "Zugang", rezept: "Rezept",
@@ -2777,7 +2778,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     else if (a.nachschlagen) teile.push(`<span class="chip sollte"><ha-icon icon="mdi:robot-outline"></ha-icon>${a.nachschlagen.status === "fertig" ? "bitte prüfen" : "nicht gefunden"}</span>`);
     const r = this._rezeptOffen(a);
     if (r) teile.push(`<span class="chip gut"><ha-icon icon="mdi:file-document-check-outline"></ha-icon>Rezept liegt vor${r.einloesbar_bis ? ` (bis ${esc(datumText(r.einloesbar_bis))})` : ""}</span>`);
-    if (a.bestand_entity) teile.push(`<span class="chip"><ha-icon icon="mdi:link-variant"></ha-icon>aus ${esc(a.bestand_entity)}</span>`);
+    if (a.ohne_bestand && a.stand !== "ohne") teile.push(`<span class="chip"><ha-icon icon="mdi:numeric-off"></ha-icon>nicht bestandsgeführt</span>`);
+    if (a.bestand_entity && !a.ohne_bestand) teile.push(`<span class="chip"><ha-icon icon="mdi:link-variant"></ha-icon>aus ${esc(a.bestand_entity)}</span>`);
     return teile.join("");
   }
 
@@ -3004,7 +3006,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         if (!a) return "";
         const name = a.person_name ? ` · ${esc(a.person_name)}` : "";
         const knopf = a.bestand_entity ? "" : `<button class="knopf klein" data-aktion="wechsel" data-id="${a.id}"><ha-icon icon="mdi:check"></ha-icon>Gewechselt</button>`;
-        return `<div class="zeile-box" data-anker="w:${a.id}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b>${name}<div class="dezent ${w.ueberfaellig ? "rot" : ""}">${w.ueberfaellig ? "überfällig seit" : "fällig"} ${esc(zeitText(w.zp))}${a.verbrauch?.automatisch && !a.bestand_entity ? " – wird automatisch abgebucht" : ""}</div></div>${knopf}</div>`;
+        return `<div class="zeile-box" data-anker="w:${a.id}"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b>${name}<div class="dezent ${w.ueberfaellig ? "rot" : ""}">${w.ueberfaellig ? "überfällig seit" : "fällig"} ${esc(zeitText(w.zp))}${a.verbrauch?.automatisch && !a.bestand_entity && !a.ohne_bestand ? " – wird automatisch abgebucht" : ""}</div></div>${knopf}</div>`;
       }).join("") + "</section>";
     }
     const liste = (d.heute || []).filter((x) => this._personPasst(x.person));
@@ -3148,7 +3150,7 @@ class PebsMedikamenteKarte extends HTMLElement {
   _pruefenHtml() {
     const liste = this._d.pruefen || [];
     if (!liste.length) return "";
-    const alle = this._artikel().filter((a) => !a.bestand_entity);
+    const alle = this._artikel().filter((a) => !a.bestand_entity && !a.ohne_bestand);
     let html = `<h4><ha-icon icon="mdi:file-document-alert-outline"></ha-icon>Rezept zuordnen<span class="g-zahl">${liste.length}</span></h4>`;
     for (const p of liste) {
       const f = (k) => this._form[`pr:${p.id}:${k}`];
@@ -3388,6 +3390,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      "<b>Nicht bestandsgeführt (neu in 1.20):</b> Für Artikel, die du in der Liste haben willst, ohne ihren Bestand zu zählen. Artikel aufklappen und <b>Nicht bestandsgeführt</b> antippen – oder unter „Bearbeiten“ den Haken „Nicht bestandsgeführt“ setzen (geht auch gleich beim Anlegen). Dann zeigt der Artikel keine Zahl mehr, es gibt kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, und er taucht nie unter „Nachbestellen“ auf – auch nicht als Meldung aufs Handy und nicht in der orangen Zahl. Einnahmeplan, Erinnerungen, „Genommen“ und „Gewechselt“ laufen ganz normal weiter; „Eingenommen“ hält eine Einnahme als Vermerk fest. Eingelöste Rezepte und Packungsfotos werden für so einen Artikel nicht gebucht. <b>Bestand wieder führen</b> (oder Haken raus) stellt alles zurück: Der Bestand von vorher ist noch da, für die Zeit dazwischen wird nichts nachgebucht – am besten einmal „Gezählt“ antippen und die echte Zahl eintragen.",
       "<b>Volle Breite (neu in 1.19):</b> Die Karte nutzt immer die ganze Breite des Fensters – am Handy, am Tablet und am Rechner. Sie ist nicht mehr auf eine feste Breite begrenzt und steht nicht mehr schmal in der Mitte.",
       "<b>Auswahllisten von A bis Z (neu in 1.18):</b> Auswahllisten mit Namen – zum Beispiel Personen, Kategorien, Konten oder Gruppen – sind alphabetisch sortiert, ebenso die Vorschläge, die beim Tippen in einem Feld erscheinen. Umlaute stehen bei ihrem Grundbuchstaben (Ä bei A), Groß- und Kleinschreibung spielt keine Rolle. Einträge wie „alle“, „automatisch“ oder „bitte wählen“ bleiben oben, ein Eintrag zum Neuanlegen bleibt unten. Listen mit eigener Reihenfolge – Zeiträume, Jahre, Sortierung, Zustand, Einheiten – bleiben, wie sie sind.",
       "<b>Im peBs Assistenten korrigieren</b> (neu in 1.12): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „Keine Packung“ verwirft ein Packungsfoto und nimmt eine daraus gebuchte Menge zurück (7 Tage lang). Rückgängig geht an derselben Stelle.",
@@ -3415,7 +3418,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div class="a-zeile" data-aktion="auf" data-id="${a.id}">
         <ha-icon class="a-icon" icon="${a.icon}"></ha-icon>
         <div class="a-text"><div class="a-name">${name}${this._cz(`art:${a.id}`)}</div><div class="dezent">${esc(a.kategorie)} · ${esc(a.verbrauch_text)}</div><div class="chips">${this._chips(a)}</div></div>
-        <div class="a-bestand"><b class="${a.stand === "leer" ? "rot" : ""}">${bestand}</b><small>${esc(a.einheit || "")}</small></div>
+        ${a.ohne_bestand ? `<div class="a-bestand a-ohne" title="Nicht bestandsgeführt – der Bestand wird nicht gezählt"><ha-icon icon="mdi:numeric-off"></ha-icon><small>ohne Bestand</small></div>` : `<div class="a-bestand"><b class="${a.stand === "leer" ? "rot" : ""}">${bestand}</b><small>${esc(a.einheit || "")}</small></div>`}
         <ha-icon class="pfeil" icon="${auf ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>
       </div>
       ${auf ? this._detailsHtml(a) : ""}
@@ -3432,14 +3435,15 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (a.naechster_wechsel) z.push(["Nächster Wechsel", zeitText(a.naechster_wechsel)]);
     if (v.art === "intervall" && a.letzter_wechsel) z.push(["Letzter Wechsel", zeitText(a.letzter_wechsel)]);
     if (a.packung) z.push(["Packung", mengeText(a.packung, a.einheit)]);
-    if (a.mindestbestand !== null && a.mindestbestand !== undefined) z.push(["Mindestbestand", mengeText(a.mindestbestand, a.einheit)]);
+    if (a.ohne_bestand) z.push(["Bestand", "nicht bestandsgeführt – wird nicht gezählt, nicht abgebucht und nicht zum Nachbestellen gemeldet"]);
+    else if (a.mindestbestand !== null && a.mindestbestand !== undefined) z.push(["Mindestbestand", mengeText(a.mindestbestand, a.einheit)]);
     if ((a.pzn || []).length) z.push(["PZN", a.pzn.join(", ")]);
     if ((a.ean || []).length) z.push(["EAN", a.ean.join(", ")]);
     if (a.verfall) z.push(["Verfall", datumText(a.verfall)]);
     if (a.wirkstoff || a.staerke) z.push(["Wirkstoff", [a.wirkstoff, a.staerke].filter(Boolean).join(" ")]);
     if (a.grund) z.push(["Grund der Einnahme", a.grund]);
     if (a.zweck) z.push(["Anwendungsgebiet", a.zweck]);
-    if (a.bestand_entity) z.push(["Bestand aus", a.bestand_entity]);
+    if (a.bestand_entity && !a.ohne_bestand) z.push(["Bestand aus", a.bestand_entity]);
     if (a.notiz) z.push(["Notiz", a.notiz]);
     if (a.abstand_h) z.push(["Mindestabstand", `${zahlText(a.abstand_h)} Stunden nach der vorigen Einnahme`]);
     if (a.schlaf_h) z.push(["Vor dem Schlafen", `spätestens ${zahlText(a.schlaf_h)} Stunden vor ${this._d.einstellungen.schlafenszeit || "23:00"} Uhr`]);
@@ -3448,20 +3452,26 @@ class PebsMedikamenteKarte extends HTMLElement {
   }
 
   _artikelText(a) {
-    return [`Bestand: ${a.bestand_text}`, a.text, ...this._infoZeilen(a).map(([k, w]) => `${k}: ${w}`)].join("\n");
+    return [a.ohne_bestand ? "" : `Bestand: ${a.bestand_text}`, a.text, ...this._infoZeilen(a).map(([k, w]) => `${k}: ${w}`)].filter(Boolean).join("\n");
   }
 
   _detailsHtml(a) {
     const v = a.verbrauch || {};
     const k = [];
     const knopf = (aktion, icon, text, mehr = "", klasse = "flach") => `<button class="knopf klein ${klasse}" data-aktion="${aktion}" data-id="${a.id}"${mehr}><ha-icon icon="${icon}"></ha-icon>${text}</button>`;
-    if (!a.bestand_entity) {
+    if (a.ohne_bestand) { // ab 1.20: kein Plus, kein Minus, kein Zählen – nur Einnahme und Wechsel als Vermerk
+      if (a.art === "medikament") k.push(knopf("form", "mdi:check", "Eingenommen", ' data-wert="verbraucht"', ""));
+      if (v.art === "intervall") k.push(knopf("wechsel", "mdi:swap-horizontal", "Gewechselt"));
+    } else if (!a.bestand_entity) {
       k.push(knopf("form", "mdi:plus", "Zugang", ' data-wert="zugang"', ""));
       k.push(knopf("form", "mdi:counter", "Gezählt", ' data-wert="bestand"'));
       k.push(knopf("form", "mdi:minus", a.art === "medikament" ? "Eingenommen" : "Verbraucht", ' data-wert="verbraucht"'));
       if (v.art === "intervall") k.push(knopf("wechsel", "mdi:swap-horizontal", "Gewechselt"));
     }
-    k.push(a.bestellt ? knopf("bestellt", "mdi:truck-remove-outline", "Nicht mehr bestellt", ' data-wert="0"') : knopf("bestellt", "mdi:truck-delivery-outline", "Ist bestellt", ' data-wert="1"'));
+    k.push(a.ohne_bestand
+      ? knopf("ohne-bestand", "mdi:counter", "Bestand wieder führen", ' data-wert="0" title="Wieder bestandsgeführt: Zugang, Gezählt, Abbuchen und Nachbestellen wie vorher"')
+      : knopf("ohne-bestand", "mdi:numeric-off", "Nicht bestandsgeführt", ' data-wert="1" title="Artikel bleibt in der Liste, aber ohne Bestand: nichts zählen, nichts abbuchen, nichts melden"'));
+    if (!a.ohne_bestand) k.push(a.bestellt ? knopf("bestellt", "mdi:truck-remove-outline", "Nicht mehr bestellt", ' data-wert="0"') : knopf("bestellt", "mdi:truck-delivery-outline", "Ist bestellt", ' data-wert="1"'));
     k.push(knopf("bearbeiten", "mdi:pencil", "Bearbeiten"));
     if ((this._d.personen || []).length) k.push(knopf("form", "mdi:account-multiple-plus-outline", "Für andere Person", ' data-wert="kopieren"'));
     k.push(a.pausiert ? knopf("pause", "mdi:play", "Fortsetzen", ' data-wert="fortsetzen"') : knopf("pause", "mdi:pause", "Pausieren", ' data-wert="pausieren"'));
@@ -3528,7 +3538,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         <div class="knoepfe"><button class="knopf klein" data-aktion="gezaehlt" data-id="${a.id}"><ha-icon icon="mdi:check"></ha-icon>Übernehmen</button>${abbrechen}</div></div>`;
     }
     if (art === "verbraucht" && a.art === "medikament") {
-      return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">Eingenommen${a.verbrauch?.art === "plan" ? " – zusätzlich zum Einnahmeplan" : ""}</div><div class="formzeile">
+      return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">Eingenommen${a.verbrauch?.art === "plan" ? " – zusätzlich zum Einnahmeplan" : ""}${a.ohne_bestand ? " (nur als Vermerk, nichts wird abgebucht)" : ""}</div><div class="formzeile">
         <label>Menge<input class="feld kurz" type="text" inputmode="decimal" data-feld="v_menge" value="${f("v_menge", "1")}"></label><span class="dezent">${esc(a.einheit || "")}</span>
         <label>Wann<input class="feld wann" type="datetime-local" data-feld="v_um" value="${f("v_um", lokalZeit())}"></label></div>
         <div class="formzeile grund"><span class="dezent">Grund</span>${this._grundWahl("v_grund", this._form.v_grund ?? a.grund ?? "", !!this._form.v_grund_neu)}</div>
@@ -3558,7 +3568,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const name = mitName ? `<b>${esc(b.name)}</b>${b.person ? ` · ${esc(this._personName(b.person))}` : ""} · ` : "";
     const zurueck = b.rueckgaengig ? `<button class="link" data-aktion="rueckgaengig" data-id="${esc(b.id)}" title="Buchung zurücknehmen">rückgängig</button>` : "";
     const text = b.um && b.text ? b.text : !b.text || b.text === art ? art : b.text.startsWith(art) ? b.text : `${art} – ${b.text}`;
-    return `<div class="buchung${storniert}"><div class="b-zeit">${esc(zeitText(b.z))}</div><div class="b-text">${name}${esc(text)}${b.storniert ? " (zurückgenommen)" : ""} ${zurueck}</div><div class="b-menge ${Number(b.menge) < 0 ? "" : "gruen"}">${vorzeichen(b.menge)}${esc(mengeText(Math.abs(b.menge), b.einheit))}<small>→ ${esc(zahlText(b.bestand))}</small></div></div>`;
+    return `<div class="buchung${storniert}"><div class="b-zeit">${esc(zeitText(b.z))}</div><div class="b-text">${name}${esc(text)}${b.storniert ? " (zurückgenommen)" : ""} ${zurueck}</div><div class="b-menge ${Number(b.menge) < 0 ? "" : "gruen"}">${b.ohne ? "" : vorzeichen(b.menge)}${esc(mengeText(Math.abs(b.menge), b.einheit))}<small>${b.ohne ? "ohne Bestand" : `→ ${esc(zahlText(b.bestand))}`}</small></div></div>`;
   }
 
   // ------------------------------------------------------------------ Reiter „Nachbestellen“
@@ -3733,7 +3743,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const zeile = (a) => `<div class="zeile-box"><ha-icon class="a-icon" icon="${a.icon}"></ha-icon><div class="z-text"><b>${esc(a.name)}</b>${a.person_name ? ` · ${esc(a.person_name)}` : ""}<div class="dezent">${a.packung ? `+1 Packung = ${esc(mengeText(a.packung, a.einheit))}` : "Packungsgröße fehlt – Menge eintragen"}</div></div>
       ${a.packung ? "" : `<input class="feld kurz" type="text" inputmode="decimal" placeholder="Menge" data-feld="scan_menge:${a.id}" value="${esc(this._form[`scan_menge:${a.id}`] || "")}">`}<button class="knopf klein" data-aktion="scan-buchen" data-id="${a.id}"><ha-icon icon="mdi:plus"></ha-icon>Buchen</button></div>`;
     if (treffer.length) html += `<div class="unterkopf">Passt zu</div>` + treffer.map(zeile).join("");
-    const andere = this._artikel().filter((a) => !a.bestand_entity && !treffer.includes(a));
+    const andere = this._artikel().filter((a) => !a.bestand_entity && !a.ohne_bestand && !treffer.includes(a));
     const gew = this._form.scan_artikel || "";
     html += `<div class="unterkopf">${treffer.length ? "Anderer Artikel" : "Zu welchem Artikel gehört die Packung?"}</div>
       <div class="formzeile"><select data-pebs-az class="feld" data-feld="scan_artikel"><option value="">Artikel wählen …</option>${andere.map((a) => `<option value="${a.id}"${a.id === gew ? " selected" : ""}>${esc(a.name)}${a.person_name ? ` – ${esc(a.person_name)}` : ""}</option>`).join("")}</select>
@@ -3776,7 +3786,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       werte: { name: "", person: personDefault, art: kat.id || "medikament", einheit: kat.einheit || "Tabletten", packung: "", konzentration: "", bestand: "",
         verbrauch_art: kat.verbrauch || "plan", v_menge: "", i_tage: kat.tage ? String(kat.tage) : "3", i_menge: "1", i_automatisch: true, i_ende: "", letzter_wechsel: lokalZeit(),
         s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", abstand_h: "", schlaf_h: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", ean: "", verfall: "",
-        wirkstoff: "", staerke: "", zweck: "", grund: "", notiz: "", bestand_entity: "", ...vorgabe },
+        wirkstoff: "", staerke: "", zweck: "", grund: "", notiz: "", bestand_entity: "", ohne_bestand: false, ...vorgabe },
       plan: [{ zeit: "08:00", menge: "1", tage: [] }],
     };
   }
@@ -3791,7 +3801,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         i_automatisch: v.automatisch !== false, i_ende: v.ende_entity || "", letzter_wechsel: a.letzter_wechsel ? lokalZeit(a.letzter_wechsel) : "",
         s_entity: v.entity || "", s_modus: v.modus || "tag", s_zuschlag: leer(v.zuschlag || ""), ab: a.ab || "", bis: a.bis || "", abstand_h: a.abstand_h ? zahlText(a.abstand_h) : "", schlaf_h: a.schlaf_h ? zahlText(a.schlaf_h) : "", erinnern: a.erinnern !== false,
         vorlauf: leer(a.vorlauf), mindestbestand: leer(a.mindestbestand), pzn: (a.pzn || []).join(", "), ean: (a.ean || []).join(", "), verfall: a.verfall || "", wirkstoff: a.wirkstoff || "",
-        staerke: a.staerke || "", zweck: a.zweck || "", grund: a.grund || "", notiz: a.notiz || "", bestand_entity: a.bestand_entity || "" },
+        staerke: a.staerke || "", zweck: a.zweck || "", grund: a.grund || "", notiz: a.notiz || "", bestand_entity: a.bestand_entity || "", ohne_bestand: !!a.ohne_bestand },
       plan: (v.plan || [{ zeit: "08:00", menge: 1, tage: [] }]).map((s) => ({ zeit: s.zeit, menge: zahlText(s.menge), tage: [...(s.tage || [])] })),
     };
   }
@@ -3822,20 +3832,20 @@ class PebsMedikamenteKarte extends HTMLElement {
         ${zeile("Mindestabstand", `<span class="formzeile">${feld("abstand_h", "text", ' inputmode="decimal" placeholder="–"')}<span class="dezent">Stunden nach der vorigen Einnahme</span></span>`, this._abstandText(e.id, w))}
         ${zeile("Vor dem Schlafen", `<span class="formzeile">${feld("schlaf_h", "text", ' inputmode="decimal" placeholder="–"')}<span class="dezent">Stunden vor dem Schlafengehen (${esc(d.einstellungen.schlafenszeit || "23:00")} Uhr)</span></span>`, "Wäre es später, empfiehlt die Karte, die Einnahme auszulassen. Leer = keine Regel. Schlafenszeit: Reiter Einstellungen.")}`;
     } else if (w.verbrauch_art === "taeglich") {
-      v = zeile("Pro Tag", `<span class="formzeile">${feld("v_menge", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)}</span></span>`, "wird zu Beginn jedes Tages abgebucht");
+      v = zeile("Pro Tag", `<span class="formzeile">${feld("v_menge", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)}</span></span>`, w.ohne_bestand ? "nur als Angabe – nicht bestandsgeführt, es wird nichts abgebucht" : "wird zu Beginn jedes Tages abgebucht");
     } else if (w.verbrauch_art === "intervall") {
       const zeiten = this._entities((id) => id.startsWith("sensor.") && this._hass.states[id].attributes?.device_class === "timestamp");
       v = zeile("Wechsel", `<span class="formzeile">${feld("i_menge", "text", ' inputmode="decimal" class="kurz"')}<span class="dezent">${esc(w.einheit)} alle</span>${feld("i_tage", "text", ' inputmode="decimal"')}<span class="dezent">Tage</span></span>`)
         + zeile("Zuletzt gewechselt", feld("letzter_wechsel", "datetime-local"))
-        + zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:i_automatisch"${w.i_automatisch ? " checked" : ""}>automatisch abbuchen, wenn der Wechsel fällig ist</label>`)
+        + zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:i_automatisch"${w.i_automatisch ? " checked" : ""}>${w.ohne_bestand ? "automatisch weiterzählen, wenn der Wechsel fällig ist" : "automatisch abbuchen, wenn der Wechsel fällig ist"}</label>`)
         + zeile("Ende aus Sensor", `${feld("i_ende", "text", ' list="pm-zeiten" placeholder="optional, z. B. sensor.dexcom_sensor_ende"')}<datalist id="pm-zeiten">${zeiten.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`, "Zeitpunkt, an dem der aktuelle endet – dann zählt der statt „zuletzt gewechselt“");
     } else if (w.verbrauch_art === "sensor") {
       const zahlen = this._entities((id) => (id.startsWith("sensor.") || id.startsWith("input_number.")) && !Number.isNaN(Number(this._hass.states[id].state)));
       v = zeile("Sensor", `${feld("s_entity", "text", ' list="pm-sensoren" placeholder="z. B. sensor.…_insulin_heute"')}<datalist id="pm-sensoren">${zahlen.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`)
-        + zeile("Der Sensor zeigt", sel("s_modus", [["tag", "die Menge des Tages (beginnt täglich bei 0)"], ["schnitt", "den Durchschnitt pro Tag"]]), "abgebucht wird nach Tagesende")
+        + zeile("Der Sensor zeigt", sel("s_modus", [["tag", "die Menge des Tages (beginnt täglich bei 0)"], ["schnitt", "den Durchschnitt pro Tag"]]), w.ohne_bestand ? "nur als Angabe – nicht bestandsgeführt, es wird nichts abgebucht" : "abgebucht wird nach Tagesende")
         + zeile("Zuschlag", `<span class="formzeile">${feld("s_zuschlag", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">% (Füllen, Priming, Verwurf)</span></span>`);
     } else {
-      v = `<div class="dezent">Nur von Hand („${w.art === "medikament" ? "Eingenommen" : "Verbraucht"}“). Die Reichweite schätzt die Karte aus dem Verlauf – oder ein Mindestbestand löst „nachbestellen“ aus.</div>`;
+      v = w.ohne_bestand ? `<div class="dezent">Nach Bedarf – ohne Bestand.${w.art === "medikament" ? " „Eingenommen“ hält eine Einnahme als Vermerk fest." : ""}</div>` : `<div class="dezent">Nur von Hand („${w.art === "medikament" ? "Eingenommen" : "Verbraucht"}“). Die Reichweite schätzt die Karte aus dem Verlauf – oder ein Mindestbestand löst „nachbestellen“ aus.</div>`;
     }
     const nurPzn = !e.id && d.assistent; // ab 1.4: neuer Artikel nur mit PZN – Claude schlägt den Rest nach
     const bestandEnt = this._entities((id) => id.startsWith("sensor.") && !Number.isNaN(Number(this._hass.states[id].state)));
@@ -3846,22 +3856,23 @@ class PebsMedikamenteKarte extends HTMLElement {
       ${zeile("Person", sel("person", personen), "je Person ein eigener Bestand")}
       ${zeile("Kategorie", sel("art", kategorien))}
       ${zeile("Einheit", `${feld("einheit", "text", ' list="pm-einheiten"')}<datalist id="pm-einheiten">${(d.einheiten || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`)}
+      ${zeile("Bestand", `<label class="schalter"><input type="checkbox" data-feld="e:ohne_bestand"${w.ohne_bestand ? " checked" : ""}>Nicht bestandsgeführt</label>`, w.ohne_bestand ? "Der Artikel steht in der Liste, aber ohne Bestand: keine Zahlen, kein Plus und Minus, keine Meldung zum Nachbestellen. Einnahmeplan, Erinnerungen und „Gewechselt“ laufen weiter. Haken wieder raus, und alles geht wie vorher – der alte Bestand ist noch da." : "anhaken für Artikel, die du nur in der Liste haben willst, ohne den Bestand zu zählen")}
       ${zeile("Packungsgröße", `<span class="formzeile">${feld("packung", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} je Packung</span></span>`)}
       ${w.art === "insulin" ? zeile("Konzentration", `<span class="formzeile">${feld("konzentration", "text", ' inputmode="decimal" placeholder="100"')}<span class="dezent">IE je ml (U100 = 100) – für Rezepte in ml</span></span>`) : ""}
-      ${e.id ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`, nurPzn ? "nur mit PZN oder EAN: leer = eine volle Packung, 0 = noch keine" : "")}
+      ${e.id || w.ohne_bestand ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`, nurPzn ? "nur mit PZN oder EAN: leer = eine volle Packung, 0 = noch keine" : "")}
       ${zeile("Verbrauch", sel("verbrauch_art", verbrauch))}
       ${v}
       ${w.art === "medikament" ? zeile("Grund der Einnahme", this._grundWahl("e:grund", w.grund, !!w.grund_neu), "optional – für vorübergehende Einnahme, z. B. Antibiotikum oder Schmerzmittel. Gilt ab dem Datum „Ab“, sonst ab heute.") : ""}
       ${zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:erinnern"${w.erinnern ? " checked" : ""}>Push zur Einnahmezeit bzw. beim Wechsel</label>`)}
       <details class="mehr" data-anker="edit-mehr"${this._editMehr ? " open" : ""}><summary data-aktion="edit-mehr">Mehr: Nachbestellen, ${nurPzn ? "" : "PZN, EAN, "}Verfall, Wirkstoff, Bestand aus Sensor …</summary>
-        ${zeile("Vorlauf", `<span class="formzeile">${feld("vorlauf", "text", ' inputmode="numeric" placeholder="Standard"')}<span class="dezent">Tage vor dem Ende nachbestellen</span></span>`)}
-        ${zeile("Mindestbestand", `<span class="formzeile">${feld("mindestbestand", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} – darunter immer nachbestellen</span></span>`)}
+        ${w.ohne_bestand ? `<div class="dezent">Vorlauf, Mindestbestand und „Bestand aus Sensor“ gelten nur für bestandsgeführte Artikel – deine Angaben bleiben gespeichert.</div>` : zeile("Vorlauf", `<span class="formzeile">${feld("vorlauf", "text", ' inputmode="numeric" placeholder="Standard"')}<span class="dezent">Tage vor dem Ende nachbestellen</span></span>`)
+          + zeile("Mindestbestand", `<span class="formzeile">${feld("mindestbestand", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} – darunter immer nachbestellen</span></span>`)}
         ${nurPzn ? "" : zeile("PZN", feld("pzn", "text", ' inputmode="numeric" placeholder="8 Ziffern, mehrere mit Komma"')) + zeile("EAN", feld("ean", "text", ' inputmode="numeric" placeholder="Ziffern unter dem Strichcode, mehrere mit Komma"'))}
         ${zeile("Verfall", feld("verfall", "date"))}
         ${zeile("Wirkstoff", feld("wirkstoff"))}
         ${zeile("Stärke", feld("staerke", "text", ' placeholder="z. B. 5 mg"'))}
         ${zeile("Anwendungsgebiet", feld("zweck"))}
-        ${zeile("Bestand aus Sensor", `${feld("bestand_entity", "text", ' list="pm-bestand" placeholder="optional, z. B. sensor.dexcom_bestand"')}<datalist id="pm-bestand">${bestandEnt.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`, "dann nur anzeigen – gebucht wird in der anderen Integration")}
+        ${w.ohne_bestand ? "" : zeile("Bestand aus Sensor", `${feld("bestand_entity", "text", ' list="pm-bestand" placeholder="optional, z. B. sensor.dexcom_bestand"')}<datalist id="pm-bestand">${bestandEnt.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`, "dann nur anzeigen – gebucht wird in der anderen Integration")}
         ${zeile("Notiz", `<textarea class="feld" rows="2" data-feld="e:notiz">${esc(w.notiz)}</textarea>`)}
       </details>
       <div class="knoepfe"><button class="knopf" data-aktion="edit-speichern"><ha-icon icon="mdi:content-save"></ha-icon>Speichern</button><button class="knopf flach" data-aktion="edit-zu">Abbrechen</button></div>
@@ -3887,10 +3898,10 @@ class PebsMedikamenteKarte extends HTMLElement {
     const daten = {
       name: w.name, person: w.person, art: w.art, einheit: w.einheit, packung: zahlLesen(w.packung), konzentration: zahlLesen(w.konzentration),
       verbrauch, ab: w.ab, bis: w.bis, abstand_h: String(w.abstand_h).trim() && zahlLesen(w.abstand_h) === null ? w.abstand_h : zahlLesen(w.abstand_h), schlaf_h: String(w.schlaf_h).trim() && zahlLesen(w.schlaf_h) === null ? w.schlaf_h : zahlLesen(w.schlaf_h), erinnern: !!w.erinnern, vorlauf: zahlLesen(w.vorlauf), mindestbestand: zahlLesen(w.mindestbestand),
-      pzn: w.pzn, ean: w.ean, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, grund: w.grund, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(),
+      pzn: w.pzn, ean: w.ean, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, grund: w.grund, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(), ohne_bestand: !!w.ohne_bestand,
     };
     if (w.verbrauch_art === "intervall" && w.letzter_wechsel) daten.letzter_wechsel = w.letzter_wechsel;
-    if (!e.id) daten.bestand = zahlLesen(w.bestand);
+    if (!e.id) daten.bestand = w.ohne_bestand ? 0 : zahlLesen(w.bestand);
     return daten;
   }
 
@@ -3909,7 +3920,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       if (!w.einheit || w.einheit === this._edit.standard) { w.einheit = kat.einheit || w.einheit; this._edit.standard = w.einheit; }
       if (!this._edit.id) { w.verbrauch_art = kat.verbrauch || w.verbrauch_art; if (kat.tage) w.i_tage = String(kat.tage); }
       this._render();
-    } else if (k === "verbrauch_art") {
+    } else if (k === "verbrauch_art" || k === "ohne_bestand") {
       this._render();
     }
   }
@@ -4178,6 +4189,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "entfernen":
         await this._mitKnopf(el, "artikel", { aktion: "entfernen", id }, { ok: "✓ Entfernt" }, () => { this._formAuf = null; this._auf = null; });
         return;
+      case "ohne-bestand":
+        await this._mitKnopf(el, "artikel", { aktion: "aendern", id, ohne_bestand: el.dataset.wert === "1" }, { ok: el.dataset.wert === "1" ? "✓ Ohne Bestand" : "✓ Bestand wird geführt" }, () => { this._formAuf = null; });
+        return;
       case "pause":
         await this._mitKnopf(el, "artikel", { aktion: el.dataset.wert, id }, { ok: el.dataset.wert === "pausieren" ? "✓ Pausiert" : "✓ Fortgesetzt" });
         return;
@@ -4409,7 +4423,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       .a-zeile { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; }
       .a-icon { --mdc-icon-size: 24px; color: var(--akzent); flex: none; }
       .a-text { flex: 1; min-width: 0; } .a-name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
-      .a-bestand { text-align: right; flex: none; display: flex; flex-direction: column; line-height: 1.1; } .a-bestand b { font-size: 20px; } .a-bestand small { font-size: 11px; color: var(--ink2); }
+      .a-bestand { text-align: right; flex: none; display: flex; flex-direction: column; line-height: 1.1; } .a-bestand b { font-size: 20px; } .a-bestand small { font-size: 11px; color: var(--ink2); } .a-ohne { align-items: flex-end; } .a-ohne ha-icon { --mdc-icon-size: 20px; color: var(--ink2); }
       .pfeil { color: var(--ink2); flex: none; }
       .details { padding: 4px 12px 10px; border-top: 1px dashed var(--rand); }
       .infos { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 13px; margin: 8px 0; }

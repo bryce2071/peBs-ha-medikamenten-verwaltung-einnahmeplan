@@ -93,6 +93,9 @@ artikel:
           max: 100000
           step: any
           mode: box
+    ohne_bestand:
+      selector:
+        boolean:
     pzn:
       selector:
         text:

@@ -95,6 +95,11 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 - **Urlaubszeiten** (ab 1.17.0): befristet andere Uhrzeiten je Tageszeit und Person, z. B. morgens 10:00 und mittags
   16:00 – bis zu einem Datum oder für die nächsten x Tage, danach gilt von selbst wieder der normale Plan. Optional mit
   späterer Schlafenszeit für die Abstandsregeln. Der Beginn darf zurückliegen (ab 1.17.1), Vergangenes bleibt unverändert. Auch als Dienst `pebs_medikamente.urlaub`.
+- **Nicht bestandsgeführt** (ab 1.20.0): Artikel, die nur in der Liste stehen sollen. Knopf „Nicht bestandsgeführt“ am
+  aufgeklappten Artikel oder Haken unter „Bearbeiten“ (auch beim Anlegen; Dienst `artikel` mit `ohne_bestand`). Dann
+  gibt es keine Zahl, kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, nichts zum Nachbestellen
+  gemeldet. Einnahmeplan, Erinnerungen und „Gewechselt“ laufen weiter. „Bestand wieder führen“ stellt alles zurück: Der
+  alte Bestand ist noch da, für die Zeit dazwischen wird nichts nachgebucht.
 - **Gruppen zum Auf- und Zuklappen** (ab 1.7.0): im Bestand Medikamente, Hilfsmittel & Zubehör und Pausiert, im
   Einnahmeplan „Ohne feste Uhrzeit“ und Pausiert. „Als Standard“ merkt je Benutzer, ob eine Gruppe offen oder zu ist.
 - **Uhrzeit der Einnahme** (ab 1.9.0): „Jetzt genommen“, „Genommen um …“ (mit Uhrzeitfeld), „Um 08:00 genommen“ (wie

@@ -229,6 +229,10 @@
           "name": "Minimum stock",
           "description": "Always reorder below this amount."
         },
+        "ohne_bestand": {
+          "name": "Not stock-managed",
+          "description": "The item stays in the list without stock: nothing is counted, deducted or reported for reordering."
+        },
         "pzn": {
           "name": "PZN",
           "description": "German pharmacy product number(s)."

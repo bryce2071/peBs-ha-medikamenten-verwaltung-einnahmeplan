@@ -49,6 +49,7 @@ WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 STAND_TEXT = {
     "ok": "reicht", "nachbestellen": "nachbestellen", "knapp": "knapp", "leer": "leer",
     "unbekannt": "Verbrauch unbekannt", "pausiert": "pausiert", "beendet": "Plan beendet",
+    "ohne": "nicht bestandsgeführt",
 }
 STAND_STUFE = {"nachbestellen": 1, "knapp": 2, "leer": 3}
 STANDARD_VORLAUF = 14
@@ -444,6 +445,11 @@ def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: d
         a["vorlauf"] = int(v) if v is not None else None
     if hat("mindestbestand"):
         a["mindestbestand"] = zahl(roh.get("mindestbestand"), minimum=0, maximum=100000)
+    if hat("ohne_bestand"):  # ab 1.20.0: nicht bestandsgeführt – nichts zählen, nichts buchen, nichts melden
+        war = bool(a.get("ohne_bestand"))
+        a["ohne_bestand"] = wahr(roh.get("ohne_bestand"))
+        if war and not a["ohne_bestand"] and not neu:
+            wieder_gefuehrt(a, jetzt)
     for feld, text in (("abstand_h", "Mindestabstand"), ("schlaf_h", "Abstand zum Schlafengehen")):  # ab 1.10.0
         if hat(feld):
             leer = roh.get(feld) in (None, "")
@@ -492,6 +498,26 @@ def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: d
     return a, "", hinweise
 
 
+def wahr(wert: Any) -> bool:
+    """Ja/Nein aus Karte oder Dienst (auch „nein“, „false“, „0“ als Text)."""
+    if isinstance(wert, str):
+        return wert.strip().lower() in ("1", "true", "ja", "an", "on", "yes", "wahr")
+    return bool(wert)
+
+
+def gefuehrt(a: dict[str, Any]) -> bool:
+    """Wird der Bestand dieses Artikels geführt? (ab 1.20.0: „nicht bestandsgeführt“ je Artikel)"""
+    return not a.get("ohne_bestand")
+
+
+def wieder_gefuehrt(a: dict[str, Any], jetzt: datetime) -> None:
+    """Wieder bestandsgeführt: Der alte Bestand gilt weiter, für die Zeit ohne Bestandsführung wird nichts
+    nachgebucht (Tagesmenge und Sensor zählen ab jetzt)."""
+    a["taeglich_bis"] = jetzt.date().isoformat()
+    a["sensor_bis"] = jetzt.date().isoformat()
+    a["sensor_tage"] = {}
+
+
 def fortsetzen(a: dict[str, Any], jetzt: datetime) -> None:
     """Pausierten Artikel fortsetzen: nichts für die Pause nachbuchen, Wechsel ab jetzt zählen, wenn überfällig."""
     a["pausiert"] = False
@@ -507,7 +533,7 @@ def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[st
     """Derselbe Artikel für eine andere Person – eigener Bestand (0), gleicher Plan."""
     roh = {k: a.get(k) for k in ("name", "art", "einheit", "packung", "konzentration", "wirkstoff", "staerke",
                                  "zweck", "pzn", "ean", "codes", "erinnern", "vorlauf", "mindestbestand", "ab", "bis",
-                                 "abstand_h", "schlaf_h")}
+                                 "abstand_h", "schlaf_h", "ohne_bestand")}
     roh.update(person=person, verbrauch=dict(a.get("verbrauch") or {"art": "bedarf"}), bestand=0)
     neu, _fehler, _h = artikel_pruefen(roh, None, jetzt=jetzt)
     assert neu is not None
@@ -518,12 +544,16 @@ def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[st
 
 def buchen(a: dict[str, Any], menge: float, art: str, *, jetzt: datetime, text: str = "", quelle: str = "",
            **mehr: Any) -> dict[str, Any]:
-    """Bestand ändern (menge mit Vorzeichen) und die Buchung zurückgeben."""
-    a["bestand"] = round(float(a.get("bestand") or 0) + float(menge), 3)
+    """Bestand ändern (menge mit Vorzeichen) und die Buchung zurückgeben. Nicht bestandsgeführte Artikel behalten
+    ihren Bestand; die Buchung steht dann nur als Vermerk im Verlauf (`ohne`)."""
+    if not gefuehrt(a):
+        mehr = mehr | {"ohne": True}
+    else:
+        a["bestand"] = round(float(a.get("bestand") or 0) + float(menge), 3)
     b = {"id": neue_id("b"), "z": iso(jetzt), "artikel": a["id"], "art": art, "menge": round(float(menge), 3),
-         "bestand": a["bestand"], "text": txt(text, 200), "quelle": quelle}
+         "bestand": round(float(a.get("bestand") or 0), 3), "text": txt(text, 200), "quelle": quelle}
     b.update({k: v for k, v in mehr.items() if v not in (None, "")})
-    if menge > 0 and art in ("zugang", "rezept", "scan", "rezept_hand"):
+    if menge > 0 and art in ("zugang", "rezept", "scan", "rezept_hand") and gefuehrt(a):
         a["bestellt"] = ""
     return b
 
@@ -1066,7 +1096,7 @@ def wechsel_von_hand(a: dict[str, Any], buchungen: list[dict[str, Any]], jetzt: 
 def sensor_merken(a: dict[str, Any], wert: Any, jetzt: datetime) -> bool:
     """Tagesmenge (Modus „tag“): höchsten Wert des Tages merken. True, wenn sich etwas geändert hat."""
     v = a.get("verbrauch") or {}
-    if v.get("art") != "sensor" or v.get("modus") != "tag" or a.get("pausiert"):
+    if v.get("art") != "sensor" or v.get("modus") != "tag" or a.get("pausiert") or not gefuehrt(a):
         return False
     x = zahl(wert, minimum=0, maximum=100000)
     if x is None:
@@ -1082,7 +1112,7 @@ def sensor_merken(a: dict[str, Any], wert: Any, jetzt: datetime) -> bool:
 def sensor_abschliessen(a: dict[str, Any], wert: Any, jetzt: datetime) -> list[tuple[str, float]]:
     """Abgelaufene Tage abbuchen → [(Tag, Menge)]. „tag“: höchster Wert je Tag; „schnitt“: Wert pro Tag."""
     v = a.get("verbrauch") or {}
-    if v.get("art") != "sensor" or a.get("pausiert"):
+    if v.get("art") != "sensor" or a.get("pausiert") or not gefuehrt(a):
         return []
     faktor = 1 + float(v.get("zuschlag") or 0) / 100
     heute = jetzt.date()
@@ -1110,7 +1140,7 @@ def sensor_abschliessen(a: dict[str, Any], wert: Any, jetzt: datetime) -> list[t
 def taeglich_faellig(a: dict[str, Any], jetzt: datetime) -> list[str]:
     """Fest pro Tag: abgebucht wird zu Beginn jedes Tages (für diesen Tag)."""
     v = a.get("verbrauch") or {}
-    if v.get("art") != "taeglich" or a.get("pausiert"):
+    if v.get("art") != "taeglich" or a.get("pausiert") or not gefuehrt(a):
         return []
     heute = jetzt.date()
     bis = datum(a.get("taeglich_bis")) or heute
@@ -1226,6 +1256,10 @@ def reichweite(a: dict[str, Any], *, jetzt: datetime, bestand: float | None = No
     ende_plan = datum(a.get("bis"))
     if art == "plan" and ende_plan is not None and ende_plan < heute:
         return aus | {"stand": "beendet", "text": f"Plan endete {datum_text(ende_plan, heute)}"}
+    if not gefuehrt(a):  # keine Zahlen, keine Reichweite, kein „nachbestellen“ – nur der nächste Wechsel bleibt
+        if art == "intervall":
+            aus["naechster_wechsel"] = iso(naechster_wechsel(a, jetzt, ende) or jetzt)
+        return aus | {"bestand": None, "stand": "ohne", "text": STAND_TEXT["ohne"]}
     pro_tag, quelle = tagesverbrauch(a, jetzt=jetzt, sensorwert=sensorwert, buchungen=buchungen)
     aus.update(pro_tag=pro_tag, quelle=quelle)
     reicht_bis: date | None = None
