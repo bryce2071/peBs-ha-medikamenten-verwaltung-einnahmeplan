@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.18.0";
+const VERSION = "1.19.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3388,6 +3388,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      "<b>Volle Breite (neu in 1.19):</b> Die Karte nutzt immer die ganze Breite des Fensters – am Handy, am Tablet und am Rechner. Sie ist nicht mehr auf eine feste Breite begrenzt und steht nicht mehr schmal in der Mitte.",
       "<b>Auswahllisten von A bis Z (neu in 1.18):</b> Auswahllisten mit Namen – zum Beispiel Personen, Kategorien, Konten oder Gruppen – sind alphabetisch sortiert, ebenso die Vorschläge, die beim Tippen in einem Feld erscheinen. Umlaute stehen bei ihrem Grundbuchstaben (Ä bei A), Groß- und Kleinschreibung spielt keine Rolle. Einträge wie „alle“, „automatisch“ oder „bitte wählen“ bleiben oben, ein Eintrag zum Neuanlegen bleibt unten. Listen mit eigener Reihenfolge – Zeiträume, Jahre, Sortierung, Zustand, Einheiten – bleiben, wie sie sind.",
       "<b>Im peBs Assistenten korrigieren</b> (neu in 1.12): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „Keine Packung“ verwirft ein Packungsfoto und nimmt eine daraus gebuchte Menge zurück (7 Tage lang). Rückgängig geht an derselben Stelle.",
       `<b>Grund der Einnahme (neu in 1.9):</b> Für Medikamente, die du nur eine Zeit lang nimmst (Antibiotikum, Schmerzmittel), trägst du unter „Bearbeiten“ den Grund ein. Bisherige Gründe stehen zur Auswahl, „Neuer Grund …“ legt einen neuen an. Er gilt für alle Einnahmen ab dem Datum „Ab“ (ohne „Ab“: ab heute); frühere behalten ihren alten Grund. Nimmst du es später wieder: neues „Ab / bis“ und neuen Grund eintragen.`,
@@ -4362,7 +4363,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         --rand: ${dunkel ? "rgba(255,255,255,.12)" : "rgba(11,11,11,.10)"}; --akzent: var(--primary-color, #257de0); --wash: ${dunkel ? "rgba(255,255,255,.05)" : "rgba(11,11,11,.03)"};
         --rot: ${dunkel ? "#eb6263" : "#c62828"}; --orange: ${dunkel ? "#f2a66f" : "#b35400"}; --gruen: ${dunkel ? "#53c556" : "#1b7f1f"};
         --auf-gruen: ${dunkel ? "#0b1f0c" : "#ffffff"}; --auf-rot: ${dunkel ? "#2b0808" : "#ffffff"}; }
-      ha-card { padding: 12px 16px 8px; color: var(--ink); max-width: 1100px; margin: 0 auto; box-sizing: border-box; }
+      ha-card { padding: 12px 16px 8px; color: var(--ink); box-sizing: border-box; }
       .kopf { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
       .titel { font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .titel ha-icon { color: var(--akzent); }
       .unter { color: var(--ink2); font-size: 12px; margin: 2px 0 8px; display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; }
@@ -4602,7 +4603,7 @@ class PebsMedikamentePanel extends HTMLElement {
           .kopf button { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
           .kopf button[hidden] { display: none; }
           .titel { font-size: 20px; font-weight: 400; margin-left: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-          .inhalt { max-width: 1100px; margin: 0 auto; padding: 8px; box-sizing: border-box; }
+          .inhalt { padding: 8px; box-sizing: border-box; }
         </style>
         <div class="kopf"><button class="menue" title="Menü" aria-label="Menü"><ha-icon icon="mdi:menu"></ha-icon></button><div class="titel"></div></div>
         <div class="inhalt"></div>`;

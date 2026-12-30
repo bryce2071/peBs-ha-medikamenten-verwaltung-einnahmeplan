@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.18.0";
+const DXK_VERSION = "1.19.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -5296,7 +5296,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
           }
           .kopf button[hidden] { display: none; }
           .titel { font-size: 20px; font-weight: 400; margin-left: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-          .inhalt { max-width: 900px; margin: 0 auto; padding: 8px; box-sizing: border-box; }
+          .inhalt { padding: 8px; box-sizing: border-box; }
         </style>
         <div class="kopf">
           <button class="menue" title="Menü" aria-label="Menü"><ha-icon icon="mdi:menu"></ha-icon></button>
