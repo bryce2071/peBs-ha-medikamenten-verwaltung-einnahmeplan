@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.17.1";
+const DXK_VERSION = "1.18.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -211,7 +211,7 @@ export function gruendeListe(daten) {
 export function grundAuswahl(gewaehlt, gruende) {
   const liste = gruende.slice();
   if (gewaehlt && gewaehlt !== NEU_GRUND && !liste.includes(gewaehlt)) liste.push(gewaehlt);
-  return `<select data-f="grund" class="voll"><option value=""${gewaehlt ? "" : " selected"}>– bitte wählen –</option>${liste.map((g) => `<option value="${esc(g)}"${g === gewaehlt ? " selected" : ""}>${esc(g)}</option>`).join("")}<option value="${NEU_GRUND}"${gewaehlt === NEU_GRUND ? " selected" : ""}>+ Neuer Grund …</option></select>`;
+  return `<select data-pebs-az data-f="grund" class="voll"><option value=""${gewaehlt ? "" : " selected"}>– bitte wählen –</option>${liste.map((g) => `<option value="${esc(g)}"${g === gewaehlt ? " selected" : ""}>${esc(g)}</option>`).join("")}<option value="${NEU_GRUND}"${gewaehlt === NEU_GRUND ? " selected" : ""}>+ Neuer Grund …</option></select>`;
 }
 
 // Wert für <input type="datetime-local"> in der HA-Zeitzone
@@ -435,6 +435,7 @@ export function hilfeAllgemeinHtml(m) {
     "<b>Speichern:</b> Der Knopf in der Maske blinkt „Wird gespeichert …“ – danach meldet die Karte, was gespeichert ist. Klappt es nicht, zeigt der Knopf rot „✗ Nicht gespeichert“ und der Grund steht in der Maske.",
     "<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach.",
     "<b>Weitergeben und fragen:</b> Unter dem Überblick oben (aktueller Sensor, Bestand, Lieferung, Reklamationen, Folgerezept und Hinweise) stehen <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>. Teilen schickt den Text an eine App (in der Android-App von Home Assistant „Teilen mit …“, dort „Nur einmal“ wählen), Als Aufgabe öffnet das Formular von peBs Familienaufgaben vorausgefüllt (Tag #Gesundheit, z. B. „Folgerezept besorgen“), Claude fragen schickt die Frage samt Text an den peBs Assistenten – die Antwort steht darunter. Unter der letzten Antwort von Claude steht <b>Antworten</b> (neu in 1.3): Das Feld öffnet sich genau dort, und Claude sieht beim Antworten seine Antwort davor.",
+    "<b>Auswahllisten von A bis Z (neu in 1.18):</b> Auswahllisten mit Namen – zum Beispiel Personen, Kategorien, Konten oder Gruppen – sind alphabetisch sortiert, ebenso die Vorschläge, die beim Tippen in einem Feld erscheinen. Umlaute stehen bei ihrem Grundbuchstaben (Ä bei A), Groß- und Kleinschreibung spielt keine Rolle. Einträge wie „alle“, „automatisch“ oder „bitte wählen“ bleiben oben, ein Eintrag zum Neuanlegen bleibt unten. Listen mit eigener Reihenfolge – Zeiträume, Jahre, Sortierung, Zustand, Einheiten – bleiben, wie sie sind.",
     "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.",
     "<b>Zuletzt aktualisiert (neu in 1.13):</b> Beim ⟳ steht immer mit Datum und Uhrzeit, wann die Daten zuletzt geholt wurden. Drückst du darauf, dreht es sich, bis es fertig ist – danach steht dort die neue Zeit.",
     "<b>Im Postfach nachsehen:</b> Drückst du das Briefsymbol oben, wird es zum ⟳ und dreht sich mit pulsierendem Ring, bis das Postfach geprüft ist – danach kurz ein grünes ✓, bei einem Problem ein rotes ⚠. „Jetzt prüfen“ und „Alle neu einlesen“ in den Einstellungen zeigen es genauso am Knopf („Wird geprüft …“, dann „Geprüft“ mit ✓).",
@@ -1248,7 +1249,7 @@ function fallAnsicht(d, m) {
   const tr = f.sensor ? transmitterById(m.daten, f.sensor) : null;
   const gewaehlt = d.f.sensor ?? f.sensor ?? "";
   const txOpt = txListe.length ? `<optgroup label="Transmitter">${txListe.map((x) => `<option value="${esc(x.id)}"${x.id === gewaehlt ? " selected" : ""}>${esc(`${txName(x)} vom ${datumText(x.start, tz)}`)}</option>`).join("")}</optgroup>` : "";
-  const auswahl = `<select data-f="sensor" class="voll"><option value="">– ${txListe.length ? "nichts zugeordnet" : "keinem Sensor"} –</option>${txListe.length ? `<optgroup label="Sensoren">` : ""}${sensoren.map((x) => `<option value="${esc(x.id)}"${x.id === (d.f.sensor ?? f.sensor ?? "") ? " selected" : ""}>${esc(`${x.modell || "?"} vom ${datumText(x.gesetzt, tz)}${x.lot ? " · LOT " + x.lot : ""}`)}</option>`).join("")}${txListe.length ? "</optgroup>" : ""}${txOpt}</select>`;
+  const auswahl = `<select data-pebs-az data-f="sensor" class="voll"><option value="">– ${txListe.length ? "nichts zugeordnet" : "keinem Sensor"} –</option>${txListe.length ? `<optgroup label="Sensoren">` : ""}${sensoren.map((x) => `<option value="${esc(x.id)}"${x.id === (d.f.sensor ?? f.sensor ?? "") ? " selected" : ""}>${esc(`${x.modell || "?"} vom ${datumText(x.gesetzt, tz)}${x.lot ? " · LOT " + x.lot : ""}`)}</option>`).join("")}${txListe.length ? "</optgroup>" : ""}${txOpt}</select>`;
   const antwort = { ersatz: "Ersatz verschickt", kulanz: "Ersatz aus Kulanz", abgelehnt: "abgelehnt", info: "Antwort ohne Ersatz-Zusage" }[f.antwort] || "";
   return `${dKopf(karte ? "Reklamation" : `Fall ${f.id}`, d)}
 <div class="inhalt">
@@ -2461,6 +2462,57 @@ const pebsStand = (zeit) => {
   return `Zuletzt aktualisiert: ${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()}, ${z(d.getHours())}:${z(d.getMinutes())} Uhr`;
 };
 // ------------------------------------------------------------------ Ende „Animierter Aktualisieren-Knopf“
+
+// ------------------------------------------------------------------ Auswahllisten von A bis Z (gleich in allen peBs-Karten)
+// Regel des Nutzers (30.12.2026): Auswahllisten sind alphabetisch von A bis Z sortiert – deutsch, Groß/klein egal, Umlaute
+// beim Grundbuchstaben, Zahlen nach ihrem Wert. Sortiert werden alle <datalist> (Vorschläge beim Tippen) und jedes
+// <select> mit dem Attribut data-pebs-az. Oben bleiben Einträge mit leerem Wert („alle“, „automatisch“, „bitte wählen“),
+// unten Einträge zum Neuanlegen (Wert beginnt mit „+“ oder „__“, oder ist „-“). Die Auswahl bleibt erhalten. Kein
+// data-pebs-az bekommen Listen mit eigener Reihenfolge: Zeiträume, Jahre, Sortierung, Zustand, Einheiten, Stufen.
+// Eine <datalist> mit eigener Reihenfolge bekommt data-pebs-az="aus".
+// Einbinden: PebsAz.anbinden(shadowRoot) – auch für Fenster mit eigener Wurzel; mehrfaches Anbinden schadet nicht.
+class PebsAz {
+  static vergleich(a, b) {
+    return String(a ?? "").localeCompare(String(b ?? ""), "de", { sensitivity: "base", numeric: true });
+  }
+
+  static ordnen(wurzel) {
+    for (const liste of wurzel.querySelectorAll("select[data-pebs-az], datalist")) {
+      if (liste.getAttribute("data-pebs-az") === "aus") continue;
+      const wahl = liste.tagName === "SELECT";
+      const vorher = wahl ? liste.value : null;
+      let bewegt = false;
+      for (const eltern of [liste, ...liste.querySelectorAll("optgroup")]) {
+        const alt = [...eltern.children].filter((o) => o.tagName === "OPTION");
+        if (alt.length < 2) continue;
+        const neu = alt.map((o, i) => {
+          const wert = o.hasAttribute("value") ? o.getAttribute("value") : o.textContent.trim();
+          const rang = !wahl ? 1 : wert === "" ? 0 : /^(\+|__)|^-$/.test(wert) ? 2 : 1;
+          return { o, i, rang, text: (wahl ? o.textContent : wert || o.textContent).trim() };
+        }).sort((a, b) => a.rang - b.rang || (a.rang === 1 ? PebsAz.vergleich(a.text, b.text) : 0) || a.i - b.i).map((x) => x.o);
+        if (neu.every((o, i) => o === alt[i])) continue;
+        const platz = alt.map((o) => { const p = document.createComment(""); eltern.replaceChild(p, o); return p; });
+        platz.forEach((p, i) => eltern.replaceChild(neu[i], p));
+        bewegt = true;
+      }
+      if (bewegt && wahl && liste.value !== vorher) liste.value = vorher;
+    }
+  }
+
+  static anbinden(wurzel) {
+    if (!wurzel || PebsAz.gebunden.has(wurzel) || typeof MutationObserver === "undefined") return;
+    PebsAz.gebunden.add(wurzel);
+    const beobachter = new MutationObserver(() => lauf());
+    const lauf = () => {
+      beobachter.disconnect(); // das eigene Umsortieren nicht wieder beobachten
+      try { PebsAz.ordnen(wurzel); } catch (_e) { /* eine Liste, die sich nicht sortieren lässt, bleibt, wie sie ist */ }
+      beobachter.observe(wurzel, { childList: true, subtree: true });
+    };
+    lauf();
+  }
+}
+PebsAz.gebunden = new WeakSet();
+// ------------------------------------------------------------------ Ende „Auswahllisten von A bis Z“
 
 // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
 // Jedes Eingabe- und Suchfeld (Text, Zahl, Suche, E-Mail, Telefon, Passwort, mehrzeilig) zeigt rechts ein ✕, sobald etwas
@@ -3973,6 +4025,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       PebsPosition.anbinden(this.shadowRoot);
       this._mk = new PebsMarkieren(this.shadowRoot);
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+      PebsAz.anbinden(this.shadowRoot); // Auswahllisten von A bis Z
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._daten = null;
       this._ladeNr = 0;
@@ -4425,6 +4478,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         host.setAttribute("data-dexcom", "dialog");
         const root = host.attachShadow({ mode: "open" });
         PebsLeeren.anbinden(root); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+        PebsAz.anbinden(root); // Auswahllisten von A bis Z
         PebsAktualisieren.anbinden(root); // animierte Aktualisieren-Knöpfe
         root.addEventListener("click", (e) => this._dlgKlick(e));
         root.addEventListener("change", (e) => this._dlgFeld(e, true));

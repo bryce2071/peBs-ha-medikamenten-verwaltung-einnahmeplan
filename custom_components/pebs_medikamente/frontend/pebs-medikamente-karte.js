@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.17.1";
+const VERSION = "1.18.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -1032,6 +1032,57 @@ const pebsStand = (zeit) => {
   return `Zuletzt aktualisiert: ${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()}, ${z(d.getHours())}:${z(d.getMinutes())} Uhr`;
 };
 // ------------------------------------------------------------------ Ende „Animierter Aktualisieren-Knopf“
+
+// ------------------------------------------------------------------ Auswahllisten von A bis Z (gleich in allen peBs-Karten)
+// Regel des Nutzers (30.12.2026): Auswahllisten sind alphabetisch von A bis Z sortiert – deutsch, Groß/klein egal, Umlaute
+// beim Grundbuchstaben, Zahlen nach ihrem Wert. Sortiert werden alle <datalist> (Vorschläge beim Tippen) und jedes
+// <select> mit dem Attribut data-pebs-az. Oben bleiben Einträge mit leerem Wert („alle“, „automatisch“, „bitte wählen“),
+// unten Einträge zum Neuanlegen (Wert beginnt mit „+“ oder „__“, oder ist „-“). Die Auswahl bleibt erhalten. Kein
+// data-pebs-az bekommen Listen mit eigener Reihenfolge: Zeiträume, Jahre, Sortierung, Zustand, Einheiten, Stufen.
+// Eine <datalist> mit eigener Reihenfolge bekommt data-pebs-az="aus".
+// Einbinden: PebsAz.anbinden(shadowRoot) – auch für Fenster mit eigener Wurzel; mehrfaches Anbinden schadet nicht.
+class PebsAz {
+  static vergleich(a, b) {
+    return String(a ?? "").localeCompare(String(b ?? ""), "de", { sensitivity: "base", numeric: true });
+  }
+
+  static ordnen(wurzel) {
+    for (const liste of wurzel.querySelectorAll("select[data-pebs-az], datalist")) {
+      if (liste.getAttribute("data-pebs-az") === "aus") continue;
+      const wahl = liste.tagName === "SELECT";
+      const vorher = wahl ? liste.value : null;
+      let bewegt = false;
+      for (const eltern of [liste, ...liste.querySelectorAll("optgroup")]) {
+        const alt = [...eltern.children].filter((o) => o.tagName === "OPTION");
+        if (alt.length < 2) continue;
+        const neu = alt.map((o, i) => {
+          const wert = o.hasAttribute("value") ? o.getAttribute("value") : o.textContent.trim();
+          const rang = !wahl ? 1 : wert === "" ? 0 : /^(\+|__)|^-$/.test(wert) ? 2 : 1;
+          return { o, i, rang, text: (wahl ? o.textContent : wert || o.textContent).trim() };
+        }).sort((a, b) => a.rang - b.rang || (a.rang === 1 ? PebsAz.vergleich(a.text, b.text) : 0) || a.i - b.i).map((x) => x.o);
+        if (neu.every((o, i) => o === alt[i])) continue;
+        const platz = alt.map((o) => { const p = document.createComment(""); eltern.replaceChild(p, o); return p; });
+        platz.forEach((p, i) => eltern.replaceChild(neu[i], p));
+        bewegt = true;
+      }
+      if (bewegt && wahl && liste.value !== vorher) liste.value = vorher;
+    }
+  }
+
+  static anbinden(wurzel) {
+    if (!wurzel || PebsAz.gebunden.has(wurzel) || typeof MutationObserver === "undefined") return;
+    PebsAz.gebunden.add(wurzel);
+    const beobachter = new MutationObserver(() => lauf());
+    const lauf = () => {
+      beobachter.disconnect(); // das eigene Umsortieren nicht wieder beobachten
+      try { PebsAz.ordnen(wurzel); } catch (_e) { /* eine Liste, die sich nicht sortieren lässt, bleibt, wie sie ist */ }
+      beobachter.observe(wurzel, { childList: true, subtree: true });
+    };
+    lauf();
+  }
+}
+PebsAz.gebunden = new WeakSet();
+// ------------------------------------------------------------------ Ende „Auswahllisten von A bis Z“
 
 // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
 // Jedes Eingabe- und Suchfeld (Text, Zahl, Suche, E-Mail, Telefon, Passwort, mehrzeilig) zeigt rechts ein ✕, sobald etwas
@@ -2537,6 +2588,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     PebsPosition.anbinden(this.shadowRoot);
     this._mk = new PebsMarkieren(this.shadowRoot);
     PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+    PebsAz.anbinden(this.shadowRoot); // Auswahllisten von A bis Z
     PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
     this._config = {};
     this._tab = null;
@@ -3090,7 +3142,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (!liste.length) return text;
     const da = !wert || neu || liste.includes(wert) ? liste : [wert, ...liste];
     const opt = (v, t, an) => `<option value="${esc(v)}"${an ? " selected" : ""}>${esc(t)}</option>`;
-    return `<select class="feld" data-feld="${feld}_wahl">${opt("", "ohne Grund", !wert && !neu)}${da.map((g) => opt(g, g, !neu && g === wert)).join("")}${opt(GRUND_NEU, "Neuer Grund …", neu)}</select>${neu ? text : ""}`;
+    return `<select data-pebs-az class="feld" data-feld="${feld}_wahl">${opt("", "ohne Grund", !wert && !neu)}${da.map((g) => opt(g, g, !neu && g === wert)).join("")}${opt(GRUND_NEU, "Neuer Grund …", neu)}</select>${neu ? text : ""}`;
   }
 
   _pruefenHtml() {
@@ -3110,7 +3162,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       html += `<div class="pruefen" data-anker="pr:${p.id}">
         <div><b>${esc(p.medikament)}</b>${p.menge ? ` · ${esc(p.menge)}` : ""}${p.fuer ? ` · für ${esc(p.fuer)}` : ""}<div class="dezent">Rezept eingelöst ${esc(zeitText(p.z))} – nicht eindeutig zuzuordnen</div></div>
         <div class="formzeile">
-          <select class="feld" data-feld="pr:${p.id}:artikel"><option value="">Artikel wählen …</option>${vorne.length ? `<optgroup label="Passt wahrscheinlich">${vorne.map(opt).join("")}</optgroup>` : ""}<optgroup label="Alle Artikel">${rest.map(opt).join("")}</optgroup></select>
+          <select data-pebs-az class="feld" data-feld="pr:${p.id}:artikel"><option value="">Artikel wählen …</option>${vorne.length ? `<optgroup label="Passt wahrscheinlich">${vorne.map(opt).join("")}</optgroup>` : ""}<optgroup label="Alle Artikel">${rest.map(opt).join("")}</optgroup></select>
           <input class="feld kurz" type="text" inputmode="decimal" placeholder="Menge" data-feld="pr:${p.id}:menge" value="${esc(menge)}"><span class="einheit">${esc(a?.einheit || "")}</span>
         </div>
         <div class="knoepfe"><button class="knopf klein" data-aktion="pruefen-buchen" data-id="${p.id}"><ha-icon icon="mdi:plus"></ha-icon>Buchen</button>
@@ -3336,6 +3388,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      "<b>Auswahllisten von A bis Z (neu in 1.18):</b> Auswahllisten mit Namen – zum Beispiel Personen, Kategorien, Konten oder Gruppen – sind alphabetisch sortiert, ebenso die Vorschläge, die beim Tippen in einem Feld erscheinen. Umlaute stehen bei ihrem Grundbuchstaben (Ä bei A), Groß- und Kleinschreibung spielt keine Rolle. Einträge wie „alle“, „automatisch“ oder „bitte wählen“ bleiben oben, ein Eintrag zum Neuanlegen bleibt unten. Listen mit eigener Reihenfolge – Zeiträume, Jahre, Sortierung, Zustand, Einheiten – bleiben, wie sie sind.",
       "<b>Im peBs Assistenten korrigieren</b> (neu in 1.12): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „Keine Packung“ verwirft ein Packungsfoto und nimmt eine daraus gebuchte Menge zurück (7 Tage lang). Rückgängig geht an derselben Stelle.",
       `<b>Grund der Einnahme (neu in 1.9):</b> Für Medikamente, die du nur eine Zeit lang nimmst (Antibiotikum, Schmerzmittel), trägst du unter „Bearbeiten“ den Grund ein. Bisherige Gründe stehen zur Auswahl, „Neuer Grund …“ legt einen neuen an. Er gilt für alle Einnahmen ab dem Datum „Ab“ (ohne „Ab“: ab heute); frühere behalten ihren alten Grund. Nimmst du es später wieder: neues „Ab / bis“ und neuen Grund eintragen.`,
       `<b>Eingenommen (neu in 1.9):</b> Für Medikamente nach Bedarf – Menge, Zeitpunkt und Grund. Das bucht ab und steht unter <b>Verlauf › Einnahmen</b>.`,
@@ -3488,7 +3541,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (art === "kopieren") {
       const personen = (this._d.personen || []).filter((p) => p.id !== a.person);
       return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">Derselbe Artikel für eine andere Person – mit eigenem Bestand (0) und demselben Plan</div><div class="formzeile">
-        <select class="feld" data-feld="k_person">${personen.map((p) => `<option value="${esc(p.id)}"${this._form.k_person === p.id ? " selected" : ""}>${esc(p.name)}</option>`).join("")}${a.person ? `<option value="-"${this._form.k_person === "-" ? " selected" : ""}>Ohne Person</option>` : ""}</select></div>
+        <select data-pebs-az class="feld" data-feld="k_person">${personen.map((p) => `<option value="${esc(p.id)}"${this._form.k_person === p.id ? " selected" : ""}>${esc(p.name)}</option>`).join("")}${a.person ? `<option value="-"${this._form.k_person === "-" ? " selected" : ""}>Ohne Person</option>` : ""}</select></div>
         <div class="knoepfe"><button class="knopf klein" data-aktion="kopieren" data-id="${a.id}"><ha-icon icon="mdi:content-copy"></ha-icon>Anlegen</button>${abbrechen}</div></div>`;
     }
     if (art === "entfernen") {
@@ -3682,7 +3735,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const andere = this._artikel().filter((a) => !a.bestand_entity && !treffer.includes(a));
     const gew = this._form.scan_artikel || "";
     html += `<div class="unterkopf">${treffer.length ? "Anderer Artikel" : "Zu welchem Artikel gehört die Packung?"}</div>
-      <div class="formzeile"><select class="feld" data-feld="scan_artikel"><option value="">Artikel wählen …</option>${andere.map((a) => `<option value="${a.id}"${a.id === gew ? " selected" : ""}>${esc(a.name)}${a.person_name ? ` – ${esc(a.person_name)}` : ""}</option>`).join("")}</select>
+      <div class="formzeile"><select data-pebs-az class="feld" data-feld="scan_artikel"><option value="">Artikel wählen …</option>${andere.map((a) => `<option value="${a.id}"${a.id === gew ? " selected" : ""}>${esc(a.name)}${a.person_name ? ` – ${esc(a.person_name)}` : ""}</option>`).join("")}</select>
       <input class="feld kurz" type="text" inputmode="decimal" placeholder="Menge" data-feld="scan_andere_menge" value="${esc(this._form.scan_andere_menge || "")}">
       <button class="knopf klein" data-aktion="scan-buchen" data-id="" ${gew ? "" : "disabled"}><ha-icon icon="mdi:plus"></ha-icon>Buchen</button></div>
       <div class="dezent">Die Nummer wird beim Artikel gemerkt – beim nächsten Mal passt sie gleich. Leer = eine Packung (Packungsgröße des Artikels).</div>
