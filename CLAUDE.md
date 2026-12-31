@@ -442,3 +442,13 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   `_verlaufListe` mischt `_cgmLieferungen()` nach Zeit unter die Buchungen (`_cgmLieferungHtml`, Klasse `cgm-lief`, Aktionen
   `cgm-lieferung`, `cgm-lieferung-neu`). Der Abschnitt „Lieferungen (CGM)“ aus 1.24.0 ist wieder weg. Der Bestand wird hier
   nicht gebucht – die Zeile zeigt nur an; gezählt wird weiter im Dexcom-Teil (Lieferungen minus gesetzte Sensoren).
+
+### Sensoren am CGM-Artikel im Bestand (ab 1.26.0)
+
+- Nächster Schritt des Umzugs: Am aufgeklappten CGM-Artikel (`_cgmArtikel()`: `bestand_entity` = `sensor.dexcom_bestand`) steht
+  die Liste der Sensoren (`_cgmSensorenHtml`, `_cgmSensorenInnen`, Behälter `.cgm-sensoren`; zuerst 5, `_cgmAlle`). Aktionen
+  `cgm-sensor` (öffnet das Sensor-Fenster der Dexcom-Karte), `cgm-sensor-neu`, `cgm-alle`, `cgm-lieferungen` (Verlauf › Bestand
+  mit Suche „Lieferung“). Im Reiter „Bestand“ ist `_dexcomAnsicht()` dafür `keine`, sobald es den CGM-Artikel gibt.
+- Dexcom-Karte: `pebsSensoren()` (id, zeit, titel, status, cls, marken, laeuft), `pebsSensorOeffnen(id)`, `pebsSensorNeu()`.
+  Nach `dexcom-daten` setzt die Medikamente-Karte nur `.cgm-sensoren` neu (offene Formulare im Bestand bleiben stehen).
+- Offen: Postfach-Stand und Dexcom-Einstellungen hinter das Zahnrad, orange Zahl am Reiter „Reklamationen“, danach Reiter „CGM“ entfernen.

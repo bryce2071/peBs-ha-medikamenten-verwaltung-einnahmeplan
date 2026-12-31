@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.25.0";
+const DXK_VERSION = "1.26.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -40,7 +40,8 @@ const STANDARD = { titel: "", tab: "sensoren", sensor: "sensor.dexcom_bestand", 
 // Reklamationen an verschiedenen Stellen (Diabetes-Daten, Reiter der Medikamente-Karte), mit denselben Daten und Fenstern.
 //   alles | kacheln (laufender Sensor und Kästen, bunt) | sensoren | lieferungen | reklamationen
 //   keine (ab 1.25.0): nichts zeigen – die Karte hält nur Daten und Fenster bereit; die Medikamente-Karte zeichnet die
-//   Lieferungen dann selbst in ihre Buchungsliste (pebsLieferungen, pebsLieferungOeffnen, Ereignis „dexcom-daten“)
+//   Lieferungen dann selbst in ihre Buchungsliste (pebsLieferungen, pebsLieferungOeffnen, Ereignis „dexcom-daten“),
+//   ab 1.26.0 auch die Sensoren am CGM-Artikel im Bestand (pebsSensoren, pebsSensorOeffnen, pebsSensorNeu)
 const ANSICHTEN = ["alles", "kacheln", "sensoren", "lieferungen", "reklamationen", "keine"];
 const ansichtVon = (cfg) => (ANSICHTEN.includes(cfg && cfg.ansicht) ? cfg.ansicht : "alles");
 export const ART_NAME = {
@@ -4442,6 +4443,37 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
           status: st, zugestellt: L.status === "zugestellt", aus: !!L.aus, zuordnen: L.art === "unbekannt",
         };
       });
+    }
+
+    /* Für die Medikamente-Karte (ab 1.26.0): Sensoren als einfache Einträge für den CGM-Artikel im Bestand. */
+    pebsSensoren() {
+      const d = this._daten;
+      if (!d) return [];
+      const tz = (this._hass && this._hass.config && this._hass.config.time_zone) || undefined;
+      return (d.sensoren || []).map((s) => {
+        const st = sensorStatus(s);
+        const f = s.fall_info;
+        const vorzeitig = s.status === "vorzeitig";
+        const marken = [];
+        if (vorzeitig && s.frage_offen) marken.push({ text: "Grund?", cls: "warn" });
+        else if (vorzeitig && s.ende_grund) marken.push({ text: s.ende_grund, cls: "" });
+        if (s.reklamation && s.reklamation.am) marken.push({ text: `reklamiert ${datumText(s.reklamation.am, tz, false)}${f ? " · " + fallText(f, tz) : ""}`, cls: fallCls(f) });
+        else if (vorzeitig && !s.frage_offen) marken.push({ text: "nicht reklamiert", cls: "" });
+        if (s.verfall_ueberschritten) marken.push({ text: "Verfall überschritten", cls: "rot" });
+        if (s.foto && s.foto.id) marken.push({ text: "Foto", cls: "" });
+        const titel = [s.modell || "?", s.lot ? `LOT ${s.lot}` : s.quelle === "automatisch" ? "automatisch erkannt" : s.quelle === "verlauf" ? "aus dem Verlauf" : ""].filter(Boolean).join(" · ");
+        return { id: s.id, zeit: s.gesetzt, titel, status: st.text, cls: st.cls, marken, laeuft: s.status === "laeuft" };
+      });
+    }
+
+    pebsSensorOeffnen(id) {
+      const s = ((this._daten && this._daten.sensoren) || []).find((x) => x.id === id);
+      if (s) this._dialogSensor(s);
+      return !!s;
+    }
+
+    pebsSensorNeu() {
+      if (this._daten) this._dialogSensorNeu();
     }
 
     pebsLieferungOeffnen(id) {

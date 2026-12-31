@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.25.0";
+const VERSION = "1.26.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3177,6 +3177,9 @@ class PebsMedikamenteKarte extends HTMLElement {
         if (this._dexcomAnsicht() !== "keine") return;
         const liste = this.shadowRoot.querySelector(".verlauf-liste");
         if (liste) liste.innerHTML = this._verlaufListe();
+        // … und die Sensoren am aufgeklappten CGM-Artikel im Bestand (ab 1.26.0) – nur dieser Teil, Formulare bleiben stehen
+        const sens = this.shadowRoot.querySelector(".cgm-sensoren");
+        if (sens) sens.innerHTML = this._cgmSensorenInnen();
       });
     }
     return this.__g;
@@ -3192,6 +3195,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (this._tab === "sensoren") return "alles";
     if (this._tab === "reklamationen") return "reklamationen";
     if (this._tab === "verlauf" && this._verlaufArt !== "einnahmen") return "keine";
+    if (this._tab === "bestand" && this._cgmArtikel()) return "keine"; // ab 1.26.0: Sensoren am CGM-Artikel
     return "";
   }
 
@@ -3790,6 +3794,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      this._cgmArtikel() ? "<b>Sensoren am CGM-Artikel (neu in 1.26):</b> Klappst du den CGM-Artikel auf (der, dessen Bestand aus den Lieferungen kommt), stehen darunter die <b>Sensoren</b> – die neuesten fünf, mit „Alle … zeigen“ alle. Jede Zeile zeigt, wann der Sensor gesetzt wurde, Modell und LOT, ob er läuft, wie lange er gehalten hat und ob er reklamiert ist. <b>Antippen</b> öffnet das gewohnte Sensor-Formular (gesetzt, endet, LOT, REF, verwendbar bis, hergestellt, GTIN, Transmitter, „Reklamiert“, Verlauf). <b>Sensor von Hand</b> trägt einen Sensor ein, den die Karte nicht selbst erkannt hat; <b>Lieferungen</b> und <b>Reklamationen</b> springen dorthin. Der Reiter „CGM“ zeigt vorerst noch dasselbe." : "",
       "<b>Suchen und Sortieren (neu in 1.23):</b> Über der Liste steht ein <b>Suchfeld</b> – es findet nach Name, Kategorie, Zweck und PZN/EAN; beim Suchen klappen die Gruppen mit Treffern von selbst auf. Daneben wählst du die <b>Reihenfolge</b> innerhalb der Gruppen (Medikamente, Hilfsmittel &amp; Zubehör, Pausiert – die Gruppen selbst bleiben): <b>Reicht bis</b> ist die Vorgabe – oben steht, was als Nächstes ausgeht (Leeres ganz oben), also das, was du als Nächstes bestellen müsstest; Artikel ohne Reichweite (Verbrauch unbekannt, nicht bestandsgeführt) stehen unten. <b>Name A bis Z</b>, <b>Neu angelegt zuerst</b> (der zuletzt neu erfasste Artikel oben) und <b>Zuletzt Bestand hinzugefügt</b> (letzter Zugang, eingelöstes Rezept oder gescannte Packung oben; Artikel ohne Zugang unten). Die Wahl gilt, solange die Seite offen ist – beim nächsten Öffnen steht wieder „Reicht bis“.",
       "<b>Packungen und Flaschen statt Milliliter (neu in 1.22):</b> Besteht eine Packung aus mehreren Teilen – zum Beispiel 5 Flaschen zu je 10 ml –, trägst du das einmal unter „Bearbeiten“ bei <b>Packung besteht aus</b> ein: Anzahl, Name (Flaschen, Ampullen, Pens, Patronen …) und Inhalt je Teil. Die Packungsgröße rechnet die Karte daraus selbst aus (5 × 10 ml = 50 ml). Danach fragen <b>+ Zugang</b> und <b>Gezählt</b> nach <b>Packungen</b> und <b>Flaschen</b> statt nach Millilitern: 3 Packungen sind 15 Flaschen und damit 150 ml. Du kannst beides mischen (2 Packungen + 3 Flaschen) und für eine angebrochene Flasche den Rest in ml dazuschreiben; unter den Feldern steht sofort, was daraus wird. Der Bestand selbst bleibt in ml, und abgebucht wird weiter in ml – unter der Zahl steht zusätzlich, wie viele Flaschen das sind. Anzahl je Packung und Inhalt je Flasche lassen sich unter „Bearbeiten“ jederzeit ändern; der Bestand in ml bleibt dabei unverändert, nur die Umrechnung ist neu. Felder leeren = wieder ohne Unterteilung.",
       "<b>Nicht bestandsgeführt (neu in 1.20):</b> Für Artikel, die du in der Liste haben willst, ohne ihren Bestand zu zählen. Artikel aufklappen und <b>Nicht bestandsgeführt</b> antippen – oder unter „Bearbeiten“ den Haken „Nicht bestandsgeführt“ setzen (geht auch gleich beim Anlegen). Dann zeigt der Artikel keine Zahl mehr, es gibt kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, und er taucht nie unter „Nachbestellen“ auf – auch nicht als Meldung aufs Handy und nicht in der orangen Zahl. Einnahmeplan, Erinnerungen, „Genommen“ und „Gewechselt“ laufen ganz normal weiter; „Eingenommen“ hält eine Einnahme als Vermerk fest. Eingelöste Rezepte und Packungsfotos werden für so einen Artikel nicht gebucht. <b>Bestand wieder führen</b> (oder Haken raus) stellt alles zurück: Der Bestand von vorher ist noch da, für die Zeit dazwischen wird nichts nachgebucht – am besten einmal „Gezählt“ antippen und die echte Zahl eintragen.",
@@ -3892,6 +3897,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div class="knoepfe">${k.join("")}</div>
       ${this._formAuf?.id === a.id ? this._kleinFormHtml(a) : ""}
       ${this._claudeHtml(a)}
+      ${this._cgmSensorenHtml(a)}
       ${bliste}
       ${wg}
     </div>`;
@@ -4078,16 +4084,47 @@ class PebsMedikamenteKarte extends HTMLElement {
   }
 
   // Lieferungen der CGM-Sensoren aus der (unsichtbar eingehängten) Dexcom-Karte, mit Name und Person des CGM-Artikels
+  // Der Artikel, dessen Bestand der Dexcom-Teil führt (CGM-Sensoren)
+  _cgmArtikel() {
+    if (!this._d?.dexcom?.zeigen) return null;
+    return (this._d.artikel || []).find((a) => a.bestand_entity === "sensor.dexcom_bestand" && !a.ohne_bestand) || null;
+  }
+
+  /* Sensoren am CGM-Artikel (ab 1.26.0): Liste aus dem Dexcom-Teil, Antippen öffnet dessen Sensor-Fenster. */
+  _cgmSensorenHtml(a) {
+    if (this._cgmArtikel()?.id !== a.id) return "";
+    return `<div class="cgm-sensoren">${this._cgmSensorenInnen()}</div>`;
+  }
+
+  _cgmSensorenInnen() {
+    const el = this._dexcomEl;
+    const fertig = el && typeof el.pebsSensoren === "function";
+    const alle = fertig ? el.pebsSensoren() : [];
+    const kopf = `<div class="unterkopf">Sensoren${alle.length ? ` (${alle.length})` : ""}</div>`;
+    const neu = `<div class="knoepfe"><button class="knopf klein flach" data-aktion="cgm-sensor-neu" title="Einen Sensor von Hand eintragen – gesetzte Sensoren erkennt die Karte sonst von selbst"><ha-icon icon="mdi:plus"></ha-icon>Sensor von Hand</button><button class="knopf klein flach" data-aktion="cgm-lieferungen" title="Zu den Lieferungen unter Verlauf › Bestand"><ha-icon icon="mdi:truck-delivery-outline"></ha-icon>Lieferungen</button><button class="knopf klein flach" data-aktion="tab" data-wert="reklamationen"><ha-icon icon="mdi:message-alert-outline"></ha-icon>Reklamationen</button></div>`;
+    if (!alle.length) return `${kopf}<div class="dezent">${fertig && el._daten ? "Noch keine Sensoren eingetragen." : "Wird geladen …"}</div>${neu}`;
+    const zeigen = this._cgmAlle ? alle : alle.slice(0, 5);
+    const zeilen = zeigen.map((s) => {
+      const marken = s.marken.map((m) => ` <span class="chip ${{ warn: "sollte", rot: "muss", ok: "gut" }[m.cls] || ""}">${esc(m.text)}</span>`).join("");
+      return `<div class="buchung cgm-lief" data-aktion="cgm-sensor" data-id="${esc(s.id)}" role="button" tabindex="0" title="Sensor öffnen">
+        <div class="b-zeit">${esc(s.zeit ? zeitText(s.zeit) : "–")}</div>
+        <div class="b-text"><ha-icon icon="mdi:access-point"></ha-icon><b>${esc(s.titel)}</b>${marken} <span class="link">öffnen</span></div>
+        <div class="b-menge ${{ ok: "gruen", rot: "rot" }[s.cls] || ""}">${esc(s.status)}</div></div>`;
+    }).join("");
+    const mehr = alle.length > 5 ? `<button class="link" data-aktion="cgm-alle"${this._cgmAlle ? "" : " data-pebs-weiter"}>${this._cgmAlle ? "Nur die neuesten zeigen" : `Alle ${alle.length} Sensoren zeigen`}</button>` : "";
+    return `${kopf}<div class="buchungen">${zeilen}</div>${mehr}${neu}<div class="dezent">Etikett-Foto einfach in den Eingangsordner hochladen – es trägt sich von selbst beim Sensor ein.</div>`;
+  }
+
   _cgmLieferungen() {
     const el = this._dexcomEl;
     if (this._dexcomAnsicht() !== "keine" || !el || typeof el.pebsLieferungen !== "function") return [];
-    const art = (this._d.artikel || []).find((a) => a.bestand_entity === "sensor.dexcom_bestand") || (this._d.artikel || []).find((a) => a.bestand_entity);
+    const art = this._cgmArtikel() || (this._d.artikel || []).find((a) => a.bestand_entity);
     return el.pebsLieferungen().map((x) => ({ ...x, name: art ? art.name : "CGM-Sensoren", person: art ? art.person : "" }));
   }
 
   _cgmLieferungHtml(x) {
     const zeit = !x.zeit ? "–" : String(x.zeit).length <= 10 ? this._tagText(x.zeit) : zeitText(x.zeit);
-    const marke = x.zuordnen ? ` <span class="chip warn">zuordnen?</span>` : x.zugestellt ? "" : ` <span class="chip">${esc(x.status)}</span>`;
+    const marke = x.zuordnen ? ` <span class="chip sollte">zuordnen?</span>` : x.zugestellt ? "" : ` <span class="chip">${esc(x.status)}</span>`;
     return `<div class="buchung cgm-lief${x.aus ? " storniert" : ""}" data-aktion="cgm-lieferung" data-id="${esc(x.id)}" role="button" tabindex="0" title="Lieferung öffnen">
       <div class="b-zeit">${esc(zeit)}</div>
       <div class="b-text"><ha-icon icon="mdi:truck-delivery-outline"></ha-icon><b>${esc(x.name)}</b>${x.person ? ` · ${esc(this._personName(x.person))}` : ""} · Lieferung – ${esc(x.titel)}${x.text ? ` · ${esc(x.text)}` : ""}${x.aus ? " (ausgeblendet)" : ""}${marke} <span class="link">öffnen</span></div>
@@ -4772,6 +4809,24 @@ class PebsMedikamenteKarte extends HTMLElement {
         return;
       case "cgm-lieferung-neu":
         this._dexcomEl?.pebsLieferungNeu?.();
+        return;
+      case "cgm-sensor":
+        this._dexcomEl?.pebsSensorOeffnen?.(id);
+        return;
+      case "cgm-sensor-neu":
+        this._dexcomEl?.pebsSensorNeu?.();
+        return;
+      case "cgm-alle": {
+        this._cgmAlle = !this._cgmAlle;
+        const sens = this.shadowRoot.querySelector(".cgm-sensoren");
+        if (sens) sens.innerHTML = this._cgmSensorenInnen();
+        return;
+      }
+      case "cgm-lieferungen":
+        this._tab = "verlauf";
+        this._verlaufArt = "bestand";
+        this._suche = "Lieferung";
+        this._render();
         return;
       case "rueckgaengig":
         await this._mitKnopf(el, "rueckgaengig", { buchung: id }, { laeuft: "…", ok: "✓ Zurückgenommen" });
