@@ -948,9 +948,11 @@ class Medikamente:
         text = L.txt(p.get("text"), 120)
         vorher = float(a.get("bestand") or 0)
         if art == "zugang":
-            menge, fehler = L.zugang_menge(a, menge=p.get("menge"), packungen=p.get("packungen"))
+            menge, fehler = L.zugang_menge(a, menge=p.get("menge"), packungen=p.get("packungen"), teile=p.get("teile"))
             if menge is None:
                 return {"ok": False, "fehler": fehler}
+            if not text and p.get("teile") not in (None, ""):  # ab 1.22.0: so festhalten, wie es eingetragen wurde
+                text = "Zugang: " + L.eingabe_text(a, menge=p.get("menge"), packungen=p.get("packungen"), teile=p.get("teile"))
             serie = L.txt(p.get("seriennummer"), 20)
             if serie and serie in self.daten["serien"]:
                 return {"ok": False, "fehler": "Diese Packung ist schon gebucht (gleiche Seriennummer)."}
@@ -981,13 +983,23 @@ class Medikamente:
             b = self._buchen(a, -menge, "verbraucht", jetzt=jetzt, quelle="karte", text=text or "Verbraucht",
                              um=L.iso(um) if um else "", grund=grund)
         elif art in ("bestand", "korrektur"):
-            neu = L.zahl(p.get("menge"), minimum=0 if art == "bestand" else -100000, maximum=1000000)
+            gezaehlt_als = ""
+            if art == "bestand" and any(p.get(k) not in (None, "") for k in ("packungen", "teile")):
+                # ab 1.22.0: gezählt in Packungen und Teilstücken (z. B. Flaschen) – gerechnet wird in der Einheit
+                neu, fehler = L.menge_summe(a, menge=p.get("menge"), packungen=p.get("packungen"), teile=p.get("teile"))
+                if neu is None:
+                    return {"ok": False, "fehler": fehler}
+                gezaehlt_als = L.eingabe_text(a, menge=p.get("menge"), packungen=p.get("packungen"), teile=p.get("teile"))
+            else:
+                neu = L.zahl(p.get("menge"), minimum=0 if art == "bestand" else -100000, maximum=1000000)
             if neu is None:
                 return {"ok": False, "fehler": "Bitte die Menge eintragen."}
             delta = round(neu - vorher, 3) if art == "bestand" else neu
             if not delta:
                 return {"ok": True, "buchung": "", "bestand": vorher, "hinweis": "Bestand stimmt schon."}
             gezaehlt = f"Gezählt: {L.menge_text(vorher + delta, a.get('einheit'))}"
+            if gezaehlt_als and gezaehlt_als != L.menge_text(vorher + delta, a.get("einheit")):
+                gezaehlt += f" ({gezaehlt_als})"
             b = self._buchen(a, delta, "korrektur", jetzt=jetzt, quelle="karte",
                              text=text or (gezaehlt if art == "bestand" else "Korrektur"))
         else:
@@ -1667,6 +1679,10 @@ class Medikamente:
             pro_tag_text=L.menge_text(r["pro_tag"], a.get("einheit")) if r.get("pro_tag") else "",
             sensor_heute=(a.get("sensor_tage") or {}).get(heute.isoformat()),
         )
+        if a.get("teil"):  # ab 1.22.0: Teilstücke der Packung (z. B. Flaschen) – nur Anzeige
+            aus.update(teil_name=a.get("teil_name") or L.TEIL_STANDARD, teil_einzahl=L.teil_wort(a, 1),
+                       teile_je_packung=L.teile_je_packung(a),
+                       bestand_teile=L.aufteilung(a, r["bestand"]) if r["bestand"] is not None else {})
         return aus
 
     def _rezepte_offen(self) -> list[dict[str, Any]]:
@@ -1706,6 +1722,7 @@ class Medikamente:
             "personen": [{"id": k, "name": v} for k, v in sorted(self._personen().items(), key=lambda x: x[1])],
             "kategorien": [{"id": k, **v} for k, v in L.ARTEN.items()],
             "einheiten": L.EINHEITEN,
+            "teil_namen": L.TEILE,
             "verbrauch_arten": L.VERBRAUCH,
             "artikel": artikel,
             "heute": heute,

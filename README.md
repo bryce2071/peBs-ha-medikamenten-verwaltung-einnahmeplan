@@ -100,6 +100,11 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   gibt es keine Zahl, kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, nichts zum Nachbestellen
   gemeldet. Einnahmeplan, Erinnerungen und „Gewechselt“ laufen weiter. „Bestand wieder führen“ stellt alles zurück: Der
   alte Bestand ist noch da, für die Zeit dazwischen wird nichts nachgebucht.
+- **Packungen und Flaschen statt Milliliter** (ab 1.22.0): Besteht eine Packung aus mehreren Teilen (z. B. 5 Flaschen zu
+  je 10 ml), steht das unter „Bearbeiten“ bei „Packung besteht aus“ (Anzahl, Name, Inhalt je Teil). „Zugang“ und
+  „Gezählt“ fragen dann nach Packungen und Flaschen – 3 Packungen = 15 Flaschen = 150 ml –, auch gemischt und mit einem
+  Rest für Angebrochenes. Bestand und Abbuchen bleiben in der Einheit des Artikels; unter der Zahl steht, wie viele
+  Flaschen das sind. Dienste: `artikel` mit `teil`, `teil_name`, `teile_je_packung`; `buchen` mit `teile`.
 - **Gruppen zum Auf- und Zuklappen** (ab 1.7.0): im Bestand Medikamente, Hilfsmittel & Zubehör und Pausiert, im
   Einnahmeplan „Ohne feste Uhrzeit“ und Pausiert. „Als Standard“ merkt je Benutzer, ob eine Gruppe offen oder zu ist.
 - **Uhrzeit der Einnahme** (ab 1.9.0): „Jetzt genommen“, „Genommen um …“ (mit Uhrzeitfeld), „Um 08:00 genommen“ (wie

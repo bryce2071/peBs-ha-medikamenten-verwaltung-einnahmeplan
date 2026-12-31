@@ -193,6 +193,18 @@
           "name": "Pack size",
           "description": "Amount per pack in the item's unit."
         },
+        "teil": {
+          "name": "Content per part",
+          "description": "If a pack consists of several parts (e.g. 5 vials): content of one part in the item's unit, e.g. 10 (ml). Empty or 0 = not divided."
+        },
+        "teil_name": {
+          "name": "Name of the parts",
+          "description": "Flaschen, Ampullen, Pens, Patronen, Blister … (empty = Stück)."
+        },
+        "teile_je_packung": {
+          "name": "Parts per pack",
+          "description": "Instead of the pack size: number of parts per pack – the pack size is calculated from it (number × content per part)."
+        },
         "konzentration": {
           "name": "Concentration",
           "description": "Insulin only: IU per ml (U100 = 100)."
@@ -301,7 +313,11 @@
         },
         "packungen": {
           "name": "Packs",
-          "description": "Instead of amount: number of packs (× pack size)."
+          "description": "Instead of amount: number of packs (× pack size). With 'bestand', together with parts and amount the counted total."
+        },
+        "teile": {
+          "name": "Parts",
+          "description": "Number of parts (e.g. vials, × content per part). With 'zugang' and 'bestand', packs, parts and amount are added up."
         },
         "text": {
           "name": "Text",

@@ -9,7 +9,7 @@
   - `custom_components/pebs_medikamente/frontend/pebs-medikamente-karte.js` (`VERSION`)
 - Nach dem Push auf `main` legt die Action „Release“ (`.github/workflows/release.yml`) Tag und GitHub-Release mit dieser Nummer an (ohne „v“, z. B. `1.0.0`). Die Commit-Texte seit dem letzten Release werden zu den Release-Notes, die Home Assistant im Update-Dialog zeigt – deshalb als Betreff „x.y.z: Was ist neu“ und darunter kurz auf Deutsch, was sich ändert.
 - Ohne neue Nummer gibt es kein Release, und der Marketplace in Home Assistant bietet kein Update an; die Action schlägt dann fehl. Tags und Releases nicht von Hand anlegen oder verschieben.
-- In Home Assistant installieren: warten, bis GitHub das Release in der Liste zeigt (`gh api repos/bryce2071/peBs-ha-medikamenten-verwaltung-einnahmeplan/releases --jq '.[0].tag_name'`), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten. Arbeiten gleichzeitig andere Sitzungen über dieselbe MCP-Verbindung mit Home Assistant, starten sie nach ihren Updates ebenfalls neu – vor Prüfungen im Supervisor-Log nachsehen.
+- In Home Assistant installieren: warten, bis GitHub das Release in der Liste zeigt (`gh api repos/bryce2071/peBs-ha-medikamenten-verwaltung-einnahmeplan/releases --jq '.[0].tag_name'`), dann im Marketplace `update_information` und `download` für dieses Repo. Neustart nie selbst, sondern über die Neustart-Zentrale (Regel des Nutzers seit 29.12.2026): Dienst `pebs_logs_auswertung.neustart` – vor der Installation `aktion: arbeite`, danach `aktion: wunsch` (chat = Thema, was = Integration und Version); erst auf sein „neu starten“ `aktion: ausfuehren`.
 
 ## Datenschutz
 
@@ -177,6 +177,34 @@
   aufgeklappten Artikel (Aktion `ohne-bestand`), statt der Zahl „ohne Bestand“, `STAND.ohne`. Erklärt zugeklappt in
   „So funktioniert's“ des Reiters Bestand. Neue Stellen, die buchen oder den Bestand zeigen, immer mit
   `L.gefuehrt(a)` bzw. `a.ohne_bestand` absichern. Tests: `tests/test_ohne_bestand.py`.
+
+## Teilstücke einer Packung: Flaschen statt Milliliter (ab 1.22.0)
+
+- Wunsch des Nutzers (31.12.2026): Eine Packung enthält 5 Durchstechflaschen zu je 10 ml. Er will bei „Zugang“ und
+  „Gezählt“ die Zahl der Flaschen oder der Packungen eintragen (3 Packungen = 15 Flaschen), nicht Milliliter ausrechnen;
+  gerechnet und abgebucht wird weiter in Millilitern; Anzahl und Inhalt will er jederzeit ändern können.
+- Artikel: `a["teil"]` (Inhalt eines Teilstücks in der Einheit des Artikels, None = nicht unterteilt) und
+  `a["teil_name"]` (Mehrzahl, Namen in `logik.TEILE` mit Einzahl; eigene Namen erlaubt, leer = „Stück“). `a["packung"]`
+  bleibt die Packungsgröße in der Einheit. Dienst `artikel`: `teil`, `teil_name`, `teile_je_packung` (dann
+  `packung` = Anzahl × `teil`). Ändern lässt den Bestand unberührt – nur die Umrechnung ist neu.
+- Der Bestand bleibt immer in der Einheit (`a["bestand"]`); Teilstücke sind nur Eingabe und Anzeige. Deshalb brauchen
+  Einnahmeplan, Sensor-Verbrauch, Reichweite, Rezepte und Packungsfotos keine Änderung.
+- Logik: `menge_summe` (Packungen × Packung + Teilstücke × Inhalt + Menge; 0 ist gültig), `zugang_menge(…, teile=)` (mit
+  `teile` zählt alles zusammen, ohne `teile` wie bisher: Menge vor Packungen), `aufteilung` (nur Anzeige: „13 Flaschen +
+  4 ml“, „2 Packungen + 3 Flaschen + 4 ml“), `eingabe_text` (Text der Buchung, so wie eingetragen), `teil_wort`,
+  `teil_text`, `teile_je_packung`. Dienst `buchen`: `teile` bei `zugang`; bei `bestand` mit `packungen`/`teile` ist die
+  Summe der gezählte Bestand.
+- Für die Karte (`anzeige`): `teil_name`, `teil_einzahl`, `teile_je_packung`, `bestand_teile`; `ergebnis()["teil_namen"]`.
+- Karte: Helfer `teilSumme`, `teilAufteilung`, `teilen` (gleiche Regeln wie die Logik – gleich halten). Hat der Artikel
+  `teil`, zeigt `_kleinFormHtml` für Zugang und Gezählt die Felder Packungen / Teilstücke / einzeln bzw. angebrochen
+  (`z_pack`, `z_teile`, `z_menge`, `b_pack`, `b_teile`, `b_menge`; „Gezählt“ ist mit dem jetzigen Bestand vorbelegt) und
+  darunter die Summe (`_summeText`, wird in `_eingabe` ohne Neuzeichnen gesetzt, Attribut `data-summe`). Die Karte schickt
+  dann immer `packungen`, `teile` und `menge` (leer = 0). „Bearbeiten“: Zeile „Packung besteht aus“ (`teil_anzahl` nur im
+  Formular, `teil_name`, `teil`); `_editFeld` rechnet Packungsgröße bzw. Anzahl ohne Neuzeichnen mit.
+- Erklärt zugeklappt in „So funktioniert's“ des Reiters Bestand. Tests: `tests/test_teile.py`. Geprüft am 31.12.2026 im
+  Test-Browser (echtes Chrome, nachgebautes Home Assistant, erfundene Daten): beide Formulare, Summe, Bearbeiten.
+- Noch nicht gebaut: „Claude nachschlagen“ und Packungsfotos tragen die Unterteilung nicht von selbst ein („5 x 10 ml“
+  wird weiter nur zur Packungsgröße 50 ml).
 
 ## Position halten (gemeinsamer Baustein)
 

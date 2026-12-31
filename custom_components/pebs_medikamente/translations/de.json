@@ -193,6 +193,18 @@
           "name": "Packungsgröße",
           "description": "Menge je Packung in der Einheit des Artikels."
         },
+        "teil": {
+          "name": "Inhalt je Teilstück",
+          "description": "Besteht die Packung aus mehreren Teilen (z. B. 5 Flaschen): Inhalt eines Teils in der Einheit des Artikels, z. B. 10 (ml). Leer oder 0 = nicht unterteilt."
+        },
+        "teil_name": {
+          "name": "Name der Teilstücke",
+          "description": "Flaschen, Ampullen, Pens, Patronen, Blister … (leer = Stück)."
+        },
+        "teile_je_packung": {
+          "name": "Teilstücke je Packung",
+          "description": "Statt der Packungsgröße: Anzahl der Teilstücke je Packung – die Packungsgröße wird daraus berechnet (Anzahl × Inhalt je Teilstück)."
+        },
         "konzentration": {
           "name": "Konzentration",
           "description": "Nur Insulin: IE je ml (U100 = 100)."
@@ -301,7 +313,11 @@
         },
         "packungen": {
           "name": "Packungen",
-          "description": "Statt Menge: Zahl der Packungen (× Packungsgröße)."
+          "description": "Statt Menge: Zahl der Packungen (× Packungsgröße). Bei „bestand“ zusammen mit Teilstücken und Menge die gezählte Summe."
+        },
+        "teile": {
+          "name": "Teilstücke",
+          "description": "Zahl der Teilstücke (z. B. Flaschen, × Inhalt je Teilstück). Bei „zugang“ und „bestand“ zählen damit Packungen, Teilstücke und Menge zusammen."
         },
         "text": {
           "name": "Text",

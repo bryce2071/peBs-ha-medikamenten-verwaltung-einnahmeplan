@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.21.1";
+const VERSION = "1.22.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -124,6 +124,31 @@ const BLOECKE = {
 const BLOCK_SPEICHER = "pebs_medikamente_gruppen";
 const bestandBlock = (a) => (a.pausiert ? "bestand-pause" : ["medikament", "insulin"].includes(a.art) ? "bestand-med" : "bestand-hilf");
 
+/* Teilstücke einer Packung (ab 1.22, z. B. 5 Flaschen zu je 10 ml): gerechnet wird immer in der Einheit des Artikels,
+   eingegeben in Packungen und Teilstücken. Gleiche Regeln wie logik.menge_summe und logik.aufteilung. */
+const teilWort = (a, n = 2) => (Math.abs(Number(n)) === 1 ? a.teil_einzahl || a.teil_name : a.teil_name) || "Stück";
+const teilText = (a, n) => `${zahlText(n)} ${teilWort(a, n)}`;
+const packWort = (n) => (Math.abs(Number(n)) === 1 ? "Packung" : "Packungen");
+const rund3 = (x) => Math.round(x * 1000) / 1000;
+const teilen = (x, durch) => { const n = Math.floor((x + 1e-6) / durch); const r = rund3(x - n * durch); return [n, Math.abs(r) < 1e-6 ? 0 : r]; };
+function teilSumme(a, pack, teile, menge) { // → Zahl oder null (nichts oder Unsinn eingetragen)
+  let summe = 0, etwas = false;
+  for (const [t, je] of [[pack, a.packung], [teile, a.teil], [menge, 1]]) {
+    if (String(t ?? "").trim() === "") continue;
+    const x = zahlLesen(t);
+    if (x === null || x < 0 || (x && !je)) return null;
+    summe += x * (je || 0); etwas = true;
+  }
+  return etwas ? rund3(summe) : null;
+}
+function teilAufteilung(a, menge) { // → {packungen, teile, rest} zum Vorbelegen der Felder
+  const m = Number(menge) || 0;
+  if (!a.teil || m <= 0) return { packungen: 0, teile: 0, rest: 0 };
+  let packungen = 0, uebrig = m;
+  if (a.packung > a.teil) [packungen, uebrig] = teilen(m, a.packung);
+  const [teile, rest] = teilen(uebrig, a.teil);
+  return { packungen, teile, rest };
+}
 const zahlLesen = (t) => { const x = Number(String(t ?? "").replace(/\s/g, "").replace(",", ".")); return String(t ?? "").trim() === "" || Number.isNaN(x) ? null : x; };
 
 /* Code im Foto lesen: zuerst der eingebaute BarcodeDetector (nur https, Chrome/Android – auch PZN-Strichcodes), sonst
@@ -3702,6 +3727,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      "<b>Packungen und Flaschen statt Milliliter (neu in 1.22):</b> Besteht eine Packung aus mehreren Teilen – zum Beispiel 5 Flaschen zu je 10 ml –, trägst du das einmal unter „Bearbeiten“ bei <b>Packung besteht aus</b> ein: Anzahl, Name (Flaschen, Ampullen, Pens, Patronen …) und Inhalt je Teil. Die Packungsgröße rechnet die Karte daraus selbst aus (5 × 10 ml = 50 ml). Danach fragen <b>+ Zugang</b> und <b>Gezählt</b> nach <b>Packungen</b> und <b>Flaschen</b> statt nach Millilitern: 3 Packungen sind 15 Flaschen und damit 150 ml. Du kannst beides mischen (2 Packungen + 3 Flaschen) und für eine angebrochene Flasche den Rest in ml dazuschreiben; unter den Feldern steht sofort, was daraus wird. Der Bestand selbst bleibt in ml, und abgebucht wird weiter in ml – unter der Zahl steht zusätzlich, wie viele Flaschen das sind. Anzahl je Packung und Inhalt je Flasche lassen sich unter „Bearbeiten“ jederzeit ändern; der Bestand in ml bleibt dabei unverändert, nur die Umrechnung ist neu. Felder leeren = wieder ohne Unterteilung.",
       "<b>Nicht bestandsgeführt (neu in 1.20):</b> Für Artikel, die du in der Liste haben willst, ohne ihren Bestand zu zählen. Artikel aufklappen und <b>Nicht bestandsgeführt</b> antippen – oder unter „Bearbeiten“ den Haken „Nicht bestandsgeführt“ setzen (geht auch gleich beim Anlegen). Dann zeigt der Artikel keine Zahl mehr, es gibt kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, und er taucht nie unter „Nachbestellen“ auf – auch nicht als Meldung aufs Handy und nicht in der orangen Zahl. Einnahmeplan, Erinnerungen, „Genommen“ und „Gewechselt“ laufen ganz normal weiter; „Eingenommen“ hält eine Einnahme als Vermerk fest. Eingelöste Rezepte und Packungsfotos werden für so einen Artikel nicht gebucht. <b>Bestand wieder führen</b> (oder Haken raus) stellt alles zurück: Der Bestand von vorher ist noch da, für die Zeit dazwischen wird nichts nachgebucht – am besten einmal „Gezählt“ antippen und die echte Zahl eintragen.",
       "<b>Volle Breite (neu in 1.19):</b> Die Karte nutzt immer die ganze Breite des Fensters – am Handy, am Tablet und am Rechner. Sie ist nicht mehr auf eine feste Breite begrenzt und steht nicht mehr schmal in der Mitte.",
       "<b>Auswahllisten von A bis Z (neu in 1.18):</b> Auswahllisten mit Namen – zum Beispiel Personen, Kategorien, Konten oder Gruppen – sind alphabetisch sortiert, ebenso die Vorschläge, die beim Tippen in einem Feld erscheinen. Umlaute stehen bei ihrem Grundbuchstaben (Ä bei A), Groß- und Kleinschreibung spielt keine Rolle. Einträge wie „alle“, „automatisch“ oder „bitte wählen“ bleiben oben, ein Eintrag zum Neuanlegen bleibt unten. Listen mit eigener Reihenfolge – Zeiträume, Jahre, Sortierung, Zustand, Einheiten – bleiben, wie sie sind.",
@@ -3730,7 +3756,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div class="a-zeile" data-aktion="auf" data-id="${a.id}">
         <ha-icon class="a-icon" icon="${a.icon}"></ha-icon>
         <div class="a-text"><div class="a-name">${name}${this._cz(`art:${a.id}`)}</div><div class="dezent">${esc(a.kategorie)} · ${esc(a.verbrauch_text)}</div><div class="chips">${this._chips(a)}</div></div>
-        ${a.ohne_bestand ? `<div class="a-bestand a-ohne" title="Nicht bestandsgeführt – der Bestand wird nicht gezählt"><ha-icon icon="mdi:numeric-off"></ha-icon><small>ohne Bestand</small></div>` : `<div class="a-bestand"><b class="${a.stand === "leer" ? "rot" : ""}">${bestand}</b><small>${esc(a.einheit || "")}</small></div>`}
+        ${a.ohne_bestand ? `<div class="a-bestand a-ohne" title="Nicht bestandsgeführt – der Bestand wird nicht gezählt"><ha-icon icon="mdi:numeric-off"></ha-icon><small>ohne Bestand</small></div>` : `<div class="a-bestand"><b class="${a.stand === "leer" ? "rot" : ""}">${bestand}</b><small>${esc(a.einheit || "")}</small>${a.bestand_teile?.text && a.bestand > 0 ? `<small class="a-teile" title="So viel ist das in ${esc(teilWort(a))}">= ${esc(a.bestand_teile.text)}</small>` : ""}</div>`}
         <ha-icon class="pfeil" icon="${auf ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>
       </div>
       ${auf ? this._detailsHtml(a) : ""}
@@ -3746,7 +3772,9 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (a.reicht_bis) z.push(["Reicht bis", `${datumText(a.reicht_bis)}${a.nachbestellen_ab ? ` · nachbestellen ab ${datumText(a.nachbestellen_ab)}` : ""}`]);
     if (a.naechster_wechsel) z.push(["Nächster Wechsel", zeitText(a.naechster_wechsel)]);
     if (v.art === "intervall" && a.letzter_wechsel) z.push(["Letzter Wechsel", zeitText(a.letzter_wechsel)]);
-    if (a.packung) z.push(["Packung", mengeText(a.packung, a.einheit)]);
+    if (a.teil && !a.ohne_bestand && a.bestand > 0 && a.bestand_teile?.text) z.push(["Vorrat", `${mengeText(a.bestand, a.einheit)} = ${a.bestand_teile.text}${a.bestand_teile.text_packungen ? ` (${a.bestand_teile.text_packungen})` : ""}`]);
+    if (a.packung) z.push(["Packung", mengeText(a.packung, a.einheit) + (a.teil && a.teile_je_packung ? ` = ${teilText(a, a.teile_je_packung)} zu je ${mengeText(a.teil, a.einheit)}` : "")]);
+    else if (a.teil) z.push(["Packung", `${teilWort(a)} zu je ${mengeText(a.teil, a.einheit)} – Packungsgröße fehlt`]);
     if (a.ohne_bestand) z.push(["Bestand", "nicht bestandsgeführt – wird nicht gezählt, nicht abgebucht und nicht zum Nachbestellen gemeldet"]);
     else if (a.mindestbestand !== null && a.mindestbestand !== undefined) z.push(["Mindestbestand", mengeText(a.mindestbestand, a.einheit)]);
     if ((a.pzn || []).length) z.push(["PZN", a.pzn.join(", ")]);
@@ -3833,10 +3861,40 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div><button class="knopf klein" data-aktion="antwort" data-id="${a.id}"><ha-icon icon="mdi:import"></ha-icon>Angaben übernehmen</button></div></div></div>`;
   }
 
+  /* Zeile unter den Feldern „Packungen / Flaschen / einzeln“: was daraus in der Einheit des Artikels wird. */
+  _summeWerte(a, pre) {
+    const vor = pre === "b" ? teilAufteilung(a, a.bestand) : null;
+    const w = (k, standard) => this._form[`${pre}_${k}`] ?? standard;
+    return [w("pack", vor ? String(vor.packungen) : ""), w("teile", vor ? String(vor.teile) : ""), w("menge", vor && vor.rest ? String(vor.rest) : "")];
+  }
+
+  _summeText(a, pre) {
+    const [pack, teile, menge] = this._summeWerte(a, pre);
+    const summe = teilSumme(a, a.packung ? pack : "", teile, menge);
+    if (summe === null) return pre === "z" ? "Trag ein, was dazugekommen ist – gerechnet wird in " + (a.einheit || "der Einheit") + "." : "Bitte nur Zahlen eintragen.";
+    const [n, rest] = teilen(summe, a.teil);
+    const inTeilen = `${teilText(a, n)}${rest ? ` + ${mengeText(rest, a.einheit)}` : ""}`;
+    if (pre === "z") return `Zugang: ${mengeText(summe, a.einheit)} = ${inTeilen} · neuer Bestand ${mengeText(rund3((Number(a.bestand) || 0) + summe), a.einheit)}`;
+    return `Bestand danach: ${mengeText(summe, a.einheit)} = ${inTeilen}`;
+  }
+
   _kleinFormHtml(a) {
     const art = this._formAuf.art;
     const f = (k, standard = "") => esc(this._form[k] ?? standard);
     const abbrechen = `<button class="knopf klein flach" data-aktion="form-zu">Abbrechen</button>`;
+    if (a.teil && (art === "zugang" || art === "bestand")) { // ab 1.22: in Packungen und Teilstücken eintragen
+      const zu = art === "zugang";
+      const pre = zu ? "z" : "b";
+      const vor = zu ? { packungen: 0, teile: 0, rest: 0 } : teilAufteilung(a, a.bestand);
+      const std = (x) => (zu ? "" : zahlText(x) || "0");
+      const packFeld = a.packung ? `<label>Packungen<input class="feld kurz" type="text" inputmode="decimal" data-feld="${pre}_pack" data-summe="${a.id}" value="${f(`${pre}_pack`, std(vor.packungen))}" placeholder="0"></label><span class="dezent">zu je ${esc(a.teile_je_packung ? teilText(a, a.teile_je_packung) : mengeText(a.packung, a.einheit))}</span><span class="dezent">+</span>` : "";
+      return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">${zu ? "Zugang buchen" : "Gezählt – wie viel ist da?"}</div><div class="formzeile">${packFeld}
+        <label>${esc(teilWort(a))}<input class="feld kurz" type="text" inputmode="decimal" data-feld="${pre}_teile" data-summe="${a.id}" value="${f(`${pre}_teile`, std(vor.teile))}" placeholder="0"></label><span class="dezent">zu je ${esc(mengeText(a.teil, a.einheit))}</span><span class="dezent">+</span>
+        <label>${zu ? "einzeln" : "angebrochen"}<input class="feld kurz" type="text" inputmode="decimal" data-feld="${pre}_menge" data-summe="${a.id}" value="${f(`${pre}_menge`, zu ? "" : vor.rest ? zahlText(vor.rest) : "")}" placeholder="0"></label><span class="dezent">${esc(a.einheit || "")}</span>
+        ${zu ? `<label>Verfall<input class="feld" type="date" data-feld="z_verfall" value="${f("z_verfall")}"></label>` : ""}</div>
+        <div class="summe" data-summe-aus="${a.id}">${esc(this._summeText(a, pre))}</div>
+        <div class="knoepfe"><button class="knopf klein" data-aktion="${zu ? "zugang" : "gezaehlt"}" data-id="${a.id}"><ha-icon icon="${zu ? "mdi:plus" : "mdi:check"}"></ha-icon>${zu ? "Buchen" : "Übernehmen"}</button>${abbrechen}</div></div>`;
+    }
     if (art === "zugang") {
       const pack = a.packung ? `<label>Packungen<input class="feld kurz" type="text" inputmode="decimal" data-feld="z_pack" value="${f("z_pack", "1")}"></label><span class="dezent">à ${esc(mengeText(a.packung, a.einheit))}</span><span class="dezent">oder</span>` : "";
       return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">Zugang buchen</div><div class="formzeile">${pack}
@@ -4094,7 +4152,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const personDefault = this._person !== "alle" && this._person !== "-" ? this._person : "";
     return {
       id: null, standard: kat.einheit || "Tabletten",
-      werte: { name: "", person: personDefault, art: kat.id || "medikament", einheit: kat.einheit || "Tabletten", packung: "", konzentration: "", bestand: "",
+      werte: { name: "", person: personDefault, art: kat.id || "medikament", einheit: kat.einheit || "Tabletten", packung: "", teil: "", teil_anzahl: "", teil_name: (kat.id || vorgabe.art) === "insulin" ? "Flaschen" : "Stück", konzentration: "", bestand: "",
         verbrauch_art: kat.verbrauch || "plan", v_menge: "", i_tage: kat.tage ? String(kat.tage) : "3", i_menge: "1", i_automatisch: true, i_ende: "", letzter_wechsel: lokalZeit(),
         s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", abstand_h: "", schlaf_h: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", ean: "", verfall: "",
         wirkstoff: "", staerke: "", zweck: "", grund: "", notiz: "", bestand_entity: "", ohne_bestand: false, ...vorgabe },
@@ -4107,7 +4165,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const leer = (x) => (x === null || x === undefined ? "" : String(x));
     return {
       id: a.id, standard: a.einheit,
-      werte: { name: a.name, person: a.person || "", art: a.art, einheit: a.einheit || "", packung: leer(a.packung), konzentration: leer(a.konzentration), bestand: "",
+      werte: { name: a.name, person: a.person || "", art: a.art, einheit: a.einheit || "", packung: leer(a.packung), teil: a.teil ? zahlText(a.teil) : "", teil_anzahl: a.teil && a.packung ? zahlText(rund3(a.packung / a.teil)) : "", teil_name: a.teil_name || (a.art === "insulin" ? "Flaschen" : "Stück"), konzentration: leer(a.konzentration), bestand: "",
         verbrauch_art: v.art || "bedarf", v_menge: v.art === "taeglich" ? leer(v.menge) : "", i_tage: leer(v.tage || 3), i_menge: leer(v.menge || 1),
         i_automatisch: v.automatisch !== false, i_ende: v.ende_entity || "", letzter_wechsel: a.letzter_wechsel ? lokalZeit(a.letzter_wechsel) : "",
         s_entity: v.entity || "", s_modus: v.modus || "tag", s_zuschlag: leer(v.zuschlag || ""), ab: a.ab || "", bis: a.bis || "", abstand_h: a.abstand_h ? zahlText(a.abstand_h) : "", schlaf_h: a.schlaf_h ? zahlText(a.schlaf_h) : "", erinnern: a.erinnern !== false,
@@ -4169,6 +4227,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       ${zeile("Einheit", `${feld("einheit", "text", ' list="pm-einheiten"')}<datalist id="pm-einheiten">${(d.einheiten || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`)}
       ${zeile("Bestand", `<label class="schalter"><input type="checkbox" data-feld="e:ohne_bestand"${w.ohne_bestand ? " checked" : ""}>Nicht bestandsgeführt</label>`, w.ohne_bestand ? "Der Artikel steht in der Liste, aber ohne Bestand: keine Zahlen, kein Plus und Minus, keine Meldung zum Nachbestellen. Einnahmeplan, Erinnerungen und „Gewechselt“ laufen weiter. Haken wieder raus, und alles geht wie vorher – der alte Bestand ist noch da." : "anhaken für Artikel, die du nur in der Liste haben willst, ohne den Bestand zu zählen")}
       ${zeile("Packungsgröße", `<span class="formzeile">${feld("packung", "text", ' inputmode="decimal"')}<span class="dezent">${esc(w.einheit)} je Packung</span></span>`)}
+      ${zeile("Packung besteht aus", `<span class="formzeile">${feld("teil_anzahl", "text", ' inputmode="decimal" placeholder="–"')}<select class="feld" data-feld="e:teil_name" data-pebs-az>${[...new Set([...Object.keys(d.teil_namen || { Stück: "Stück" }), w.teil_name].filter(Boolean))].map((x) => `<option value="${esc(x)}"${x === w.teil_name ? " selected" : ""}>${esc(x)}</option>`).join("")}</select><span class="dezent">zu je</span>${feld("teil", "text", ' inputmode="decimal" placeholder="–"')}<span class="dezent">${esc(w.einheit)}</span></span>`, "Nur ausfüllen, wenn die Packung aus mehreren Teilen besteht – zum Beispiel 5 Flaschen zu je 10 ml. Dann trägst du bei „Zugang“ und „Gezählt“ Packungen und Flaschen ein, gerechnet wird weiter in " + esc(w.einheit || "der Einheit") + "; die Packungsgröße oben ergibt sich aus Anzahl × Inhalt. Beides lässt sich hier jederzeit ändern – der Bestand bleibt dabei, wie er ist. Leer = nicht unterteilt.")}
       ${w.art === "insulin" ? zeile("Konzentration", `<span class="formzeile">${feld("konzentration", "text", ' inputmode="decimal" placeholder="100"')}<span class="dezent">IE je ml (U100 = 100) – für Rezepte in ml</span></span>`) : ""}
       ${e.id || w.ohne_bestand ? "" : zeile("Bestand jetzt", `<span class="formzeile">${feld("bestand", "text", ' inputmode="decimal" placeholder="0"')}<span class="dezent">${esc(w.einheit)}</span></span>`, nurPzn ? "nur mit PZN oder EAN: leer = eine volle Packung, 0 = noch keine" : "")}
       ${zeile("Verbrauch", sel("verbrauch_art", verbrauch))}
@@ -4207,7 +4266,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (w.verbrauch_art === "intervall") Object.assign(verbrauch, { tage: zahlLesen(w.i_tage), menge: zahlLesen(w.i_menge) || 1, automatisch: !!w.i_automatisch, ende_entity: w.i_ende.trim() });
     if (w.verbrauch_art === "sensor") Object.assign(verbrauch, { entity: w.s_entity.trim(), modus: w.s_modus, zuschlag: zahlLesen(w.s_zuschlag) || 0 });
     const daten = {
-      name: w.name, person: w.person, art: w.art, einheit: w.einheit, packung: zahlLesen(w.packung), konzentration: zahlLesen(w.konzentration),
+      name: w.name, person: w.person, art: w.art, einheit: w.einheit, packung: zahlLesen(w.teil) && zahlLesen(w.teil_anzahl) ? rund3(zahlLesen(w.teil) * zahlLesen(w.teil_anzahl)) : zahlLesen(w.packung), teil: zahlLesen(w.teil), teil_name: w.teil_name || "", konzentration: zahlLesen(w.konzentration),
       verbrauch, ab: w.ab, bis: w.bis, abstand_h: String(w.abstand_h).trim() && zahlLesen(w.abstand_h) === null ? w.abstand_h : zahlLesen(w.abstand_h), schlaf_h: String(w.schlaf_h).trim() && zahlLesen(w.schlaf_h) === null ? w.schlaf_h : zahlLesen(w.schlaf_h), erinnern: !!w.erinnern, vorlauf: zahlLesen(w.vorlauf), mindestbestand: zahlLesen(w.mindestbestand),
       pzn: w.pzn, ean: w.ean, verfall: w.verfall, wirkstoff: w.wirkstoff, staerke: w.staerke, zweck: w.zweck, grund: w.grund, notiz: w.notiz, bestand_entity: w.bestand_entity.trim(), ohne_bestand: !!w.ohne_bestand,
     };
@@ -4226,6 +4285,13 @@ class PebsMedikamenteKarte extends HTMLElement {
       return;
     }
     w[k] = wert;
+    if (k === "teil" || k === "teil_anzahl" || k === "packung") { // ab 1.22: Anzahl × Inhalt = Packungsgröße, ohne Neuzeichnen
+      const setze = (feld, x) => { w[feld] = x; const el = this.shadowRoot.querySelector(`[data-feld="e:${feld}"]`); if (el) el.value = x; };
+      const teil = zahlLesen(w.teil), anzahl = zahlLesen(w.teil_anzahl), packung = zahlLesen(w.packung);
+      if (k !== "packung" && teil && anzahl) setze("packung", zahlText(rund3(teil * anzahl)));
+      else if (k !== "teil_anzahl" && teil && packung) setze("teil_anzahl", zahlText(rund3(packung / teil)));
+      return;
+    }
     if (k === "art") {
       const kat = (this._d.kategorien || []).find((x) => x.id === wert) || {};
       if (!w.einheit || w.einheit === this._edit.standard) { w.einheit = kat.einheit || w.einheit; this._edit.standard = w.einheit; }
@@ -4278,6 +4344,12 @@ class PebsMedikamenteKarte extends HTMLElement {
       return;
     }
     this._form[f] = wert;
+    if (el.dataset.summe) { // ab 1.22: Summe ohne Neuzeichnen – sonst ginge der Tipp auf „Buchen“ verloren
+      const a = this._artikel().find((x) => x.id === el.dataset.summe);
+      const aus = this.shadowRoot.querySelector(`[data-summe-aus="${el.dataset.summe}"]`);
+      if (a && aus) aus.textContent = this._summeText(a, f[0]);
+      return;
+    }
     if (change && (f === "scan_artikel" || f.endsWith(":artikel"))) {
       if (f.endsWith(":artikel")) delete this._form[f.replace(":artikel", ":menge")];
       this._render();
@@ -4474,7 +4546,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "form": {
         const wert = el.dataset.wert;
         this._formAuf = this._formAuf?.id === id && this._formAuf.art === wert ? null : { art: wert, id };
-        for (const k of ["z_pack", "z_menge", "z_verfall", "b_menge", "v_menge", "v_um", "v_grund", "v_grund_neu"]) delete this._form[k];
+        for (const k of ["z_pack", "z_teile", "z_menge", "z_verfall", "b_pack", "b_teile", "b_menge", "v_menge", "v_um", "v_grund", "v_grund_neu"]) delete this._form[k];
         if (wert === "kopieren") this._form.k_person = (this._d.personen || []).find((p) => p.id !== art.person)?.id || "-";
         this._render();
         return;
@@ -4483,11 +4555,21 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "zugang": {
         const menge = zahlLesen(this._form.z_menge);
         const daten = { artikel: id, art: "zugang", verfall: this._form.z_verfall || "" };
-        if (menge) daten.menge = menge; else daten.packungen = zahlLesen(this._form.z_pack ?? "1") || 1;
+        if (art.teil) { // ab 1.22: Packungen + Teilstücke + einzeln zählen zusammen
+          const [pack, teile, einzeln] = this._summeWerte(art, "z");
+          if (!teilSumme(art, art.packung ? pack : "", teile, einzeln)) { this._meldung("Bitte Packungen, " + teilWort(art) + " oder die Menge eintragen.", true); return; }
+          Object.assign(daten, { packungen: art.packung ? zahlLesen(pack) || 0 : 0, teile: zahlLesen(teile) || 0, menge: zahlLesen(einzeln) || 0 });
+        } else if (menge) daten.menge = menge; else daten.packungen = zahlLesen(this._form.z_pack ?? "1") || 1;
         await this._mitKnopf(el, "buchen", daten, { ok: "✓ Gebucht" }, () => { this._formAuf = null; });
         return;
       }
       case "gezaehlt":
+        if (art.teil) { // ab 1.22: gezählt in Packungen und Teilstücken
+          const [pack, teile, rest] = this._summeWerte(art, "b");
+          if (teilSumme(art, art.packung ? pack : "", teile, rest) === null) { this._meldung("Bitte nur Zahlen eintragen.", true); return; }
+          await this._mitKnopf(el, "buchen", { artikel: id, art: "bestand", packungen: art.packung ? zahlLesen(pack) || 0 : 0, teile: zahlLesen(teile) || 0, menge: zahlLesen(rest) || 0 }, { ok: "✓ Übernommen" }, () => { this._formAuf = null; });
+          return;
+        }
         await this._mitKnopf(el, "buchen", { artikel: id, art: "bestand", menge: zahlLesen(this._form.b_menge ?? art.bestand) }, { ok: "✓ Übernommen" }, () => { this._formAuf = null; });
         return;
       case "verbraucht":
@@ -4742,6 +4824,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       .i-name { color: var(--ink2); } .i-wert { overflow-wrap: anywhere; white-space: pre-line; }
       .unterkopf { font-size: 12px; font-weight: 600; color: var(--ink2); margin: 10px 0 4px; } .unterkopf.zeile { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); margin-top: 0; } .unterkopf.zeile .rund { margin-left: auto; }
       .kform, .scan, .edit, .pruefen { border: 1px solid var(--rand); border-radius: 12px; padding: 8px 10px; margin: 8px 0; background: var(--wash); }
+      .kform .summe { font-size: 13px; font-weight: 600; margin: 6px 0 2px; } .a-bestand .a-teile { display: block; white-space: nowrap; }
       .kform.warnung { border-color: var(--rot); font-size: 13px; }
       .scan, .edit { border-color: var(--akzent); }
       .formzeile { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; font-size: 13px; }

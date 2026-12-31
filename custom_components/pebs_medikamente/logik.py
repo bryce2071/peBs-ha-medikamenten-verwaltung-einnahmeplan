@@ -45,6 +45,11 @@ EINHEITEN = ["Tabletten", "Kapseln", "Dragees", "Tropfen", "Hübe", "Beutel", "Z
 EINZAHL = {"Tabletten": "Tablette", "Kapseln": "Kapsel", "Dragees": "Dragee", "Hübe": "Hub", "Sensoren": "Sensor",
            "Sets": "Set", "Nadeln": "Nadel", "Lanzetten": "Lanzette", "Pens": "Pen", "Ampullen": "Ampulle"}
 MESS = {"ml", "IE"}  # Mengen; alle anderen Einheiten zählen Stück
+
+# Teilstücke einer Packung (ab 1.22.0): Mehrzahl → Einzahl. Eigene Namen sind erlaubt (dann ohne Einzahl).
+TEILE = {"Ampullen": "Ampulle", "Beutel": "Beutel", "Blister": "Blister", "Dosen": "Dose", "Flaschen": "Flasche",
+         "Patronen": "Patrone", "Pens": "Pen", "Rollen": "Rolle", "Stück": "Stück", "Tuben": "Tube"}
+TEIL_STANDARD = "Stück"
 WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 STAND_TEXT = {
     "ok": "reicht", "nachbestellen": "nachbestellen", "knapp": "knapp", "leer": "leer",
@@ -413,6 +418,19 @@ def artikel_pruefen(roh: dict[str, Any], alt: dict[str, Any] | None, *, jetzt: d
         a["einheit"] = txt(roh.get("einheit"), 20) or kat_info["einheit"]
     if hat("packung"):
         a["packung"] = zahl(roh.get("packung"), minimum=0, maximum=100000) or None
+    if hat("teil"):  # ab 1.22.0: Packung aus mehreren Teilstücken (z. B. 5 Flaschen zu je 10 ml)
+        a["teil"] = zahl(roh.get("teil"), minimum=0, maximum=100000) or None
+    if hat("teil_name"):
+        a["teil_name"] = teil_name_sauber(roh.get("teil_name"))
+    if roh.get("teile_je_packung") not in (None, ""):  # statt der Packungsgröße: Anzahl × Inhalt je Teilstück
+        n = zahl(roh.get("teile_je_packung"), minimum=0, maximum=10000)
+        if not n:
+            return None, "Teilstücke je Packung: bitte eine Zahl über 0 eintragen.", []
+        if not a.get("teil"):
+            return None, "Für die Zahl der Teilstücke je Packung fehlt der Inhalt eines Teilstücks.", []
+        a["packung"] = round(n * float(a["teil"]), 3)
+    if a.get("teil") and a.get("packung") and float(a["teil"]) > float(a["packung"]) + 1e-9:
+        return None, f"Der Inhalt je {teil_wort(a, 1)} ist größer als die ganze Packung.", []
     if hat("konzentration"):
         a["konzentration"] = zahl(roh.get("konzentration"), minimum=0, maximum=10000) or None
     for feld, laenge in (("wirkstoff", 80), ("staerke", 40), ("zweck", 200), ("grund", GRUND_LAENGE)):
@@ -533,7 +551,7 @@ def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[st
     """Derselbe Artikel für eine andere Person – eigener Bestand (0), gleicher Plan."""
     roh = {k: a.get(k) for k in ("name", "art", "einheit", "packung", "konzentration", "wirkstoff", "staerke",
                                  "zweck", "pzn", "ean", "codes", "erinnern", "vorlauf", "mindestbestand", "ab", "bis",
-                                 "abstand_h", "schlaf_h", "ohne_bestand")}
+                                 "abstand_h", "schlaf_h", "ohne_bestand", "teil", "teil_name")}
     roh.update(person=person, verbrauch=dict(a.get("verbrauch") or {"art": "bedarf"}), bestand=0)
     neu, _fehler, _h = artikel_pruefen(roh, None, jetzt=jetzt)
     assert neu is not None
@@ -567,8 +585,15 @@ def verfall_setzen(a: dict[str, Any], verfall: Any, bestand_vorher: float) -> No
     a["verfall"] = neu if not alt or bestand_vorher <= 0 else min(alt, neu)
 
 
-def zugang_menge(a: dict[str, Any], *, menge: Any = None, packungen: Any = None) -> tuple[float | None, str]:
-    """Menge eines Zugangs in der Einheit des Artikels: direkt oder Packungen × Packungsgröße."""
+def zugang_menge(a: dict[str, Any], *, menge: Any = None, packungen: Any = None,
+                 teile: Any = None) -> tuple[float | None, str]:
+    """Menge eines Zugangs in der Einheit des Artikels: direkt oder Packungen × Packungsgröße. Mit `teile`
+    (ab 1.22.0, Teilstücke wie Flaschen) zählt alles zusammen: Packungen + Teilstücke + Menge."""
+    if teile not in (None, ""):
+        m, fehler = menge_summe(a, menge=menge, packungen=packungen, teile=teile)
+        if m is None:
+            return None, fehler
+        return (m, "") if m else (None, "Bitte Packungen, Teilstücke oder die Menge eintragen.")
     m = zahl(menge, minimum=0, maximum=1000000)
     if m:
         return m, ""
@@ -578,6 +603,116 @@ def zugang_menge(a: dict[str, Any], *, menge: Any = None, packungen: Any = None)
             return None, "Für Packungen fehlt beim Artikel die Packungsgröße."
         return round(p * float(a["packung"]), 3), ""
     return None, "Bitte die Menge oder die Zahl der Packungen eintragen."
+
+
+# ---------------------------------------------------------------- Teilstücke einer Packung (ab 1.22.0)
+
+def teil_name_sauber(wert: Any) -> str:
+    """Name der Teilstücke: bekannte Namen in ihrer Schreibweise (auch aus der Einzahl), sonst wie eingegeben."""
+    t = txt(wert, 20)
+    if not t:
+        return ""
+    for mehrzahl, einzahl in TEILE.items():
+        if t.lower() in (mehrzahl.lower(), einzahl.lower()):
+            return mehrzahl
+    return t
+
+
+def teil_wort(a: dict[str, Any], anzahl: Any = 2) -> str:
+    """„Flaschen“ bzw. „Flasche“ (bei genau 1)."""
+    name = a.get("teil_name") or TEIL_STANDARD
+    try:
+        eins = abs(float(anzahl)) == 1
+    except (TypeError, ValueError):
+        eins = False
+    return TEILE.get(name, name) if eins else name
+
+
+def teil_text(a: dict[str, Any], anzahl: Any) -> str:
+    return f"{zahl_text(anzahl)} {teil_wort(a, anzahl)}"
+
+
+def packung_wort(anzahl: Any) -> str:
+    try:
+        return "Packung" if abs(float(anzahl)) == 1 else "Packungen"
+    except (TypeError, ValueError):
+        return "Packungen"
+
+
+def teile_je_packung(a: dict[str, Any]) -> float | None:
+    if not a.get("teil") or not a.get("packung"):
+        return None
+    return round(float(a["packung"]) / float(a["teil"]), 3)
+
+
+def menge_summe(a: dict[str, Any], *, menge: Any = None, packungen: Any = None,
+                teile: Any = None) -> tuple[float | None, str]:
+    """Packungen × Packungsgröße + Teilstücke × Inhalt + Menge, in der Einheit des Artikels. Leere Felder zählen
+    nicht; ist gar nichts eingetragen → (None, Fehler). 0 ist eine gültige Summe (z. B. „Gezählt: nichts mehr da“)."""
+    summe, etwas = 0.0, False
+    for wert, je, text, grenze in ((packungen, a.get("packung"), "Für Packungen fehlt beim Artikel die Packungsgröße.", 1000),
+                                   (teile, a.get("teil"), "Beim Artikel fehlt der Inhalt eines Teilstücks (unter „Bearbeiten“).", 100000)):
+        if wert in (None, ""):
+            continue
+        n = zahl(wert, minimum=0, maximum=grenze)
+        if n is None:
+            return None, "Bitte nur Zahlen ab 0 eintragen."
+        if n and not je:
+            return None, text
+        summe += n * float(je or 0)
+        etwas = True
+    if menge not in (None, ""):
+        m = zahl(menge, minimum=0, maximum=1000000)
+        if m is None:
+            return None, "Bitte nur Zahlen ab 0 eintragen."
+        summe += m
+        etwas = True
+    if not etwas:
+        return None, "Bitte die Menge eintragen."
+    return round(summe, 3), ""
+
+
+def aufteilung(a: dict[str, Any], menge: Any) -> dict[str, Any]:
+    """Eine Menge in Packungen, Teilstücke und Rest zerlegt – nur zur Anzeige, gerechnet wird in der Einheit.
+    → {teile, rest, text} und mit Packungsgröße {packungen, teile_dazu, text_packungen}; ohne Teilstücke leer."""
+    try:
+        m = float(menge)
+    except (TypeError, ValueError):
+        return {}
+    je = float(a.get("teil") or 0)
+    if je <= 0 or m < 0:
+        return {}
+    eps = 1e-6
+
+    def teilen(x: float, durch: float) -> tuple[int, float]:
+        n = int((x + eps) // durch)
+        r = round(x - n * durch, 3)
+        return n, (0.0 if abs(r) < eps else r)
+
+    teile, rest = teilen(m, je)
+    rest_text = f" + {menge_text(rest, a.get('einheit'))}" if rest else ""
+    aus: dict[str, Any] = {"teile": teile, "rest": rest, "text": teil_text(a, teile) + rest_text}
+    pack = float(a.get("packung") or 0)
+    if pack > je + eps:
+        packungen, uebrig = teilen(m, pack)
+        dazu, _r = teilen(uebrig, je)
+        if packungen:
+            stuecke = [f"{packungen} {packung_wort(packungen)}"] + ([teil_text(a, dazu)] if dazu else [])
+            aus.update(packungen=packungen, teile_dazu=dazu, text_packungen=" + ".join(stuecke) + rest_text)
+    return aus
+
+
+def eingabe_text(a: dict[str, Any], *, menge: Any = None, packungen: Any = None, teile: Any = None) -> str:
+    """„3 Packungen + 2 Flaschen + 5 ml“ – so, wie es eingetragen wurde (für den Text der Buchung)."""
+    stuecke = []
+    p, t, m = zahl(packungen, minimum=0), zahl(teile, minimum=0), zahl(menge, minimum=0)
+    if p:
+        stuecke.append(f"{zahl_text(p)} {packung_wort(p)}")
+    if t:
+        stuecke.append(teil_text(a, t))
+    if m:
+        stuecke.append(menge_text(m, a.get("einheit")))
+    return " + ".join(stuecke)
 
 
 # ---------------------------------------------------------------- Einnahmeplan

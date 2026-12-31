@@ -34,6 +34,24 @@ artikel:
           max: 100000
           step: any
           mode: box
+    teil:
+      selector:
+        number:
+          min: 0
+          max: 100000
+          step: any
+          mode: box
+    teil_name:
+      example: Flaschen
+      selector:
+        text:
+    teile_je_packung:
+      selector:
+        number:
+          min: 0
+          max: 10000
+          step: any
+          mode: box
     konzentration:
       selector:
         number:
@@ -154,6 +172,13 @@ buchen:
         number:
           min: 0
           max: 1000
+          step: any
+          mode: box
+    teile:
+      selector:
+        number:
+          min: 0
+          max: 100000
           step: any
           mode: box
     text:
