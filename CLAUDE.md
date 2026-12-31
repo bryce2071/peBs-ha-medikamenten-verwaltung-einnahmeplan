@@ -471,5 +471,21 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   Fenster zur Frage öffnet die unsichtbar eingehängte Dexcom-Karte selbst.
 - Die Dexcom-Karte bleibt als Lieferant (Daten, Fenster) und für die Teilansichten: `kacheln` im Dashboard-Tab
   „Diabetes-Daten“, `reklamationen` im Reiter, `alles` auf der eigenen Seite `dexcom-bestand` (Seitenleiste, Option).
-- Offen: CGM-Einstellungen aus dem Fenster in den blauen Bereich umbauen; Hinweise der Dexcom-Karte (Warnungen, „Grund?“)
-  stehen nur in den Kästen in „Diabetes-Daten“, nicht in der Medikamente-Karte.
+- Hinweise der Dexcom-Karte (Warnungen, „Grund?“) stehen nur in den Kästen in „Diabetes-Daten“, nicht in der Medikamente-Karte.
+
+### CGM-Einstellungen im blauen Bereich, CGM-Erklärungen hinter dem Fragezeichen (ab 1.29.0)
+
+- Wunsch des Nutzers (31.12.2026): auch die CGM-Einstellungen und die Hilfe wie bei den anderen Karten – blauer bzw. grüner Bereich.
+- Dexcom-Karte: Ansicht `einstellungen` zeigt nur das Einstellungs-Formular, eingebettet statt als Fenster (`_eingebettet()`,
+  Wirt als Kind der Karte im `<slot>`, `EINGEBETTET_CSS`: kein Kopf, Abschnitte als Balken, Fuß „Änderungen verwerfen“ /
+  „Speichern“). `_dialogZu` baut dort das Formular neu aus den Daten, `disconnectedCallback` lässt es stehen (Entwurf bleibt),
+  `_einstAuffrischen` füllt es nach dem Laden neu – nie, solange etwas geändert ist oder ein Feld ausgewählt ist.
+  `pebsGeaendert()` (Vergleich mit `_dlg.f0`), Ereignis `dexcom-einst`, `pebsHilfe(was)`, Einstellung `hilfe: false`.
+- Medikamente-Karte: zweites `<dexcom-karte>`-Element `_cgmEinstEl` (eigener Entwurf, stört die Fenster von `_dexcomEl` nicht),
+  nach jedem Zeichnen in `[data-cgm-einst]` gehängt (`_cgmEinstEinsetzen`); oranger Punkt über `p.opt.geaendert` +
+  `PebsLeiste.leiste`; nach seinem Laden holt `_dexcomEl` die Daten neu. Der Text des Abschnitts ändert sich nicht (Postfach-Stand
+  wird nachträglich gesetzt), damit der Baustein mit `schonen` den Bereich stehen lässt.
+- Erklärungen: `_cgmHilfe(was)` hängt die Texte der Dexcom-Karte an „Zum Reiter …“ (Bestand → Sensoren, Verlauf → Lieferungen,
+  Reklamationen) und an „Allgemein“; Schlüssel `cgm-…`. In den Teilansichten der Dexcom-Karte stehen sie nicht mehr.
+- Geprüft am 31.12.2026 im Test-Browser (echtes Chrome, echte Daten): Tippen, Punkt, Zuklappen mit Entwurf, Neuzeichnen,
+  Fenster der anderen Karte daneben, Verwerfen, Speichern, Erklärungen je Reiter.

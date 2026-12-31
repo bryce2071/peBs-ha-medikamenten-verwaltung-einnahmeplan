@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.28.0";
+const DXK_VERSION = "1.29.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -42,7 +42,10 @@ const STANDARD = { titel: "", tab: "sensoren", sensor: "sensor.dexcom_bestand", 
 //   keine (ab 1.25.0): nichts zeigen – die Karte hält nur Daten und Fenster bereit; die Medikamente-Karte zeichnet die
 //   Lieferungen dann selbst in ihre Buchungsliste (pebsLieferungen, pebsLieferungOeffnen, Ereignis „dexcom-daten“),
 //   ab 1.26.0 auch die Sensoren am CGM-Artikel im Bestand (pebsSensoren, pebsSensorOeffnen, pebsSensorNeu)
-const ANSICHTEN = ["alles", "kacheln", "sensoren", "lieferungen", "reklamationen", "keine"];
+//   einstellungen (ab 1.29.0): nur das Einstellungs-Formular, eingebettet statt als Fenster – steht im blauen Bereich der
+//   Medikamente-Karte (eigenes Element, damit sein Entwurf die Fenster der anderen Karte nicht stört); `hilfe: false`
+//   lässt in den Teilansichten die Erklärungen weg (sie stehen dann hinter dem Fragezeichen der Medikamente-Karte, pebsHilfe)
+const ANSICHTEN = ["alles", "kacheln", "sensoren", "lieferungen", "reklamationen", "keine", "einstellungen"];
 const ansichtVon = (cfg) => (ANSICHTEN.includes(cfg && cfg.ansicht) ? cfg.ansicht : "alles");
 export const ART_NAME = {
   quartal: "Quartalslieferung",
@@ -843,6 +846,7 @@ export function karteHtml(m) {
   else inhalt = sensorenHtml(m);
   // Teilansichten (ab 1.24.0)
   if (ansicht === "keine") return "";
+  if (ansicht === "einstellungen") return `<div class="einst-rahmen">${status}${d ? "" : inhalt}<slot></slot></div>`;
   if (ansicht === "kacheln") {
     return `<ha-card class="teil bunt">${m.cfg.titel ? `<div class="teil-titel">${icon("mdi:access-point")}<span>${esc(m.cfg.titel)}</span></div>` : ""}${status}${d ? heroHtml(m) + kachelnHtml(m) + hinweiseHtml(m) : inhalt}</ha-card>`;
   }
@@ -850,7 +854,7 @@ export function karteHtml(m) {
     const stand = d && ansicht !== "reklamationen" ? `<div class="kopf">${m.cfg.titel ? `<div class="titel">${esc(m.cfg.titel)}</div>` : ""}<span class="spacer"></span>${m.laedt ? `<span class="lade" title="Lade …">${icon("mdi:loading")}</span>` : ""}<span class="pebs-stand">${pebsStand((d.gmail || {}).stand)}</span>
   <button class="icon" data-a="gmail" data-pebs-ak${m.gmailLaeuft ? '="laeuft"' : ""} title="Jetzt im Postfach nachsehen">${icon("mdi:email-search-outline")}</button>
   <button class="icon" data-a="einstellungen" title="Einstellungen für Sensoren, Lieferungen und Reklamationen">${icon("mdi:cog-outline")}</button></div>` : "";
-    return `<ha-card class="teil">${stand}${status}<div class="inhalt">${d ? hilfeTabHtml(m) : ""}${inhalt}</div></ha-card>`;
+    return `<ha-card class="teil">${stand}${status}<div class="inhalt">${d && m.cfg.hilfe !== false ? hilfeTabHtml(m) : ""}${inhalt}</div></ha-card>`;
   }
   return `<ha-card>
 <div class="kopf">
@@ -1551,6 +1555,14 @@ details.pebs-hilfe[open] .pebs-hilfe-pfeil { transform: rotate(180deg); }
 .pebs-hilfe-text b { font-weight: 500; }
 `;
 
+const EINGEBETTET_CSS = `
+.box.eingebettet { max-width: none; max-height: none; overflow: visible; border-radius: 0; box-shadow: none; background: transparent; width: auto; }
+.eingebettet > .kopf { display: none; }
+.eingebettet .inhalt { padding: 0; }
+.eingebettet .abschnitt { margin: 8px -12px 8px; padding: 6px 12px; font-size: 13.5px; font-weight: 700; color: var(--primary-text-color); background: var(--pl-kopf, color-mix(in srgb, var(--primary-text-color) 28%, var(--ha-card-background, var(--card-background-color, #fff)))); }
+.eingebettet .fuss { position: static; background: transparent; padding: 10px 0 4px; border-top: 0; }
+.eingebettet .fusszeile { display: none; }
+`;
 const DIALOG_CSS = `
 .hg { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 10000; display: flex; align-items: flex-end; justify-content: center; }
 @media (min-width: 600px) { .hg { align-items: center; } }
@@ -4169,7 +4181,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         window.removeEventListener("location-changed", this._ort);
         this._ort = null;
       }
-      this._dialogZu();
+      if (!this._eingebettet()) this._dialogZu(); // das eingebettete Formular behält seinen Entwurf (Bereich zugeklappt, neu gesetzt)
       if (this._fotoInput) {
         this._fotoInput.remove();
         this._fotoInput = null;
@@ -4219,6 +4231,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       }
       this._laedt = false;
       this._render();
+      this._einstAuffrischen();
+      if (this._eingebettet()) return; // nur das Formular: keine Fenster, keine Frage aus der Benachrichtigung
       if (this._dlg && !this._dlg.busy && ["sensor", "lieferung", "fall", "naechste", "rezept", "transmitter"].includes(this._dlg.art) && this._dlg.schritt === "ansicht") this._dialogRender(false);
       this._linkPruefen();
     }
@@ -4620,6 +4634,43 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         f["inv_" + mo] = String(((this._daten.bestand || {}).je_modell || {})[mo] ?? 0);
       }
       this._dialogOeffnen({ art: "einstellungen", schritt: "form", f, inventur: false });
+      if (this._dlg) this._dlg.f0 = JSON.stringify(f); // Vergleich für „nicht gespeicherte Änderungen“
+      this._einstMelden();
+    }
+
+    /* Eingebettet (Ansicht „einstellungen“, ab 1.29.0): Das Formular steht in der Karte statt in einem Fenster. */
+    _eingebettet() {
+      return ansichtVon(this._cfg) === "einstellungen";
+    }
+
+    pebsGeaendert() {
+      const d = this._dlg;
+      return !!(d && d.art === "einstellungen" && d.f0 && JSON.stringify(d.f) !== d.f0);
+    }
+
+    _einstMelden() {
+      if (this._eingebettet()) this.dispatchEvent(new CustomEvent("dexcom-einst", { bubbles: true, composed: true }));
+    }
+
+    // nach dem Laden: Formular anlegen bzw. mit den neuen Daten füllen – nicht, während darin getippt wird oder etwas geändert ist
+    _einstAuffrischen() {
+      if (!this._eingebettet() || !this._daten) return;
+      if (this._dlg && (this._dlg.busy || this.pebsGeaendert())) return;
+      const aktiv = this._dlgHost && this._dlgHost.shadowRoot && this._dlgHost.shadowRoot.activeElement;
+      if (this._dlg && aktiv && /^(INPUT|TEXTAREA|SELECT)$/.test(aktiv.tagName)) return;
+      const inventur = !!(this._dlg && this._dlg.inventur);
+      this._dialogEinstellungen();
+      if (inventur && this._dlg) { this._dlg.inventur = true; this._dialogRender(false); }
+    }
+
+    /* Erklärungen für die Medikamente-Karte (ab 1.29.0): sensoren | lieferungen | reklamationen | allgemein */
+    pebsHilfe(was) {
+      try {
+        const m = { ...this._modell(), hilfeOffen: new Set() };
+        return was === "allgemein" ? hilfeAllgemeinHtml(m) : hilfeTabHtml({ ...m, tab: was });
+      } catch (e) {
+        return "";
+      }
     }
 
     _dialogZeigen() {
@@ -4636,8 +4687,13 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         this._esc = (e) => {
           if (e.key === "Escape" && this._dlg && !this._dlg.busy) this._dialogZu();
         };
-        document.addEventListener("keydown", this._esc);
-        document.body.appendChild(host);
+        if (this._eingebettet()) {
+          this._esc = null; // kein Fenster: Escape schließt nichts
+          this.appendChild(host); // im <slot> der Karte
+        } else {
+          document.addEventListener("keydown", this._esc);
+          document.body.appendChild(host);
+        }
         this._dlgHost = host;
       }
       this._dialogRender(true);
@@ -4649,12 +4705,25 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const alteBox = root.querySelector(".box");
       const scroll = alteBox && !oben ? alteBox.scrollTop : 0;
       this._dlgHost.style.colorScheme = this._hass.themes && this._hass.themes.darkMode ? "dark" : "light";
+      if (this._eingebettet()) {
+        // im blauen Bereich: kein Hintergrund, kein Kopf, „Änderungen verwerfen“ statt „Abbrechen“
+        const html = dialogHtml(this._dlg, this._modell()).replace(/(data-a="zu"[^>]*>)Abbrechen</, "$1Änderungen verwerfen<");
+        root.innerHTML = `<style>${DIALOG_CSS}${EINGEBETTET_CSS}</style><div class="box eingebettet">${html}</div>`;
+        this._einstMelden();
+        return;
+      }
       root.innerHTML = `<style>${DIALOG_CSS}</style><div class="hg" data-a="hg"><div class="box" role="dialog" aria-modal="true">${dialogHtml(this._dlg, this._modell())}</div></div>`;
       const box = root.querySelector(".box");
       if (box) box.scrollTop = scroll;
     }
 
     _dialogZu() {
+      if (this._eingebettet()) {
+        // bleibt stehen: nach „Speichern“ bzw. „Änderungen verwerfen“ neu aus den gespeicherten Einstellungen
+        this._dlg = null;
+        if (this._daten) this._dialogEinstellungen();
+        return;
+      }
       if (this._dlg && this._dlg.foto && this._dlg.foto.url) URL.revokeObjectURL(this._dlg.foto.url);
       if (this._dlgHost) {
         this._dlgHost.remove();
@@ -4670,6 +4739,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       if (!el || !this._dlg || el.tagName === "BUTTON") return;
       const k = el.dataset.f;
       this._dlg.f[k] = el.type === "checkbox" ? el.checked : el.value;
+      this._einstMelden();
       if (geaendert && (el.type === "checkbox" || el.tagName === "SELECT")) this._dialogRender(false);
     }
 

@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.28.0";
+const VERSION = "1.29.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -2967,6 +2967,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const erst = !this._hass;
     this._hass = hass;
     if (this._dexcomEl) this._dexcomEl.hass = hass;
+    if (this._cgmEinstEl) this._cgmEinstEl.hass = hass;
     if (PebsWeitergeben.claudeNeu(this, hass) && !erst && this._d) this._render();
     const dunkel = !!hass.themes?.darkMode;
     if (dunkel !== this._dunkel) { this._dunkel = dunkel; if (this._d) this._render(); }
@@ -3150,7 +3151,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const reiterHilfe = this._plTeile.join("");
     this._plTeile = null;
     PebsLeiste.zeichnen(this, d ? {
-      hilfe: () => [[`Zum Reiter „${esc((TABS.find((x) => x[0] === this._tab) || TABS[0])[1])}“`, reiterHilfe], ["Allgemein", this._hilfeAllgemein()]],
+      hilfe: () => [[`Zum Reiter „${esc((TABS.find((x) => x[0] === this._tab) || TABS[0])[1])}“`, reiterHilfe + this._cgmHilfe({ bestand: "sensoren", verlauf: "lieferungen", reklamationen: "reklamationen" }[this._tab])], ["Allgemein", this._hilfeAllgemein() + this._cgmHilfe("allgemein")]],
       einst: () => {
         this._plTeile = [];
         const html = this._einstellungenHtml();
@@ -3159,11 +3160,14 @@ class PebsMedikamenteKarte extends HTMLElement {
         return html;
       },
       einstHilfe: () => this._plEinstHilfe || "",
+      geaendert: !!this._cgmEinstEl?.pebsGeaendert?.(),
       schonen: true,
       neu: () => this._render(),
     } : {});
     this._dexcomEinsetzen();
     this._cgmZahlSetzen();
+    this._cgmEinstEinsetzen();
+    this._cgmPostfachSetzen();
     this._ankerSetzen(anker);
   }
 
@@ -3353,11 +3357,11 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     if (!this._dexcomEl) {
       this._dexcomEl = document.createElement("dexcom-karte");
-      this._dexcomEl.setConfig({ ansicht });
+      this._dexcomEl.setConfig({ ansicht, hilfe: false }); // Erklärungen stehen hinter dem Fragezeichen (_cgmHilfe)
       this._dexcomElAnsicht = ansicht;
     }
     if (this._dexcomElAnsicht !== ansicht) {
-      this._dexcomEl.setConfig({ ansicht });
+      this._dexcomEl.setConfig({ ansicht, hilfe: false });
       this._dexcomElAnsicht = ansicht;
     }
     this._dexcomEl.hass = this._hass;
@@ -4098,14 +4102,46 @@ class PebsMedikamenteKarte extends HTMLElement {
     z.title = `${n} offene Reklamation${n === 1 ? "" : "en"}`;
   }
 
-  /* Postfach und CGM-Einstellungen hinter dem Zahnrad (ab 1.27.0). */
+  /* Postfach und CGM-Einstellungen hinter dem Zahnrad (ab 1.27.0); ab 1.29.0 steht das Formular selbst im blauen Bereich. */
   _cgmEinstHtml() {
     if (!this._d?.dexcom?.zeigen) return "";
+    // der Stand wird nachträglich gesetzt (_cgmPostfachSetzen), damit sich dieser Text nicht ändert und der Bereich stehen bleibt
     return `<h4><ha-icon icon="mdi:access-point"></ha-icon>CGM-Sensoren (Dexcom)</h4>
-      <div class="formzeile cgm-post"><span class="pebs-stand" data-cgm-stand>${this._cgmStandText()}</span>
+      <div class="formzeile cgm-post"><span class="pebs-stand" data-cgm-stand></span>
         <button class="knopf klein flach" data-aktion="cgm-postfach" data-pebs-ak data-pebs-ak-text="Postfach wird gelesen …|Gelesen|Nicht gelesen" title="Jetzt im Postfach nach Mails zu Lieferungen und Reklamationen sehen"><ha-icon icon="mdi:email-search-outline"></ha-icon>Jetzt im Postfach nachsehen</button></div>
       <div class="dezent" data-cgm-meldung></div>
-      <div class="knoepfe"><button class="knopf klein flach" data-aktion="cgm-einstellungen" title="Einstellungen für Sensoren, Lieferungen, Transmitter und Reklamationen"><ha-icon icon="mdi:cog-outline"></ha-icon>CGM-Einstellungen öffnen</button></div>`;
+      <div class="cgm-einst" data-cgm-einst></div>`;
+  }
+
+  /* Das Einstellungs-Formular der Dexcom-Karte (eigenes Element, Ansicht „einstellungen“) in den blauen Bereich hängen.
+   * Das Element bleibt erhalten, auch wenn der Bereich neu gesetzt oder zugeklappt wird – sein Entwurf geht nicht verloren. */
+  _cgmEinstEinsetzen() {
+    const platz = this.shadowRoot.querySelector("[data-cgm-einst]");
+    if (!platz || !this._d?.dexcom?.zeigen || !customElements.get("dexcom-karte")) return;
+    if (!this._cgmEinstEl) {
+      const el = document.createElement("dexcom-karte");
+      el.setConfig({ ansicht: "einstellungen" });
+      // nicht gespeicherte Änderungen: oranger Punkt am Zahnrad
+      el.addEventListener("dexcom-einst", () => {
+        const g = !!el.pebsGeaendert?.();
+        const p = this._pl;
+        if (p && p.knoten && p.opt && !!p.opt.geaendert !== g) { p.opt.geaendert = g; PebsLeiste.leiste(this); }
+      });
+      // gespeichert: die übrigen Teile (Sensoren, Lieferungen, Zahl, Postfach-Stand) holen die neuen Daten
+      el.addEventListener("dexcom-daten", (ev) => { ev.stopPropagation(); if (this._cgmEinstGeladen) this._dexcomEl?._laden?.(); this._cgmEinstGeladen = true; });
+      el.addEventListener("click", (ev) => ev.stopPropagation()); // Klicks darin gehören dem Formular
+      this._cgmEinstEl = el;
+    }
+    this._cgmEinstEl.hass = this._hass;
+    if (this._cgmEinstEl.parentNode !== platz) platz.appendChild(this._cgmEinstEl);
+  }
+
+  // Erklärungen der Dexcom-Karte für den grünen Bereich (ab 1.29.0)
+  _cgmHilfe(was) {
+    const el = this._dexcomEl;
+    if (!was || !this._d?.dexcom?.zeigen || !el || typeof el.pebsHilfe !== "function") return "";
+    const titel = { sensoren: "CGM-Sensoren", lieferungen: "CGM-Lieferungen", reklamationen: "Reklamationen: Ablauf", allgemein: "CGM (Dexcom): Wichtig zu wissen" }[was];
+    return String(el.pebsHilfe(was) || "").replace(/data-hilfe="/g, 'data-hilfe="cgm-').replace(/(<summary>[\s\S]*?<span>)[\s\S]*?(<\/span>)/, `$1${titel}$2`);
   }
 
   _cgmStandText() {
@@ -4245,7 +4281,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}
       ${this._hilfe("einstellungen", "So funktioniert's", [
-        this._d.dexcom?.zeigen ? `<b>CGM-Sensoren (neu in 1.27):</b> Hier steht, wann das <b>Postfach</b> zuletzt nach Mails zu Lieferungen und Reklamationen durchgesehen wurde. „Jetzt im Postfach nachsehen“ holt sie sofort – darunter steht dann, was gefunden wurde. <b>CGM-Einstellungen öffnen</b> zeigt das gewohnte Fenster mit den Einstellungen für Sensoren, Lieferungen, Transmitter und Reklamationen. Beides gab es bisher nur oben rechts im Reiter „CGM“.` : "",
+        this._d.dexcom?.zeigen ? `<b>CGM-Sensoren (neu in 1.29):</b> Die Einstellungen für Sensoren, Lieferungen, Transmitter, Reklamationen und Benachrichtigungen stehen jetzt hier im blauen Bereich – kein eigenes Fenster mehr. Ändern und unten <b>Speichern</b>; ungespeicherte Änderungen zeigt der orange Punkt am Zahnrad, sie bleiben auch beim Zuklappen erhalten. <b>Änderungen verwerfen</b> holt den gespeicherten Stand zurück. Darüber steht, wann das <b>Postfach</b> zuletzt gelesen wurde; „Jetzt im Postfach nachsehen“ holt die Mails sofort. Die Erklärungen zu Sensoren, Lieferungen und Reklamationen stehen hinter dem Fragezeichen beim jeweiligen Reiter.` : "",
         `<b>Wiederholen, bis du antwortest (neu in 1.14):</b> Bleibt eine Einnahme unbeantwortet, kommt die Nachricht nach der eingestellten Zeit noch einmal, auch wenn du sie weggewischt hast. Schluss ist, sobald du „Genommen“ oder „Nicht genommen“ antippst (Handy oder Karte), die eingestellte Dauer um ist oder bei Artikeln mit „Vor dem Schlafen“ die späteste Uhrzeit erreicht ist. „Später“ macht Pause, danach beginnt das Wiederholen neu.`,
         `<b>Lauter Alarm (neu in 1.14):</b> Ab der eingestellten Wiederholung klingelt es auf Android in Wecker-Lautstärke, auch wenn das Handy stumm oder auf Vibrieren steht. „Nicht stören“ kann ihn trotzdem zurückhalten. „Alarm testen“ oben schickt einen Alarm sofort.`,
         `<b>Eigener Ton (neu in 1.14):</b> Einnahmen kommen auf Android im Kanal „Medikamente“, Nachbestellen und Wechsel im Kanal „Medikamente Vorrat“. Den Ton stellst du am Handy je Kanal ein: Nachricht lange drücken › Zahnrad › Kanal › Ton.`,
@@ -4847,9 +4883,6 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "cgm-lieferung-neu":
         this._dexcomEl?.pebsLieferungNeu?.();
         return;
-      case "cgm-einstellungen":
-        this._dexcomEl?.pebsEinstellungenOeffnen?.();
-        return;
       case "cgm-postfach":
         return PebsAktualisieren.anbinden(this.shadowRoot).aktualisieren(el, async () => {
           const karte = this._dexcomEl;
@@ -5016,6 +5049,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       .tab { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--ink2); padding: 6px 10px; border-radius: 16px; cursor: pointer; white-space: nowrap; font: inherit; font-size: 13px; }
       .tab.an { background: color-mix(in srgb, var(--akzent) 14%, transparent); color: var(--akzent); font-weight: 600; } .tab ha-icon { --mdc-icon-size: 18px; }
       .zahl.grau { background: color-mix(in srgb, var(--secondary-text-color, #727272) 20%, transparent) !important; color: var(--primary-text-color, #212121) !important; }
+      .cgm-einst { margin-top: 6px; } .cgm-einst dexcom-karte { display: block; }
       .cgm-post { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .zahl { background: var(--akzent); color: var(--text-primary-color, #fff); border-radius: 10px; font-size: 11px; padding: 0 6px; font-weight: 600; }
       .inhalt { padding-top: 6px; }
