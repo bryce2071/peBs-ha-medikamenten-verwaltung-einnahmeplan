@@ -16,19 +16,19 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.27.1";
+const VERSION = "1.28.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
   ["heute", "Heute", "mdi:calendar-today"],
   ["plan", "Einnahmeplan", "mdi:calendar-clock"],
   ["bestand", "Bestand", "mdi:pill"],
-  ["sensoren", "CGM", "mdi:access-point"], // heißt seit 1.23.1 „CGM“ (Wunsch des Nutzers vom 31.12.2026), der Schlüssel bleibt „sensoren“
   ["nachbestellen", "Nachbestellen", "mdi:cart-outline"],
   ["reklamationen", "Reklamationen", "mdi:message-alert-outline"], // ab 1.24.0, nur mit Dexcom-Teil: Teilansicht der Dexcom-Karte
   ["verlauf", "Verlauf", "mdi:history"],
 ];
-const DEXCOM_REITER = ["sensoren", "reklamationen"]; // Reiter, die es nur mit dem Dexcom-Teil gibt
+const DEXCOM_REITER = ["reklamationen"]; // bis 1.27.1 auch „sensoren“ (Reiter „CGM“, ab 1.28.0 entfernt)
+const REITER_ALT = { sensoren: "bestand" }; // Reiter, die es nur mit dem Dexcom-Teil gibt
 const PARAM = "pebs_med";
 const STAND = {
   ok: { klasse: "gut", icon: "mdi:check-circle-outline" },
@@ -2947,6 +2947,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   setConfig(config) {
     this._config = config || {};
+    if (REITER_ALT[this._config.tab]) this._config.tab = REITER_ALT[this._config.tab];
     if (this._config.tab && TABS.some((t) => t[0] === this._config.tab)) this._tab = this._config.tab;
     if (this._config.tab === "einstellungen") PebsLeiste.oeffnen(this, "einst", true, false); // ab 1.21.0: kein Reiter mehr, der blaue Bereich geht auf
     if (this._config.person) this._person = String(this._config.person);
@@ -2990,7 +2991,10 @@ class PebsMedikamenteKarte extends HTMLElement {
   /* Adresse mit ?pebs_med=… (Tipp auf eine Nachricht): diesen Reiter öffnen. */
   _ortLesen(zeichnen) {
     const q = new URLSearchParams(location.search);
-    const t = q.get(PARAM) || (q.get("dexcom_frage") ? "sensoren" : "");
+    // ab 1.28.0 ohne Reiter „CGM“: alte Sprünge dorthin und die Frage aus der Benachrichtigung (?dexcom_frage=, das Fenster
+    // öffnet die unsichtbar eingehängte Dexcom-Karte selbst) landen im Bestand
+    const roh = q.get(PARAM) || (q.get("dexcom_frage") ? "bestand" : "");
+    const t = REITER_ALT[roh] || roh;
     if (t === "einstellungen" && location.search !== this._ortSuche) { // ab 1.21.0: Einstellungen sind der blaue Bereich über der Karte
       this._ortSuche = location.search;
       PebsLeiste.oeffnen(this, "einst", true, false);
@@ -3132,7 +3136,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         // Die Dexcom-Karte steht dazwischen (eigener Halter, wird nicht neu gezeichnet) – ganz im Reiter „CGM“,
         // ab 1.24.0 als Teilansicht im Reiter „Reklamationen“. Unter Verlauf › Bestand ist sie unsichtbar eingehängt
         // (Ansicht „keine“) und liefert nur Daten und Fenster – die Lieferungen stehen dort in der Buchungsliste (ab 1.25.0).
-        const [vor, nach] = this._tab === "sensoren" ? this._sensorenHtml() : this._reklamationenHtml();
+        const [vor, nach] = this._reklamationenHtml();
         inhalt += vor ? `<div class="inhalt">${vor}</div>` : "";
         unten = `<div class="inhalt">${nach}</div>`;
       } else {
@@ -3195,7 +3199,6 @@ class PebsMedikamenteKarte extends HTMLElement {
   // Welche Teilansicht der Dexcom-Karte gerade eingebettet ist ("" = keine)
   _dexcomAnsicht() {
     if (!this._d?.dexcom?.zeigen) return "";
-    if (this._tab === "sensoren") return "alles";
     if (this._tab === "reklamationen") return "reklamationen";
     if (this._tab === "verlauf" && this._verlaufArt !== "einnahmen") return "keine";
     // ab 1.27.0 immer eingehängt (unsichtbar): Sensoren am CGM-Artikel, Zahl am Reiter „Reklamationen“, Postfach hinter dem Zahnrad
@@ -3204,8 +3207,8 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _reklamationenHtml() {
     return ["", this._hilfe("reklamationen", "So funktioniert's", [
-      `<b>Neu in 1.24:</b> Die Reklamationen der CGM-Sensoren haben einen eigenen Reiter. Liste und Formular sind dieselben wie bisher im Reiter „CGM“: Fälle kommen von selbst aus den Mails des Herstellers, antippen öffnet den Fall mit Verlauf und Ersatzlieferung.`,
-      `Einen Sensor als reklamiert kennzeichnest du am Sensor selbst (Reiter „CGM“ › Sensor antippen › „Reklamiert“).`,
+      `<b>Neu in 1.24:</b> Die Reklamationen der CGM-Sensoren haben einen eigenen Reiter. Liste und Formular sind dieselben wie früher im Reiter „CGM“: Fälle kommen von selbst aus den Mails des Herstellers, antippen öffnet den Fall mit Verlauf und Ersatzlieferung.`,
+      `Einen Sensor als reklamiert kennzeichnest du am Sensor selbst (Reiter „Bestand“ › CGM-Artikel aufklappen › Sensor antippen › „Reklamiert“).`,
     ])];
   }
 
@@ -3330,24 +3333,6 @@ class PebsMedikamenteKarte extends HTMLElement {
     const html = `<details class="pebs-hilfe" data-hilfe="${key}" data-anker="hilfe:${key}"${this._hilfeOffen.has(key) ? " open" : ""}><summary><ha-icon icon="mdi:help-circle-outline"></ha-icon><span>${titel}</span><ha-icon class="pebs-hilfe-pfeil" icon="mdi:chevron-down"></ha-icon></summary><div class="pebs-hilfe-text"><ul>${punkte.filter(Boolean).map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div></details>`;
     if (this._plTeile && key !== "allgemein") { this._plTeile.push(html); return ""; } // ab 1.21.0: hinter das Fragezeichen
     return html;
-  }
-
-  // ------------------------------------------------------------------ Reiter „CGM“ (Dexcom)
-
-  /* [über der Dexcom-Karte, unter ihr] */
-  _sensorenHtml() {
-    const x = this._d.dexcom || {};
-    const wartet = x.status === "wartet"
-      ? `<div class="meldung">Noch läuft die Integration <b>peBs Dexcom Sensorbestand</b> – die Karte unten gehört zu ihr. Entfernst du sie unter Einstellungen › Geräte &amp; Dienste, übernimmt peBs Medikamente alles mit denselben Daten, Sensoren und Einstellungen.</div>` : "";
-    return [wartet, this._hilfe("sensoren", "So funktioniert's", [
-      `<b>Neu in 1.23.1:</b> Der Reiter heißt jetzt „CGM“ (vorher „Sensoren“). Am Inhalt ändert sich damit noch nichts.`,
-      `Hier steckt die <b>Dexcom-Karte</b>: Bestand je Modell, aktueller Sensor mit Restzeit, Lieferungen aus den Mails (Ankündigung, Versand, Webshop, DHL), G6-Transmitter, Reklamationen und vorzeitig beendete Sensoren. Ihre eigenen Erklärungen stehen in ihr.`,
-      `Früher war das die eigene Integration „peBs Dexcom Sensorbestand“. Seit peBs Medikamente 1.1.0 gehört sie hierher – mit denselben Daten (Ordner /config/dexcom), denselben Sensoren (sensor.dexcom_bestand, sensor.dexcom_sensor_ende, sensor.dexcom_lieferung), derselben Karte für eigene Dashboards (custom:dexcom-karte) und der Seite „Dexcom“ in der Seitenleiste.`,
-      `<b>Einstellungen</b> (Postfach bzw. peBs Assistent, Sensorende, Transmitter, Handy, Seite „Dexcom“): Einstellungen › Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom.`,
-      `Im Reiter <b>Bestand</b> stehen die Sensoren als Artikel „aus sensor.dexcom_bestand“ – mit „reicht bis“ wie alle anderen. Gebucht wird hier in der Dexcom-Karte (Sensor setzen, Lieferung, Inventur).`,
-      `<b>Etikett im peBs Assistenten hochladen</b> (neu in 1.16): Ein Foto vom Etikett trägt sich von selbst beim Sensor ein, der bis zu 24 Stunden vor oder nach dem Foto gesetzt wurde – LOT, Haltbarkeit, REF, GTIN und Sensor-Code. Ist der Sensor noch nicht gesetzt, wartet das Foto auf ihn. Nur leere Felder werden gefüllt, der Bestand ändert sich nicht (er zählt Lieferungen minus gesetzte Sensoren). Passt kein Sensor, fragt der Assistent unter „Zu entscheiden“, zu welchem es gehört. Zurücknehmen: dort am Dokument unter „Verarbeitet und weitergeleitet an“ „Nicht dieser Sensor“.`,
-      `Die Mails von Dexcom und DHL gibt der peBs Assistent hierher weiter (Dienst pebs_medikamente.dexcom_mails_uebernehmen).`,
-    ])];
   }
 
   /* Die Dexcom-Karte bleibt ein Element über das Neuzeichnen hinweg – sonst verlöre sie Dialoge und Eingaben. */
@@ -3797,8 +3782,12 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      this._cgmArtikel() ? "<b>Reiter „CGM“ entfernt (neu in 1.28):</b> Alles daraus steht jetzt an seinem Platz – die <b>Sensoren</b> am CGM-Artikel hier im Bestand, die <b>Lieferungen</b> unter Verlauf › Bestand zwischen den Buchungen, die <b>Reklamationen</b> im eigenen Reiter, <b>Postfach und CGM-Einstellungen</b> hinter dem Zahnrad über der Karte, die <b>Kästen</b> (laufender Sensor, Bestand, Lieferung, Folgerezept, Transmitter) im Tab „Diabetes-Daten“. Die ganze alte Karte gibt es weiter als eigene Seite „Dexcom“ in der Seitenleiste, falls du sie dort eingeschaltet hast." : "",
+      this._cgmArtikel() ? `Früher war das die eigene Integration „peBs Dexcom Sensorbestand“. Seit peBs Medikamente 1.1.0 gehört sie hierher – mit denselben Daten (Ordner /config/dexcom), denselben Sensoren (sensor.dexcom_bestand, sensor.dexcom_sensor_ende, sensor.dexcom_lieferung), derselben Karte für eigene Dashboards (custom:dexcom-karte) und der Seite „Dexcom“ in der Seitenleiste.` : "",
+      this._cgmArtikel() ? `<b>Etikett im peBs Assistenten hochladen</b> (neu in 1.16): Ein Foto vom Etikett trägt sich von selbst beim Sensor ein, der bis zu 24 Stunden vor oder nach dem Foto gesetzt wurde – LOT, Haltbarkeit, REF, GTIN und Sensor-Code. Ist der Sensor noch nicht gesetzt, wartet das Foto auf ihn. Nur leere Felder werden gefüllt, der Bestand ändert sich nicht (er zählt Lieferungen minus gesetzte Sensoren). Passt kein Sensor, fragt der Assistent unter „Zu entscheiden“, zu welchem es gehört. Zurücknehmen: dort am Dokument unter „Verarbeitet und weitergeleitet an“ „Nicht dieser Sensor“.` : "",
+      this._cgmArtikel() ? `Die Mails von Dexcom und DHL gibt der peBs Assistent hierher weiter (Dienst pebs_medikamente.dexcom_mails_uebernehmen).` : "",
       this._cgmArtikel() ? "<b>Zahl am Reiter „Reklamationen“ (neu in 1.27):</b> Die Zahl nennt die offenen Reklamationen (offen, Ersatz zugesagt, bestellt oder unterwegs). Seit 1.27.1 ist sie orange und zählt im Menü bei „Gesundheit“ mit – abschalten lässt sich das hinter dem Zahnrad unter „Im Menü mitzählen“." : "",
-      this._cgmArtikel() ? "<b>Sensoren am CGM-Artikel (neu in 1.26):</b> Klappst du den CGM-Artikel auf (der, dessen Bestand aus den Lieferungen kommt), stehen darunter die <b>Sensoren</b> – die neuesten fünf, mit „Alle … zeigen“ alle. Jede Zeile zeigt, wann der Sensor gesetzt wurde, Modell und LOT, ob er läuft, wie lange er gehalten hat und ob er reklamiert ist. <b>Antippen</b> öffnet das gewohnte Sensor-Formular (gesetzt, endet, LOT, REF, verwendbar bis, hergestellt, GTIN, Transmitter, „Reklamiert“, Verlauf). <b>Sensor von Hand</b> trägt einen Sensor ein, den die Karte nicht selbst erkannt hat; <b>Lieferungen</b> und <b>Reklamationen</b> springen dorthin. Der Reiter „CGM“ zeigt vorerst noch dasselbe." : "",
+      this._cgmArtikel() ? "<b>Sensoren am CGM-Artikel (neu in 1.26):</b> Klappst du den CGM-Artikel auf (der, dessen Bestand aus den Lieferungen kommt), stehen darunter die <b>Sensoren</b> – die neuesten fünf, mit „Alle … zeigen“ alle. Jede Zeile zeigt, wann der Sensor gesetzt wurde, Modell und LOT, ob er läuft, wie lange er gehalten hat und ob er reklamiert ist. <b>Antippen</b> öffnet das gewohnte Sensor-Formular (gesetzt, endet, LOT, REF, verwendbar bis, hergestellt, GTIN, Transmitter, „Reklamiert“, Verlauf). <b>Sensor von Hand</b> trägt einen Sensor ein, den die Karte nicht selbst erkannt hat; <b>Lieferungen</b> und <b>Reklamationen</b> springen dorthin. " : "",
       "<b>Suchen und Sortieren (neu in 1.23):</b> Über der Liste steht ein <b>Suchfeld</b> – es findet nach Name, Kategorie, Zweck und PZN/EAN; beim Suchen klappen die Gruppen mit Treffern von selbst auf. Daneben wählst du die <b>Reihenfolge</b> innerhalb der Gruppen (Medikamente, Hilfsmittel &amp; Zubehör, Pausiert – die Gruppen selbst bleiben): <b>Reicht bis</b> ist die Vorgabe – oben steht, was als Nächstes ausgeht (Leeres ganz oben), also das, was du als Nächstes bestellen müsstest; Artikel ohne Reichweite (Verbrauch unbekannt, nicht bestandsgeführt) stehen unten. <b>Name A bis Z</b>, <b>Neu angelegt zuerst</b> (der zuletzt neu erfasste Artikel oben) und <b>Zuletzt Bestand hinzugefügt</b> (letzter Zugang, eingelöstes Rezept oder gescannte Packung oben; Artikel ohne Zugang unten). Die Wahl gilt, solange die Seite offen ist – beim nächsten Öffnen steht wieder „Reicht bis“.",
       "<b>Packungen und Flaschen statt Milliliter (neu in 1.22):</b> Besteht eine Packung aus mehreren Teilen – zum Beispiel 5 Flaschen zu je 10 ml –, trägst du das einmal unter „Bearbeiten“ bei <b>Packung besteht aus</b> ein: Anzahl, Name (Flaschen, Ampullen, Pens, Patronen …) und Inhalt je Teil. Die Packungsgröße rechnet die Karte daraus selbst aus (5 × 10 ml = 50 ml). Danach fragen <b>+ Zugang</b> und <b>Gezählt</b> nach <b>Packungen</b> und <b>Flaschen</b> statt nach Millilitern: 3 Packungen sind 15 Flaschen und damit 150 ml. Du kannst beides mischen (2 Packungen + 3 Flaschen) und für eine angebrochene Flasche den Rest in ml dazuschreiben; unter den Feldern steht sofort, was daraus wird. Der Bestand selbst bleibt in ml, und abgebucht wird weiter in ml – unter der Zahl steht zusätzlich, wie viele Flaschen das sind. Anzahl je Packung und Inhalt je Flasche lassen sich unter „Bearbeiten“ jederzeit ändern; der Bestand in ml bleibt dabei unverändert, nur die Umrechnung ist neu. Felder leeren = wieder ohne Unterteilung.",
       "<b>Nicht bestandsgeführt (neu in 1.20):</b> Für Artikel, die du in der Liste haben willst, ohne ihren Bestand zu zählen. Artikel aufklappen und <b>Nicht bestandsgeführt</b> antippen – oder unter „Bearbeiten“ den Haken „Nicht bestandsgeführt“ setzen (geht auch gleich beim Anlegen). Dann zeigt der Artikel keine Zahl mehr, es gibt kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, und er taucht nie unter „Nachbestellen“ auf – auch nicht als Meldung aufs Handy und nicht in der orangen Zahl. Einnahmeplan, Erinnerungen, „Genommen“ und „Gewechselt“ laufen ganz normal weiter; „Eingenommen“ hält eine Einnahme als Vermerk fest. Eingelöste Rezepte und Packungsfotos werden für so einen Artikel nicht gebucht. <b>Bestand wieder führen</b> (oder Haken raus) stellt alles zurück: Der Bestand von vorher ist noch da, für die Zeit dazwischen wird nichts nachgebucht – am besten einmal „Gezählt“ antippen und die echte Zahl eintragen.",
@@ -4251,7 +4240,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <h4><ha-icon icon="mdi:link-variant"></ha-icon>Tipp auf eine Nachricht öffnet</h4>
       <input class="feld" type="text" data-feld="einst:link" value="${esc(e.link || "")}" placeholder="leer = Seitenleiste „Medikamente“, sonst z. B. /lovelace/medikamente">
       ${this._d.dexcom?.status && this._d.dexcom.status !== "aus" ? `<h4><ha-icon icon="mdi:access-point"></ha-icon>Dexcom</h4>
-      <div class="dezent">${this._d.dexcom.status === "aktiv" ? "Der Dexcom-Teil läuft (Reiter „CGM“). Einstellungen: Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom." : "Wartet: Die Integration peBs Dexcom Sensorbestand ist noch eingerichtet. Entfernst du sie unter Geräte &amp; Dienste, übernimmt peBs Medikamente sofort mit denselben Daten und Sensoren."}</div>` : ""}
+      <div class="dezent">${this._d.dexcom.status === "aktiv" ? "Der Dexcom-Teil läuft. Seite „Dexcom“, Postfach-Zugang und Handy: Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom." : "Wartet: Die Integration peBs Dexcom Sensorbestand ist noch eingerichtet. Entfernst du sie unter Geräte &amp; Dienste, übernimmt peBs Medikamente sofort mit denselben Daten und Sensoren."}</div>` : ""}
       ${this._cgmEinstHtml()}
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}

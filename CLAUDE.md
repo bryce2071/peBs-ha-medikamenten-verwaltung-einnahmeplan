@@ -149,7 +149,7 @@
   Transmitters rund 20 Tage in der Zukunft, `_transmitter_quelle` gab stumm None zurück, und der alte lief weiter. Für
   DBLG1 deshalb `transmitter_tage` 110 einstellen (Karte › Einstellungen › Transmitter › Laufzeit; Vorgabe im Code bleibt 90).
   Je Quartalslieferung (9 Sensoren) kommt ein Transmitter mit und wird mit deren Sensoren benutzt.
-- Reiter „CGM“ der Karte (hieß bis 1.23.0 „Sensoren“, Schlüssel im Code weiter `sensoren`; nur mit `ergebnis()["dexcom"]["zeigen"]`): bettet `<dexcom-karte>` in einen Halter
+- Reiter „CGM“ der Karte – ab 1.28.0 entfernt, siehe unten (hieß bis 1.23.0 „Sensoren“, Schlüssel im Code `sensoren`; nur mit `ergebnis()["dexcom"]["zeigen"]`): bettet `<dexcom-karte>` in einen Halter
   zwischen den neu gezeichneten Teilen „oben“ und „unten“ ein (`_geruest`, `_dexcomEinsetzen`) – sie wird nie neu
   gezeichnet und nur beim Reiterwechsel ausgehängt; Klicks darin stoppen am Halter (sonst zeigte PebsMarkieren
   doppelt Zettel). `?dexcom_frage=` öffnet den Reiter.
@@ -463,4 +463,13 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   `dexcom-daten` und nach dem Zeichnen). Ab 1.27.1 (Wunsch des Nutzers vom 31.12.2026) orange: zählt im Menü mit –
   „peBs Menü-Zahlen“ ab 2.17.0, Unterpunkt `reklamationen` der Medikamente-Karte, Quelle `sensor.dexcom_bestand`, Attribut
   `offene_reklamationen` (dieselbe Zählung wie `pebsReklamationenOffen()` – gleich halten). Die Karte setzt nur `.zahl`, die Farbe kommt von dort.
-- Offen: Reiter „CGM“ entfernen (dann auch den doppelten Bestand dort), CGM-Einstellungen in den blauen Bereich umbauen.
+
+### Reiter „CGM“ entfernt (ab 1.28.0)
+
+- `TABS` hat keinen Eintrag `sensoren` mehr, `_sensorenHtml` ist weg, `_dexcomAnsicht()` gibt nur noch `reklamationen` oder
+  `keine`. Alte Sprünge (`?pebs_med=sensoren`, `tab: sensoren`, `?dexcom_frage=`) landen über `REITER_ALT` im Bestand; das
+  Fenster zur Frage öffnet die unsichtbar eingehängte Dexcom-Karte selbst.
+- Die Dexcom-Karte bleibt als Lieferant (Daten, Fenster) und für die Teilansichten: `kacheln` im Dashboard-Tab
+  „Diabetes-Daten“, `reklamationen` im Reiter, `alles` auf der eigenen Seite `dexcom-bestand` (Seitenleiste, Option).
+- Offen: CGM-Einstellungen aus dem Fenster in den blauen Bereich umbauen; Hinweise der Dexcom-Karte (Warnungen, „Grund?“)
+  stehen nur in den Kästen in „Diabetes-Daten“, nicht in der Medikamente-Karte.
