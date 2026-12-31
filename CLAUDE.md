@@ -430,3 +430,15 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   Zahnrad der Medikamente-Karte, orange Zahl am Reiter „Reklamationen“, danach Reiter „CGM“ und doppelten Bestand entfernen.
 - Geprüft am 31.12.2026 im Test-Browser (echtes Chrome, nachgebautes Home Assistant): alle vier Teilansichten, Fenster einer
   Lieferung, Reiterwechsel in der Medikamente-Karte; im echten Home Assistant vom Nutzer noch nicht angesehen.
+
+### CGM-Lieferungen in der Buchungsliste (ab 1.25.0)
+
+- Wunsch des Nutzers (31.12.2026): Unter Verlauf › Bestand sollen die CGM-Lieferungen „einfach so erscheinen, als wenn sie
+  nichts anderes wären“ – eine Liste, nicht getrennt; Antippen öffnet ihr Formular (andere Buchungen haben keins).
+- Dexcom-Karte: Ansicht `keine` zeichnet nichts, lädt aber Daten und hält die Fenster bereit. Schnittstelle für die
+  Medikamente-Karte: `pebsLieferungen()` (id, zeit, titel, text, menge, status, zugestellt, aus, zuordnen),
+  `pebsLieferungOeffnen(id)`, `pebsLieferungNeu()`, Ereignis `dexcom-daten` nach jedem Laden.
+- Medikamente-Karte: Unter Verlauf › Bestand ist `_dexcomAnsicht()` = `keine` (Element im versteckten Halter).
+  `_verlaufListe` mischt `_cgmLieferungen()` nach Zeit unter die Buchungen (`_cgmLieferungHtml`, Klasse `cgm-lief`, Aktionen
+  `cgm-lieferung`, `cgm-lieferung-neu`). Der Abschnitt „Lieferungen (CGM)“ aus 1.24.0 ist wieder weg. Der Bestand wird hier
+  nicht gebucht – die Zeile zeigt nur an; gezählt wird weiter im Dexcom-Teil (Lieferungen minus gesetzte Sensoren).

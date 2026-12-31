@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.24.0";
+const VERSION = "1.25.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3128,10 +3128,11 @@ class PebsMedikamenteKarte extends HTMLElement {
         + (this._fehler ? `<div class="meldung fehler">${esc(this._fehler)}</div>` : `<div class="leer"><ha-icon icon="mdi:timer-sand"></ha-icon><div>Wird geladen …</div></div>`);
     } else {
       inhalt = this._kopfHtml() + this._meldungHtml() + this._scanHtml() + (this._edit ? this._editHtml() : "") + this._tabsHtml();
-      if (this._dexcomAnsicht()) {
+      if (this._dexcomAnsicht() && this._dexcomAnsicht() !== "keine") {
         // Die Dexcom-Karte steht dazwischen (eigener Halter, wird nicht neu gezeichnet) – ganz im Reiter „CGM“,
-        // ab 1.24.0 als Teilansicht im Reiter „Reklamationen“ und unter Verlauf › Bestand (Lieferungen)
-        const [vor, nach] = this._tab === "sensoren" ? this._sensorenHtml() : this._tab === "reklamationen" ? this._reklamationenHtml() : this._verlaufHtml(true);
+        // ab 1.24.0 als Teilansicht im Reiter „Reklamationen“. Unter Verlauf › Bestand ist sie unsichtbar eingehängt
+        // (Ansicht „keine“) und liefert nur Daten und Fenster – die Lieferungen stehen dort in der Buchungsliste (ab 1.25.0).
+        const [vor, nach] = this._tab === "sensoren" ? this._sensorenHtml() : this._reklamationenHtml();
         inhalt += vor ? `<div class="inhalt">${vor}</div>` : "";
         unten = `<div class="inhalt">${nach}</div>`;
       } else {
@@ -3171,6 +3172,12 @@ class PebsMedikamenteKarte extends HTMLElement {
       this.__g = { stil: q("style"), oben: q(".oben"), halter: q(".dexcom-halter"), unten: q(".unten") };
       // Klicks in der Dexcom-Karte gehören ihr (sonst zeigte auch diese Karte ihre Zettel)
       this.__g.halter.addEventListener("click", (ev) => ev.stopPropagation());
+      // Die Dexcom-Karte hat ihre Daten (neu) geladen: Die Lieferungen stehen unter Verlauf › Bestand in der Buchungsliste
+      this.__g.halter.addEventListener("dexcom-daten", () => {
+        if (this._dexcomAnsicht() !== "keine") return;
+        const liste = this.shadowRoot.querySelector(".verlauf-liste");
+        if (liste) liste.innerHTML = this._verlaufListe();
+      });
     }
     return this.__g;
   }
@@ -3184,7 +3191,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (!this._d?.dexcom?.zeigen) return "";
     if (this._tab === "sensoren") return "alles";
     if (this._tab === "reklamationen") return "reklamationen";
-    if (this._tab === "verlauf" && this._verlaufArt !== "einnahmen") return "lieferungen";
+    if (this._tab === "verlauf" && this._verlaufArt !== "einnahmen") return "keine";
     return "";
   }
 
@@ -3340,8 +3347,8 @@ class PebsMedikamenteKarte extends HTMLElement {
   _dexcomEinsetzen() {
     const halter = this._geruest().halter;
     const ansicht = this._dexcomAnsicht();
-    const zeigen = !!ansicht;
-    halter.hidden = !zeigen;
+    const zeigen = !!ansicht; // eingehängt; sichtbar nur, wenn die Ansicht etwas zeigt
+    halter.hidden = !zeigen || ansicht === "keine";
     if (!zeigen) {
       // nur eingehängt, solange der Reiter offen ist (sonst liefen ihre Uhr und das Nachladen mit)
       if (this._dexcomEl?.isConnected) this._dexcomEl.remove();
@@ -3354,11 +3361,11 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     if (!this._dexcomEl) {
       this._dexcomEl = document.createElement("dexcom-karte");
-      this._dexcomEl.setConfig({ ansicht, kurz: ansicht === "lieferungen" ? 5 : 0 });
+      this._dexcomEl.setConfig({ ansicht });
       this._dexcomElAnsicht = ansicht;
     }
     if (this._dexcomElAnsicht !== ansicht) {
-      this._dexcomEl.setConfig({ ansicht, kurz: ansicht === "lieferungen" ? 5 : 0 });
+      this._dexcomEl.setConfig({ ansicht });
       this._dexcomElAnsicht = ansicht;
     }
     this._dexcomEl.hass = this._hass;
@@ -4047,13 +4054,13 @@ class PebsMedikamenteKarte extends HTMLElement {
       + this._hilfe("verlauf", "So funktioniert's", [
         `<b>Einnahmen &amp; Verbrauch (neu in 1.23):</b> Hier steht jetzt alles zusammen, Tag für Tag: die Einnahmen der Medikamente und der Verbrauch der Verbrauchsartikel – wann ein <b>Infusionsset</b>, Reservoir oder Sensor <b>gewechselt</b> wurde (mit Uhrzeit), wie viel <b>Insulin</b> an einem Tag gebraucht wurde (aus dem Sensor), die Tagesmengen (z. B. Teststreifen), was du von Hand als „Verbraucht“ eingetragen hast und wann ein <b>Dexcom-Sensor gesetzt</b> oder ein Transmitter gestartet wurde. Mit <b>Alles / Einnahmen / Verbrauch &amp; Wechsel</b> grenzt du ein, darunter mit dem Zeitraum; die Suche findet auch „Wechsel“ oder „Sensor“. Ein automatischer Wechsel „laut Plan“ ist nur angenommen – „Gewechselt“ im Reiter „Heute“ trägt die echte Uhrzeit ein. Der Verbrauch bleibt ab jetzt wie die Einnahmen rund 3 Jahre gespeichert (bisher 400 Tage). Nicht bestandsgeführte Artikel haben hier nur Wechsel von Hand mit Bestand und „Eingenommen“ – für sie wird nichts abgebucht, also gibt es auch keinen Verbrauch.`,
         `<b>Einnahmen (neu in 1.9):</b> je Tag, was wann genommen wurde – geplante und tatsächliche Uhrzeit. „laut Plan“ heißt: bestätigt ohne eigene Uhrzeit; „nicht bestätigt“ gilt als genommen. Oben stehen die Zeiträume mit <b>Grund</b>, z. B. von wann bis wann du ein Antibiotikum wogegen genommen hast. Gespeichert werden rund 3 Jahre; entfernst du einen Artikel, sind auch seine Einnahmen weg – „Pausieren“ behält sie.`,
-        `<b>Lieferungen (neu in 1.24):</b> Unter „Bestand“ stehen oben die <b>Lieferungen der CGM-Sensoren</b> (Quartalslieferungen und Ersatzsensoren aus den Mails, mit Bestellnummer und Zustellung) – antippen öffnet die Lieferung zum Ansehen und Korrigieren. Darunter folgen wie bisher alle Buchungen.`,
+        `<b>CGM-Lieferungen (neu in 1.25):</b> Unter „Bestand“ stehen die <b>Lieferungen der CGM-Sensoren</b> (Quartalslieferungen und Ersatzsensoren aus den Mails) mitten in der Liste, nach Datum einsortiert wie jede andere Buchung – erkennbar am Lieferwagen. <b>Antippen</b> öffnet die Lieferung mit Bestellnummer, Zustellung und „Korrigieren“. „+ CGM-Lieferung“ trägt eine von Hand ein. Die übrigen Buchungen haben kein Formular; sie lassen sich 7 Tage lang mit „rückgängig“ zurücknehmen.`,
         `<b>Bestand:</b> Jede Änderung am Bestand – Einnahmen, Zugänge, Rezepte, Tagesmengen, Wechsel, Korrekturen –, neueste zuerst; rechts die Menge und der Bestand danach.`,
         `Buchungen von Hand (Zugang, Verbraucht, Gezählt, Wechsel, Rezept) lassen sich 7 Tage lang mit „rückgängig“ zurücknehmen. Einnahmen änderst du im Reiter „Heute“ (genommen / nicht genommen).`,
         `Gespeichert werden die Bestandsbuchungen der letzten 400 Tage.`,
       ]);
-    if (!geteilt) return kopfTeil + rest;
-    return [`${kopfTeil}<div class="abschnitt-titel"><ha-icon icon="mdi:truck-delivery-outline"></ha-icon>Lieferungen (CGM)</div>`, `<div class="abschnitt-titel"><ha-icon icon="mdi:package-variant"></ha-icon>Buchungen</div>${rest}`];
+    const neu = !ein && this._dexcomAnsicht() === "keine" ? `<div class="personen"><button class="chip" data-aktion="cgm-lieferung-neu" title="Eine CGM-Lieferung von Hand eintragen – sonst kommen sie von selbst aus den Mails"><ha-icon icon="mdi:plus"></ha-icon>CGM-Lieferung</button></div>` : "";
+    return kopfTeil + neu + rest;
   }
 
   _verlaufListe() {
@@ -4061,8 +4068,30 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (this._verlaufArt === "einnahmen") return this._protokollListe(s);
     const liste = (this._d.buchungen || []).filter((b) => this._personPasst(b.person)
       && (!s || norm(`${b.name} ${BUCHUNG[b.art] || b.art} ${b.text}`).includes(s)));
-    if (!liste.length) return `<div class="leer klein">Keine Buchungen${s ? " zur Suche" : ""}.</div>`;
-    return liste.slice(0, 200).map((b) => this._buchungHtml(b)).join("");
+    // ab 1.25.0: CGM-Lieferungen aus dem Dexcom-Teil stehen in derselben Liste, nach Datum einsortiert
+    const cgm = this._cgmLieferungen().filter((x) => this._personPasst(x.person)
+      && (!s || norm(`${x.name} Lieferung CGM ${x.titel} ${x.text} ${x.status}`).includes(s)));
+    if (!liste.length && !cgm.length) return `<div class="leer klein">Keine Buchungen${s ? " zur Suche" : ""}.</div>`;
+    const ms = (z) => { const n = new Date(z || 0).getTime(); return Number.isFinite(n) ? n : 0; };
+    const alle = [...liste.map((x) => ({ t: ms(x.z), b: x })), ...cgm.map((x) => ({ t: ms(x.zeit), l: x }))].sort((x, y) => y.t - x.t);
+    return alle.slice(0, 200).map((x) => (x.l ? this._cgmLieferungHtml(x.l) : this._buchungHtml(x.b))).join("");
+  }
+
+  // Lieferungen der CGM-Sensoren aus der (unsichtbar eingehängten) Dexcom-Karte, mit Name und Person des CGM-Artikels
+  _cgmLieferungen() {
+    const el = this._dexcomEl;
+    if (this._dexcomAnsicht() !== "keine" || !el || typeof el.pebsLieferungen !== "function") return [];
+    const art = (this._d.artikel || []).find((a) => a.bestand_entity === "sensor.dexcom_bestand") || (this._d.artikel || []).find((a) => a.bestand_entity);
+    return el.pebsLieferungen().map((x) => ({ ...x, name: art ? art.name : "CGM-Sensoren", person: art ? art.person : "" }));
+  }
+
+  _cgmLieferungHtml(x) {
+    const zeit = !x.zeit ? "–" : String(x.zeit).length <= 10 ? this._tagText(x.zeit) : zeitText(x.zeit);
+    const marke = x.zuordnen ? ` <span class="chip warn">zuordnen?</span>` : x.zugestellt ? "" : ` <span class="chip">${esc(x.status)}</span>`;
+    return `<div class="buchung cgm-lief${x.aus ? " storniert" : ""}" data-aktion="cgm-lieferung" data-id="${esc(x.id)}" role="button" tabindex="0" title="Lieferung öffnen">
+      <div class="b-zeit">${esc(zeit)}</div>
+      <div class="b-text"><ha-icon icon="mdi:truck-delivery-outline"></ha-icon><b>${esc(x.name)}</b>${x.person ? ` · ${esc(this._personName(x.person))}` : ""} · Lieferung – ${esc(x.titel)}${x.text ? ` · ${esc(x.text)}` : ""}${x.aus ? " (ausgeblendet)" : ""}${marke} <span class="link">öffnen</span></div>
+      <div class="b-menge gruen">${esc(x.menge || "")}<small>${esc(x.zugestellt ? "zugestellt" : x.status)}</small></div></div>`;
   }
 
   _protokollListe(s) {
@@ -4738,6 +4767,12 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "grund-weg":
         await this._mitKnopf(el, "einstellungen", { grund_weg: el.dataset.wert }, { laeuft: "…", ok: "✓ Entfernt" });
         return;
+      case "cgm-lieferung":
+        this._dexcomEl?.pebsLieferungOeffnen?.(id);
+        return;
+      case "cgm-lieferung-neu":
+        this._dexcomEl?.pebsLieferungNeu?.();
+        return;
       case "rueckgaengig":
         await this._mitKnopf(el, "rueckgaengig", { buchung: id }, { laeuft: "…", ok: "✓ Zurückgenommen" });
         return;
@@ -4885,6 +4920,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       /* eingebettete Dexcom-Karte ohne eigenen Rahmen, über die volle Breite */
       .dexcom-halter { margin: 4px -16px 0; --ha-card-box-shadow: none; --ha-card-border-width: 0; --ha-card-background: transparent; }
       .dexcom-halter > dexcom-karte { display: block; }
+      .buchung.cgm-lief { cursor: pointer; } .buchung.cgm-lief:hover { background: color-mix(in srgb, var(--primary-color) 7%, transparent); }
+      .buchung.cgm-lief .b-text > ha-icon { --mdc-icon-size: 15px; margin-right: 5px; color: var(--primary-color); vertical-align: -2px; }
       .abschnitt-titel { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); font-weight: 600; font-size: 14px; }
       .abschnitt-titel ha-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
       .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }

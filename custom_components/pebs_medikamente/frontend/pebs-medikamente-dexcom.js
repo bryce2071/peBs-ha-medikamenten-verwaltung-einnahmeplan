@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.24.0";
+const DXK_VERSION = "1.25.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -39,7 +39,9 @@ const STANDARD = { titel: "", tab: "sensoren", sensor: "sensor.dexcom_bestand", 
 // Teilansichten (ab 1.24.0): Die Karte zeigt auf Wunsch nur einen Teil – so stehen Kästen, Sensoren, Lieferungen und
 // Reklamationen an verschiedenen Stellen (Diabetes-Daten, Reiter der Medikamente-Karte), mit denselben Daten und Fenstern.
 //   alles | kacheln (laufender Sensor und Kästen, bunt) | sensoren | lieferungen | reklamationen
-const ANSICHTEN = ["alles", "kacheln", "sensoren", "lieferungen", "reklamationen"];
+//   keine (ab 1.25.0): nichts zeigen – die Karte hält nur Daten und Fenster bereit; die Medikamente-Karte zeichnet die
+//   Lieferungen dann selbst in ihre Buchungsliste (pebsLieferungen, pebsLieferungOeffnen, Ereignis „dexcom-daten“)
+const ANSICHTEN = ["alles", "kacheln", "sensoren", "lieferungen", "reklamationen", "keine"];
 const ansichtVon = (cfg) => (ANSICHTEN.includes(cfg && cfg.ansicht) ? cfg.ansicht : "alles");
 export const ART_NAME = {
   quartal: "Quartalslieferung",
@@ -839,6 +841,7 @@ export function karteHtml(m) {
   else if (m.tab === "reklamationen") inhalt = faelleHtml(m);
   else inhalt = sensorenHtml(m);
   // Teilansichten (ab 1.24.0)
+  if (ansicht === "keine") return "";
   if (ansicht === "kacheln") {
     return `<ha-card class="teil bunt">${m.cfg.titel ? `<div class="teil-titel">${icon("mdi:access-point")}<span>${esc(m.cfg.titel)}</span></div>` : ""}${status}${d ? heroHtml(m) + kachelnHtml(m) + hinweiseHtml(m) : inhalt}</ha-card>`;
   }
@@ -4207,6 +4210,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         if (!antwort || antwort.ok === false || !antwort.sensoren) throw new Error((antwort && antwort.fehler) || "keine Daten");
         this._daten = antwort;
         this._fehler = "";
+        // für die Medikamente-Karte: Sie zeichnet die Lieferungen in ihrer Buchungsliste (ab 1.25.0)
+        this.dispatchEvent(new CustomEvent("dexcom-daten", { bubbles: true, composed: true }));
       } catch (err) {
         if (nr !== this._ladeNr) return;
         this._fehler = "Dexcom-Daten nicht erreichbar: " + fehlerText(err);
@@ -4415,6 +4420,38 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         this._dlgFehler(fehlerText(err));
       }
       return undefined;
+    }
+
+    /* Für die Medikamente-Karte (ab 1.25.0): Lieferungen als einfache Einträge für ihre Buchungsliste. */
+    pebsLieferungen() {
+      const d = this._daten;
+      if (!d) return [];
+      const tz = (this._hass && this._hass.config && this._hass.config.time_zone) || undefined;
+      return (d.lieferungen || []).map((L) => {
+        const st = LIEF_STATUS[L.status] || L.status;
+        const menge = [];
+        if (L.anzahl) menge.push(`+${L.anzahl} ${L.anzahl === 1 ? "Sensor" : "Sensoren"}`);
+        if (L.transmitter) menge.push(`+${L.transmitter} Transmitter`);
+        const teile2 = [];
+        if (L.modell) teile2.push(L.modell);
+        if (L.bestellnr && L.art !== "shop") teile2.push(`Bestellung ${L.bestellnr}`);
+        if (L.status === "zugestellt") teile2.push(`zugestellt ${datumText(L.zugestellt_am, tz, false)}${L.zugestellt_angenommen ? " (angenommen)" : ""}`);
+        else teile2.push(st + (L.erwartet ? `, erwartet ${datumText(L.erwartet, tz, false)}` : ""));
+        return {
+          id: L.id, zeit: lieferungDatum(L), titel: lieferungTitel(L, tz), text: teile2.join(" · "), menge: menge.join(", "),
+          status: st, zugestellt: L.status === "zugestellt", aus: !!L.aus, zuordnen: L.art === "unbekannt",
+        };
+      });
+    }
+
+    pebsLieferungOeffnen(id) {
+      const L = ((this._daten && this._daten.lieferungen) || []).find((x) => x.id === id);
+      if (L) this._dialogOeffnen({ art: "lieferung", id: L.id, e: L, schritt: "ansicht", f: {} });
+      return !!L;
+    }
+
+    pebsLieferungNeu() {
+      if (this._daten) this._dialogLieferungNeu();
     }
 
     _tabSetzen(v) {
