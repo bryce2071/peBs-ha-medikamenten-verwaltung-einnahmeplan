@@ -451,4 +451,15 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   mit Suche „Lieferung“). Im Reiter „Bestand“ ist `_dexcomAnsicht()` dafür `keine`, sobald es den CGM-Artikel gibt.
 - Dexcom-Karte: `pebsSensoren()` (id, zeit, titel, status, cls, marken, laeuft), `pebsSensorOeffnen(id)`, `pebsSensorNeu()`.
   Nach `dexcom-daten` setzt die Medikamente-Karte nur `.cgm-sensoren` neu (offene Formulare im Bestand bleiben stehen).
-- Offen: Postfach-Stand und Dexcom-Einstellungen hinter das Zahnrad, orange Zahl am Reiter „Reklamationen“, danach Reiter „CGM“ entfernen.
+
+### Postfach und CGM-Einstellungen hinter dem Zahnrad, Zahl am Reiter „Reklamationen“ (ab 1.27.0)
+
+- Die Dexcom-Karte ist jetzt in jedem Reiter eingehängt (`_dexcomAnsicht()` gibt sonst immer `keine`), unsichtbar im Halter.
+- Blauer Bereich: Abschnitt „CGM-Sensoren (Dexcom)“ (`_cgmEinstHtml`) mit Postfach-Stand (`pebsStand`, `[data-cgm-stand]`),
+  „Jetzt im Postfach nachsehen“ (Aktion `cgm-postfach`, `PebsAktualisieren`; Ergebnis in `[data-cgm-meldung]`) und
+  „CGM-Einstellungen öffnen“ (Aktion `cgm-einstellungen` → das Einstellungs-Fenster der Dexcom-Karte; noch ein Fenster,
+  nicht in den blauen Bereich umgebaut). Dexcom-Karte: `pebsPostfach()`, `pebsPostfachAbrufen()`, `pebsEinstellungenOeffnen()`.
+- Reiter „Reklamationen“: graue Zahl der offenen Fälle (`pebsReklamationenOffen()`, `_cgmOffen`, `_cgmZahlSetzen` nach jedem
+  `dexcom-daten` und nach dem Zeichnen). Grau = nur Anzahl; ob sie orange im Menü mitzählen soll, ist beim Nutzer angefragt
+  (dann auch in „peBs Menü-Zahlen“ eintragen).
+- Offen: Reiter „CGM“ entfernen (dann auch den doppelten Bestand dort), CGM-Einstellungen in den blauen Bereich umbauen.

@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.26.0";
+const DXK_VERSION = "1.27.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -4443,6 +4443,32 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
           status: st, zugestellt: L.status === "zugestellt", aus: !!L.aus, zuordnen: L.art === "unbekannt",
         };
       });
+    }
+
+    /* Für die Medikamente-Karte (ab 1.27.0): Postfach-Stand, Abruf und Einstellungen stehen dort hinter dem Zahnrad. */
+    pebsPostfach() {
+      const d = this._daten;
+      return { da: !!d, stand: (d && d.gmail && d.gmail.stand) || "", laeuft: !!this._gmailLaeuft };
+    }
+
+    // true = geholt (text = was gefunden wurde), sonst der Grund als Text
+    async pebsPostfachAbrufen() {
+      if (!this._daten) return "Die Daten sind noch nicht geladen.";
+      this._fehler = "";
+      const r = await this._gmail(false);
+      if (r === true) return { ok: true, text: this._meldung || "" };
+      return typeof r === "string" && r ? r : "Das Postfach wird gerade schon abgerufen.";
+    }
+
+    pebsEinstellungenOeffnen() {
+      if (this._daten) this._dialogEinstellungen();
+      return !!this._daten;
+    }
+
+    // offene Reklamationen (dieselbe Zählung wie im Kasten „Reklamationen“)
+    pebsReklamationenOffen() {
+      const d = this._daten;
+      return d ? (d.faelle || []).filter((f) => !f.historisch && ["offen", "zugesagt", "bestellt", "unterwegs"].includes(f.status)).length : 0;
     }
 
     /* Für die Medikamente-Karte (ab 1.26.0): Sensoren als einfache Einträge für den CGM-Artikel im Bestand. */

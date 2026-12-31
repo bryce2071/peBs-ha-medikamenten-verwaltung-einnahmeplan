@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.26.0";
+const VERSION = "1.27.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3159,6 +3159,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       neu: () => this._render(),
     } : {});
     this._dexcomEinsetzen();
+    this._cgmZahlSetzen();
     this._ankerSetzen(anker);
   }
 
@@ -3174,6 +3175,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       this.__g.halter.addEventListener("click", (ev) => ev.stopPropagation());
       // Die Dexcom-Karte hat ihre Daten (neu) geladen: Die Lieferungen stehen unter Verlauf › Bestand in der Buchungsliste
       this.__g.halter.addEventListener("dexcom-daten", () => {
+        this._cgmZahlSetzen();
+        this._cgmPostfachSetzen();
         if (this._dexcomAnsicht() !== "keine") return;
         const liste = this.shadowRoot.querySelector(".verlauf-liste");
         if (liste) liste.innerHTML = this._verlaufListe();
@@ -3195,8 +3198,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (this._tab === "sensoren") return "alles";
     if (this._tab === "reklamationen") return "reklamationen";
     if (this._tab === "verlauf" && this._verlaufArt !== "einnahmen") return "keine";
-    if (this._tab === "bestand" && this._cgmArtikel()) return "keine"; // ab 1.26.0: Sensoren am CGM-Artikel
-    return "";
+    // ab 1.27.0 immer eingehängt (unsichtbar): Sensoren am CGM-Artikel, Zahl am Reiter „Reklamationen“, Postfach hinter dem Zahnrad
+    return "keine";
   }
 
   _reklamationenHtml() {
@@ -3794,6 +3797,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      this._cgmArtikel() ? "<b>Zahl am Reiter „Reklamationen“ (neu in 1.27):</b> Die graue Zahl nennt die offenen Reklamationen (offen, Ersatz zugesagt, bestellt oder unterwegs). Sie ist nur eine Anzahl und zählt im Menü nicht mit." : "",
       this._cgmArtikel() ? "<b>Sensoren am CGM-Artikel (neu in 1.26):</b> Klappst du den CGM-Artikel auf (der, dessen Bestand aus den Lieferungen kommt), stehen darunter die <b>Sensoren</b> – die neuesten fünf, mit „Alle … zeigen“ alle. Jede Zeile zeigt, wann der Sensor gesetzt wurde, Modell und LOT, ob er läuft, wie lange er gehalten hat und ob er reklamiert ist. <b>Antippen</b> öffnet das gewohnte Sensor-Formular (gesetzt, endet, LOT, REF, verwendbar bis, hergestellt, GTIN, Transmitter, „Reklamiert“, Verlauf). <b>Sensor von Hand</b> trägt einen Sensor ein, den die Karte nicht selbst erkannt hat; <b>Lieferungen</b> und <b>Reklamationen</b> springen dorthin. Der Reiter „CGM“ zeigt vorerst noch dasselbe." : "",
       "<b>Suchen und Sortieren (neu in 1.23):</b> Über der Liste steht ein <b>Suchfeld</b> – es findet nach Name, Kategorie, Zweck und PZN/EAN; beim Suchen klappen die Gruppen mit Treffern von selbst auf. Daneben wählst du die <b>Reihenfolge</b> innerhalb der Gruppen (Medikamente, Hilfsmittel &amp; Zubehör, Pausiert – die Gruppen selbst bleiben): <b>Reicht bis</b> ist die Vorgabe – oben steht, was als Nächstes ausgeht (Leeres ganz oben), also das, was du als Nächstes bestellen müsstest; Artikel ohne Reichweite (Verbrauch unbekannt, nicht bestandsgeführt) stehen unten. <b>Name A bis Z</b>, <b>Neu angelegt zuerst</b> (der zuletzt neu erfasste Artikel oben) und <b>Zuletzt Bestand hinzugefügt</b> (letzter Zugang, eingelöstes Rezept oder gescannte Packung oben; Artikel ohne Zugang unten). Die Wahl gilt, solange die Seite offen ist – beim nächsten Öffnen steht wieder „Reicht bis“.",
       "<b>Packungen und Flaschen statt Milliliter (neu in 1.22):</b> Besteht eine Packung aus mehreren Teilen – zum Beispiel 5 Flaschen zu je 10 ml –, trägst du das einmal unter „Bearbeiten“ bei <b>Packung besteht aus</b> ein: Anzahl, Name (Flaschen, Ampullen, Pens, Patronen …) und Inhalt je Teil. Die Packungsgröße rechnet die Karte daraus selbst aus (5 × 10 ml = 50 ml). Danach fragen <b>+ Zugang</b> und <b>Gezählt</b> nach <b>Packungen</b> und <b>Flaschen</b> statt nach Millilitern: 3 Packungen sind 15 Flaschen und damit 150 ml. Du kannst beides mischen (2 Packungen + 3 Flaschen) und für eine angebrochene Flasche den Rest in ml dazuschreiben; unter den Feldern steht sofort, was daraus wird. Der Bestand selbst bleibt in ml, und abgebucht wird weiter in ml – unter der Zahl steht zusätzlich, wie viele Flaschen das sind. Anzahl je Packung und Inhalt je Flasche lassen sich unter „Bearbeiten“ jederzeit ändern; der Bestand in ml bleibt dabei unverändert, nur die Umrechnung ist neu. Felder leeren = wieder ohne Unterteilung.",
@@ -4084,6 +4088,48 @@ class PebsMedikamenteKarte extends HTMLElement {
   }
 
   // Lieferungen der CGM-Sensoren aus der (unsichtbar eingehängten) Dexcom-Karte, mit Name und Person des CGM-Artikels
+  /* Offene Reklamationen als Anzahl am Reiter (ab 1.27.0) – grau: nur eine Anzahl, zählt im Menü nicht mit. */
+  _cgmOffen() {
+    const el = this._dexcomEl;
+    return el && typeof el.pebsReklamationenOffen === "function" ? el.pebsReklamationenOffen() : 0;
+  }
+
+  _cgmZahlSetzen() {
+    const tab = this.shadowRoot.querySelector('.tab[data-wert="reklamationen"]');
+    if (!tab) return;
+    const n = this._cgmOffen();
+    let z = tab.querySelector(".zahl.cgm");
+    if (!n) { z?.remove(); return; }
+    if (!z) {
+      z = document.createElement("span");
+      z.className = "zahl grau cgm";
+      tab.insertBefore(z, tab.querySelector(".pebs-claude-zahl"));
+    }
+    z.textContent = String(n);
+    z.title = `${n} offene Reklamation${n === 1 ? "" : "en"}`;
+  }
+
+  /* Postfach und CGM-Einstellungen hinter dem Zahnrad (ab 1.27.0). */
+  _cgmEinstHtml() {
+    if (!this._d?.dexcom?.zeigen) return "";
+    return `<h4><ha-icon icon="mdi:access-point"></ha-icon>CGM-Sensoren (Dexcom)</h4>
+      <div class="formzeile cgm-post"><span class="pebs-stand" data-cgm-stand>${this._cgmStandText()}</span>
+        <button class="knopf klein flach" data-aktion="cgm-postfach" data-pebs-ak data-pebs-ak-text="Postfach wird gelesen …|Gelesen|Nicht gelesen" title="Jetzt im Postfach nach Mails zu Lieferungen und Reklamationen sehen"><ha-icon icon="mdi:email-search-outline"></ha-icon>Jetzt im Postfach nachsehen</button></div>
+      <div class="dezent" data-cgm-meldung></div>
+      <div class="knoepfe"><button class="knopf klein flach" data-aktion="cgm-einstellungen" title="Einstellungen für Sensoren, Lieferungen, Transmitter und Reklamationen"><ha-icon icon="mdi:cog-outline"></ha-icon>CGM-Einstellungen öffnen</button></div>`;
+  }
+
+  _cgmStandText() {
+    const el = this._dexcomEl;
+    const p = el && typeof el.pebsPostfach === "function" ? el.pebsPostfach() : null;
+    return p && p.da ? `Postfach: ${pebsStand(p.stand)}` : "Postfach: wird geladen …";
+  }
+
+  _cgmPostfachSetzen() {
+    const s = this.shadowRoot.querySelector("[data-cgm-stand]");
+    if (s) s.innerHTML = this._cgmStandText();
+  }
+
   // Der Artikel, dessen Bestand der Dexcom-Teil führt (CGM-Sensoren)
   _cgmArtikel() {
     if (!this._d?.dexcom?.zeigen) return null;
@@ -4206,9 +4252,11 @@ class PebsMedikamenteKarte extends HTMLElement {
       <input class="feld" type="text" data-feld="einst:link" value="${esc(e.link || "")}" placeholder="leer = Seitenleiste „Medikamente“, sonst z. B. /lovelace/medikamente">
       ${this._d.dexcom?.status && this._d.dexcom.status !== "aus" ? `<h4><ha-icon icon="mdi:access-point"></ha-icon>Dexcom</h4>
       <div class="dezent">${this._d.dexcom.status === "aktiv" ? "Der Dexcom-Teil läuft (Reiter „CGM“). Einstellungen: Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom." : "Wartet: Die Integration peBs Dexcom Sensorbestand ist noch eingerichtet. Entfernst du sie unter Geräte &amp; Dienste, übernimmt peBs Medikamente sofort mit denselben Daten und Sensoren."}</div>` : ""}
+      ${this._cgmEinstHtml()}
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}
       ${this._hilfe("einstellungen", "So funktioniert's", [
+        this._d.dexcom?.zeigen ? `<b>CGM-Sensoren (neu in 1.27):</b> Hier steht, wann das <b>Postfach</b> zuletzt nach Mails zu Lieferungen und Reklamationen durchgesehen wurde. „Jetzt im Postfach nachsehen“ holt sie sofort – darunter steht dann, was gefunden wurde. <b>CGM-Einstellungen öffnen</b> zeigt das gewohnte Fenster mit den Einstellungen für Sensoren, Lieferungen, Transmitter und Reklamationen. Beides gab es bisher nur oben rechts im Reiter „CGM“.` : "",
         `<b>Wiederholen, bis du antwortest (neu in 1.14):</b> Bleibt eine Einnahme unbeantwortet, kommt die Nachricht nach der eingestellten Zeit noch einmal, auch wenn du sie weggewischt hast. Schluss ist, sobald du „Genommen“ oder „Nicht genommen“ antippst (Handy oder Karte), die eingestellte Dauer um ist oder bei Artikeln mit „Vor dem Schlafen“ die späteste Uhrzeit erreicht ist. „Später“ macht Pause, danach beginnt das Wiederholen neu.`,
         `<b>Lauter Alarm (neu in 1.14):</b> Ab der eingestellten Wiederholung klingelt es auf Android in Wecker-Lautstärke, auch wenn das Handy stumm oder auf Vibrieren steht. „Nicht stören“ kann ihn trotzdem zurückhalten. „Alarm testen“ oben schickt einen Alarm sofort.`,
         `<b>Eigener Ton (neu in 1.14):</b> Einnahmen kommen auf Android im Kanal „Medikamente“, Nachbestellen und Wechsel im Kanal „Medikamente Vorrat“. Den Ton stellst du am Handy je Kanal ein: Nachricht lange drücken › Zahnrad › Kanal › Ton.`,
@@ -4810,6 +4858,19 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "cgm-lieferung-neu":
         this._dexcomEl?.pebsLieferungNeu?.();
         return;
+      case "cgm-einstellungen":
+        this._dexcomEl?.pebsEinstellungenOeffnen?.();
+        return;
+      case "cgm-postfach":
+        return PebsAktualisieren.anbinden(this.shadowRoot).aktualisieren(el, async () => {
+          const karte = this._dexcomEl;
+          if (!karte || typeof karte.pebsPostfachAbrufen !== "function") return "Der CGM-Teil ist noch nicht geladen.";
+          const r = await karte.pebsPostfachAbrufen();
+          this._cgmPostfachSetzen();
+          const m = this.shadowRoot.querySelector("[data-cgm-meldung]");
+          if (m) m.textContent = r && r.ok ? r.text : "";
+          return r && r.ok ? true : r;
+        });
       case "cgm-sensor":
         this._dexcomEl?.pebsSensorOeffnen?.(id);
         return;
@@ -4965,6 +5026,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       .tabs { display: flex; gap: 4px; overflow-x: auto; padding: 2px 0 8px; border-bottom: 1px solid var(--rand); scrollbar-width: thin; }
       .tab { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--ink2); padding: 6px 10px; border-radius: 16px; cursor: pointer; white-space: nowrap; font: inherit; font-size: 13px; }
       .tab.an { background: color-mix(in srgb, var(--akzent) 14%, transparent); color: var(--akzent); font-weight: 600; } .tab ha-icon { --mdc-icon-size: 18px; }
+      .zahl.grau { background: color-mix(in srgb, var(--secondary-text-color, #727272) 20%, transparent) !important; color: var(--primary-text-color, #212121) !important; }
+      .cgm-post { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .zahl { background: var(--akzent); color: var(--text-primary-color, #fff); border-radius: 10px; font-size: 11px; padding: 0 6px; font-weight: 600; }
       .inhalt { padding-top: 6px; }
       h4 { font-size: 13px; margin: 14px 0 4px; display: flex; align-items: center; gap: 4px; } h4 ha-icon { --mdc-icon-size: 16px; color: var(--ink2); }
