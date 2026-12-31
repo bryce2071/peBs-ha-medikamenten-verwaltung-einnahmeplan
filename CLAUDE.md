@@ -460,6 +460,7 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   „CGM-Einstellungen öffnen“ (Aktion `cgm-einstellungen` → das Einstellungs-Fenster der Dexcom-Karte; noch ein Fenster,
   nicht in den blauen Bereich umgebaut). Dexcom-Karte: `pebsPostfach()`, `pebsPostfachAbrufen()`, `pebsEinstellungenOeffnen()`.
 - Reiter „Reklamationen“: graue Zahl der offenen Fälle (`pebsReklamationenOffen()`, `_cgmOffen`, `_cgmZahlSetzen` nach jedem
-  `dexcom-daten` und nach dem Zeichnen). Grau = nur Anzahl; ob sie orange im Menü mitzählen soll, ist beim Nutzer angefragt
-  (dann auch in „peBs Menü-Zahlen“ eintragen).
+  `dexcom-daten` und nach dem Zeichnen). Ab 1.27.1 (Wunsch des Nutzers vom 31.12.2026) orange: zählt im Menü mit –
+  „peBs Menü-Zahlen“ ab 2.17.0, Unterpunkt `reklamationen` der Medikamente-Karte, Quelle `sensor.dexcom_bestand`, Attribut
+  `offene_reklamationen` (dieselbe Zählung wie `pebsReklamationenOffen()` – gleich halten). Die Karte setzt nur `.zahl`, die Farbe kommt von dort.
 - Offen: Reiter „CGM“ entfernen (dann auch den doppelten Bestand dort), CGM-Einstellungen in den blauen Bereich umbauen.
