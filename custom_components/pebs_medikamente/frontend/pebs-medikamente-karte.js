@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.23.1";
+const VERSION = "1.24.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -25,8 +25,10 @@ const TABS = [
   ["bestand", "Bestand", "mdi:pill"],
   ["sensoren", "CGM", "mdi:access-point"], // heißt seit 1.23.1 „CGM“ (Wunsch des Nutzers vom 31.12.2026), der Schlüssel bleibt „sensoren“
   ["nachbestellen", "Nachbestellen", "mdi:cart-outline"],
+  ["reklamationen", "Reklamationen", "mdi:message-alert-outline"], // ab 1.24.0, nur mit Dexcom-Teil: Teilansicht der Dexcom-Karte
   ["verlauf", "Verlauf", "mdi:history"],
 ];
+const DEXCOM_REITER = ["sensoren", "reklamationen"]; // Reiter, die es nur mit dem Dexcom-Teil gibt
 const PARAM = "pebs_med";
 const STAND = {
   ok: { klasse: "gut", icon: "mdi:check-circle-outline" },
@@ -3120,15 +3122,16 @@ class PebsMedikamenteKarte extends HTMLElement {
     const titel = this._config.titel || "Medikamente";
     let inhalt;
     let unten = "";
-    if (d && this._tab === "sensoren" && !d.dexcom?.zeigen) this._tab = "bestand"; // ohne Dexcom-Teil kein Reiter
+    if (d && DEXCOM_REITER.includes(this._tab) && !d.dexcom?.zeigen) this._tab = "bestand"; // ohne Dexcom-Teil kein Reiter
     if (!d) {
       inhalt = `<div class="kopf"><div class="titel"><ha-icon icon="mdi:pill"></ha-icon><span>${esc(titel)}</span></div></div>`
         + (this._fehler ? `<div class="meldung fehler">${esc(this._fehler)}</div>` : `<div class="leer"><ha-icon icon="mdi:timer-sand"></ha-icon><div>Wird geladen …</div></div>`);
     } else {
       inhalt = this._kopfHtml() + this._meldungHtml() + this._scanHtml() + (this._edit ? this._editHtml() : "") + this._tabsHtml();
-      if (this._sensorenSichtbar()) {
-        // Reiter „CGM“: die Dexcom-Karte steht dazwischen (eigener Halter, wird nicht neu gezeichnet)
-        const [vor, nach] = this._sensorenHtml();
+      if (this._dexcomAnsicht()) {
+        // Die Dexcom-Karte steht dazwischen (eigener Halter, wird nicht neu gezeichnet) – ganz im Reiter „CGM“,
+        // ab 1.24.0 als Teilansicht im Reiter „Reklamationen“ und unter Verlauf › Bestand (Lieferungen)
+        const [vor, nach] = this._tab === "sensoren" ? this._sensorenHtml() : this._tab === "reklamationen" ? this._reklamationenHtml() : this._verlaufHtml(true);
         inhalt += vor ? `<div class="inhalt">${vor}</div>` : "";
         unten = `<div class="inhalt">${nach}</div>`;
       } else {
@@ -3173,7 +3176,23 @@ class PebsMedikamenteKarte extends HTMLElement {
   }
 
   _sensorenSichtbar() {
-    return this._tab === "sensoren" && !!this._d?.dexcom?.zeigen;
+    return !!this._dexcomAnsicht();
+  }
+
+  // Welche Teilansicht der Dexcom-Karte gerade eingebettet ist ("" = keine)
+  _dexcomAnsicht() {
+    if (!this._d?.dexcom?.zeigen) return "";
+    if (this._tab === "sensoren") return "alles";
+    if (this._tab === "reklamationen") return "reklamationen";
+    if (this._tab === "verlauf" && this._verlaufArt !== "einnahmen") return "lieferungen";
+    return "";
+  }
+
+  _reklamationenHtml() {
+    return ["", this._hilfe("reklamationen", "So funktioniert's", [
+      `<b>Neu in 1.24:</b> Die Reklamationen der CGM-Sensoren haben einen eigenen Reiter. Liste und Formular sind dieselben wie bisher im Reiter „CGM“: Fälle kommen von selbst aus den Mails des Herstellers, antippen öffnet den Fall mit Verlauf und Ersatzlieferung.`,
+      `Einen Sensor als reklamiert kennzeichnest du am Sensor selbst (Reiter „CGM“ › Sensor antippen › „Reklamiert“).`,
+    ])];
   }
 
   /* Beim Neuzeichnen bleibt stehen, was oben im Bild ist (Elemente mit data-anker). */
@@ -3237,7 +3256,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       heute: (d.heute || []).filter((x) => ["auto", "offen"].includes(x.status)).length + (d.wechsel || []).length + (d.pruefen || []).length,
       nachbestellen: z.nachbestellen || 0,
     };
-    const tabs = TABS.filter(([k]) => k !== "sensoren" || d.dexcom?.zeigen);
+    const tabs = TABS.filter(([k]) => !DEXCOM_REITER.includes(k) || d.dexcom?.zeigen);
     // ab 1.15.0: Fragen an Claude am Reiter, an dem gefragt wurde (ältere ohne Reiter beim ersten Reiter)
     const cz = PebsWeitergeben.claudeJeReiter(this, HERKUNFT, tabs.map((t) => t[0]), tabs[0] && tabs[0][0]);
     return `<div class="tabs">${tabs.map(([k, t, icon]) => `<button class="tab${this._tab === k ? " an" : ""}" data-aktion="tab" data-wert="${k}"><ha-icon icon="${icon}"></ha-icon>${t}${zahl[k] ? `<span class="zahl">${zahl[k]}</span>` : ""}${PebsWeitergeben.claudeZahl(this, cz[k])}</button>`).join("")}</div>`;
@@ -3277,7 +3296,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Den Reiter „Einstellungen“ gibt es nicht mehr: Das <b>Zahnrad</b> daneben öffnet die Einstellungen direkt unter der Zeile, der offene Reiter bleibt darunter stehen. Dort stehen auch die Schalter „Im Menü mitzählen“. Geändertes wird wie bisher sofort gespeichert.`,
       `Nur die beiden Zeichen öffnen. Der Bereich ist grün (Erklärungen) bzw. blau (Einstellungen) umrandet und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.`,
       `Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite; offen steht an ihrem Ende „Zuklappen“. Neu in 1.21.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.`,
-      `Die Dexcom-Karte im Reiter „CGM“ hat weiter ihr eigenes Zahnrad und ihre eigenen Erklärungen.`,
+      `Die Dexcom-Karte im Reiter „CGM“ hat weiter ihr eigenes Zahnrad und ihre eigenen Erklärungen. <b>Neu in 1.24:</b> Ihre Teile ziehen nach und nach um – Reklamationen haben einen eigenen Reiter, die Lieferungen stehen unter Verlauf › Bestand, die Kästen im Dashboard-Tab „Diabetes-Daten“.`,
     ]);
   }
 
@@ -3320,7 +3339,8 @@ class PebsMedikamenteKarte extends HTMLElement {
   /* Die Dexcom-Karte bleibt ein Element über das Neuzeichnen hinweg – sonst verlöre sie Dialoge und Eingaben. */
   _dexcomEinsetzen() {
     const halter = this._geruest().halter;
-    const zeigen = this._sensorenSichtbar();
+    const ansicht = this._dexcomAnsicht();
+    const zeigen = !!ansicht;
     halter.hidden = !zeigen;
     if (!zeigen) {
       // nur eingehängt, solange der Reiter offen ist (sonst liefen ihre Uhr und das Nachladen mit)
@@ -3334,7 +3354,12 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     if (!this._dexcomEl) {
       this._dexcomEl = document.createElement("dexcom-karte");
-      this._dexcomEl.setConfig({});
+      this._dexcomEl.setConfig({ ansicht, kurz: ansicht === "lieferungen" ? 5 : 0 });
+      this._dexcomElAnsicht = ansicht;
+    }
+    if (this._dexcomElAnsicht !== ansicht) {
+      this._dexcomEl.setConfig({ ansicht, kurz: ansicht === "lieferungen" ? 5 : 0 });
+      this._dexcomElAnsicht = ansicht;
     }
     this._dexcomEl.hass = this._hass;
     if (this._dexcomEl.parentNode !== halter) {
@@ -4010,20 +4035,25 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   // ------------------------------------------------------------------ Reiter „Verlauf“
 
-  _verlaufHtml() {
+  // geteilt = true (Verlauf › Bestand mit Dexcom-Teil): [vor, nach] – dazwischen steht die Liste der CGM-Lieferungen
+  _verlaufHtml(geteilt = false) {
     const ein = this._verlaufArt === "einnahmen";
     const wahl = [["bestand", "Bestand", "mdi:package-variant"], ["einnahmen", "Einnahmen & Verbrauch", "mdi:pill"]]
       .map(([k, t, i]) => `<button class="${this._verlaufArt === k ? "an" : ""}" data-aktion="verlauf-art" data-wert="${k}"><ha-icon icon="${i}"></ha-icon>${t}</button>`).join("");
     const zeitraum = ein ? `<div class="personen">${PROTOKOLL_ART.map(([k, x, i]) => `<button class="chip person-chip${this._protArt === k ? " an" : ""}" data-aktion="prot-art" data-wert="${k}"><ha-icon icon="${i}"></ha-icon>${x}</button>`).join("")}</div><div class="personen">${PROTOKOLL_TAGE.map(([t, x]) => `<button class="chip person-chip${this._prot.tage === t ? " an" : ""}" data-aktion="prot-tage" data-wert="${t}">${x}</button>`).join("")}</div>` : "";
-    return `${this._personenHtml()}<div class="p-wahl">${wahl}</div>${zeitraum}<input class="feld suche" type="search" placeholder="${ein ? "Suchen (Name, Grund, Wechsel …)" : "Suchen (Name, Art, Text)"}" data-feld="suche" value="${esc(this._suche)}">
+    const kopfTeil = `${this._personenHtml()}<div class="p-wahl">${wahl}</div>${zeitraum}`;
+    const rest = `<input class="feld suche" type="search" placeholder="${ein ? "Suchen (Name, Grund, Wechsel …)" : "Suchen (Name, Art, Text)"}" data-feld="suche" value="${esc(this._suche)}">
       <div class="buchungen verlauf-liste">${this._verlaufListe()}</div>`
       + this._hilfe("verlauf", "So funktioniert's", [
         `<b>Einnahmen &amp; Verbrauch (neu in 1.23):</b> Hier steht jetzt alles zusammen, Tag für Tag: die Einnahmen der Medikamente und der Verbrauch der Verbrauchsartikel – wann ein <b>Infusionsset</b>, Reservoir oder Sensor <b>gewechselt</b> wurde (mit Uhrzeit), wie viel <b>Insulin</b> an einem Tag gebraucht wurde (aus dem Sensor), die Tagesmengen (z. B. Teststreifen), was du von Hand als „Verbraucht“ eingetragen hast und wann ein <b>Dexcom-Sensor gesetzt</b> oder ein Transmitter gestartet wurde. Mit <b>Alles / Einnahmen / Verbrauch &amp; Wechsel</b> grenzt du ein, darunter mit dem Zeitraum; die Suche findet auch „Wechsel“ oder „Sensor“. Ein automatischer Wechsel „laut Plan“ ist nur angenommen – „Gewechselt“ im Reiter „Heute“ trägt die echte Uhrzeit ein. Der Verbrauch bleibt ab jetzt wie die Einnahmen rund 3 Jahre gespeichert (bisher 400 Tage). Nicht bestandsgeführte Artikel haben hier nur Wechsel von Hand mit Bestand und „Eingenommen“ – für sie wird nichts abgebucht, also gibt es auch keinen Verbrauch.`,
         `<b>Einnahmen (neu in 1.9):</b> je Tag, was wann genommen wurde – geplante und tatsächliche Uhrzeit. „laut Plan“ heißt: bestätigt ohne eigene Uhrzeit; „nicht bestätigt“ gilt als genommen. Oben stehen die Zeiträume mit <b>Grund</b>, z. B. von wann bis wann du ein Antibiotikum wogegen genommen hast. Gespeichert werden rund 3 Jahre; entfernst du einen Artikel, sind auch seine Einnahmen weg – „Pausieren“ behält sie.`,
+        `<b>Lieferungen (neu in 1.24):</b> Unter „Bestand“ stehen oben die <b>Lieferungen der CGM-Sensoren</b> (Quartalslieferungen und Ersatzsensoren aus den Mails, mit Bestellnummer und Zustellung) – antippen öffnet die Lieferung zum Ansehen und Korrigieren. Darunter folgen wie bisher alle Buchungen.`,
         `<b>Bestand:</b> Jede Änderung am Bestand – Einnahmen, Zugänge, Rezepte, Tagesmengen, Wechsel, Korrekturen –, neueste zuerst; rechts die Menge und der Bestand danach.`,
         `Buchungen von Hand (Zugang, Verbraucht, Gezählt, Wechsel, Rezept) lassen sich 7 Tage lang mit „rückgängig“ zurücknehmen. Einnahmen änderst du im Reiter „Heute“ (genommen / nicht genommen).`,
         `Gespeichert werden die Bestandsbuchungen der letzten 400 Tage.`,
       ]);
+    if (!geteilt) return kopfTeil + rest;
+    return [`${kopfTeil}<div class="abschnitt-titel"><ha-icon icon="mdi:truck-delivery-outline"></ha-icon>Lieferungen (CGM)</div>`, `<div class="abschnitt-titel"><ha-icon icon="mdi:package-variant"></ha-icon>Buchungen</div>${rest}`];
   }
 
   _verlaufListe() {
@@ -4855,6 +4885,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       /* eingebettete Dexcom-Karte ohne eigenen Rahmen, über die volle Breite */
       .dexcom-halter { margin: 4px -16px 0; --ha-card-box-shadow: none; --ha-card-border-width: 0; --ha-card-background: transparent; }
       .dexcom-halter > dexcom-karte { display: block; }
+      .abschnitt-titel { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); font-weight: 600; font-size: 14px; }
+      .abschnitt-titel ha-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
       .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
       .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; border-radius: 10px; padding: 1px 8px; border: 1px solid var(--rand); color: var(--ink2); white-space: nowrap; background: transparent; font-family: inherit; line-height: inherit; } .chip ha-icon { --mdc-icon-size: 13px; }
       button.chip { cursor: pointer; margin: 0; }

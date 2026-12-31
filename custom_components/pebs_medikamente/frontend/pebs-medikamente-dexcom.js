@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.23.1";
+const DXK_VERSION = "1.24.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -35,7 +35,12 @@ const TABS = [
   ["lieferungen", "Lieferungen"],
   ["reklamationen", "Reklamationen"],
 ];
-const STANDARD = { titel: "", tab: "sensoren", sensor: "sensor.dexcom_bestand" };
+const STANDARD = { titel: "", tab: "sensoren", sensor: "sensor.dexcom_bestand", ansicht: "alles", ziel: "/dashboard-diabetes-live/medikamente" };
+// Teilansichten (ab 1.24.0): Die Karte zeigt auf Wunsch nur einen Teil – so stehen Kästen, Sensoren, Lieferungen und
+// Reklamationen an verschiedenen Stellen (Diabetes-Daten, Reiter der Medikamente-Karte), mit denselben Daten und Fenstern.
+//   alles | kacheln (laufender Sensor und Kästen, bunt) | sensoren | lieferungen | reklamationen
+const ANSICHTEN = ["alles", "kacheln", "sensoren", "lieferungen", "reklamationen"];
+const ansichtVon = (cfg) => (ANSICHTEN.includes(cfg && cfg.ansicht) ? cfg.ansicht : "alles");
 export const ART_NAME = {
   quartal: "Quartalslieferung",
   ersatz: "Ersatzsensor",
@@ -457,7 +462,7 @@ export function hilfeTabHtml(m) {
     "Ein Fall bleibt offen, bis der Ersatz da ist; fehlt er zu lange, kommt eine Meldung.",
   ]);
   return hilfeHtml(m, "sensoren", titel, [
-    "„Neuer Sensor“ öffnet die Kamera, „Aus Galerie“ nimmt ein vorhandenes Foto, „von Hand“ geht ohne Foto. Der Code auf dem Etikett wird direkt im Browser gelesen.",
+    "<b>Neu in 1.24:</b> Die Knöpfe „Neuer Sensor“ (Kamera), „Aus Galerie“ und „Etikett-Foto aufnehmen“ gibt es nicht mehr. Lade das Etikett-Foto einfach in den Eingangsordner hoch (oder im peBs Assistenten) – es trägt sich von selbst beim passenden Sensor ein. „Sensor von Hand“ trägt einen Sensor ohne Foto ein.",
     "<b>Neu in 1.16:</b> Du kannst das Etikett-Foto auch im peBs Assistenten hochladen – es trägt sich dann von selbst bei dem Sensor ein, der bis zu 24 Stunden vor oder nach dem Foto gesetzt wurde. Der Bestand ändert sich dadurch nicht.",
     "Oben steht der laufende Sensor: Tag x von 10 (bzw. 15), Restzeit und Ende samt Nachlaufzeit. Antippen öffnet ihn zum Ändern.",
     "Endet ein Sensor deutlich vor dem geplanten Ende (Standard mehr als 12 Stunden), fragt die Karte nach dem Grund und ob er reklamiert wurde – „Ja“ legt die Reklamation an.",
@@ -555,7 +560,7 @@ function heroHtml(m) {
   const d = m.daten;
   const s = d.aktuell;
   if (!s) {
-    return `<div class="hero leerhero" data-a="sensor-neu" role="button" tabindex="0">${icon("mdi:needle")}<div><b>Kein aktueller Sensor</b><span>Neuen Sensor mit der Kamera eintragen</span></div></div>`;
+    return `<div class="hero leerhero" data-a="sensor-neu" role="button" tabindex="0">${icon("mdi:needle")}<div><b>Kein aktueller Sensor</b><span>Neuen Sensor von Hand eintragen</span></div></div>`;
   }
   const jetzt = m.jetzt;
   const start = new Date(s.start || s.gesetzt).getTime();
@@ -732,7 +737,8 @@ function sensorZeile(s, m) {
 
 function sensorenHtml(m) {
   const liste = m.daten.sensoren || [];
-  const kopf = `<div class="leiste"><button class="knopf" data-a="foto-neu">${icon("mdi:camera")}Neuer Sensor</button><button class="knopf2" data-a="foto-neu-galerie">${icon("mdi:image-outline")}Aus Galerie</button><button class="knopf2" data-a="sensor-neu">${icon("mdi:plus")}von Hand</button><span class="klein">Etikett-Foto füllt die Daten aus</span></div>`;
+  // ab 1.24.0 ohne „Neuer Sensor“ (Kamera) und „Aus Galerie“: Das Etikett-Foto kommt über den Eingangsordner bzw. den peBs Assistenten
+  const kopf = `<div class="leiste"><button class="knopf2" data-a="sensor-neu">${icon("mdi:plus")}Sensor von Hand</button><span class="klein">Etikett-Foto einfach in den Eingangsordner hochladen – es trägt sich von selbst beim Sensor ein</span></div>`;
   if (!liste.length) return kopf + `<div class="leer">Noch keine Sensoren eingetragen.</div>`;
   return kopf + liste.map((s) => sensorZeile(s, m)).join("");
 }
@@ -782,7 +788,14 @@ function lieferungenHtml(m) {
   }
   const g = d.gmail || {};
   const fuss = `<div class="summe">${g.fehler ? `⚠️ ${esc(g.fehler)} · ` : ""}Mails: ${g.mails || 0} von Dexcom/DHL${g.stand ? `, zuletzt geprüft ${esc(tagZeit(g.stand, m.tz, m.heute))}` : ""}</div>`;
-  return kopf + (teile2.length ? teile2.join("") : `<div class="leer">Noch keine Lieferungen erkannt.</div>`) + fuss;
+  // kurz (ab 1.24.0, für die Teilansicht unter Verlauf › Bestand): zuerst nur die neuesten zeigen
+  const kurz = Number(m.cfg && m.cfg.kurz) || 0;
+  let mehr = "";
+  if (kurz && !m.alleLief && teile2.length > kurz) {
+    mehr = `<div class="leiste"><button class="knopf2" data-a="lief-alle" data-pebs-weiter>${icon("mdi:chevron-down")}Alle ${teile2.length} Lieferungen zeigen</button></div>`;
+    teile2.length = kurz;
+  }
+  return kopf + (teile2.length ? teile2.join("") : `<div class="leer">Noch keine Lieferungen erkannt.</div>`) + mehr + fuss;
 }
 
 function fallZeile(f, m) {
@@ -820,10 +833,21 @@ export function karteHtml(m) {
       ? `<div class="status ok">${icon("mdi:check")}<span>${esc(m.meldung)}</span></div>`
       : "";
   let inhalt = "";
+  const ansicht = ansichtVon(m.cfg);
   if (!d) inhalt = m.fehler ? "" : `<div class="leer">Lade Dexcom-Daten …</div>`;
   else if (m.tab === "lieferungen") inhalt = lieferungenHtml(m);
   else if (m.tab === "reklamationen") inhalt = faelleHtml(m);
   else inhalt = sensorenHtml(m);
+  // Teilansichten (ab 1.24.0)
+  if (ansicht === "kacheln") {
+    return `<ha-card class="teil bunt">${m.cfg.titel ? `<div class="teil-titel">${icon("mdi:access-point")}<span>${esc(m.cfg.titel)}</span></div>` : ""}${status}${d ? heroHtml(m) + kachelnHtml(m) + hinweiseHtml(m) : inhalt}</ha-card>`;
+  }
+  if (ansicht !== "alles") {
+    const stand = d && ansicht !== "reklamationen" ? `<div class="kopf">${m.cfg.titel ? `<div class="titel">${esc(m.cfg.titel)}</div>` : ""}<span class="spacer"></span>${m.laedt ? `<span class="lade" title="Lade …">${icon("mdi:loading")}</span>` : ""}<span class="pebs-stand">${pebsStand((d.gmail || {}).stand)}</span>
+  <button class="icon" data-a="gmail" data-pebs-ak${m.gmailLaeuft ? '="laeuft"' : ""} title="Jetzt im Postfach nachsehen">${icon("mdi:email-search-outline")}</button>
+  <button class="icon" data-a="einstellungen" title="Einstellungen für Sensoren, Lieferungen und Reklamationen">${icon("mdi:cog-outline")}</button></div>` : "";
+    return `<ha-card class="teil">${stand}${status}<div class="inhalt">${d ? hilfeTabHtml(m) : ""}${inhalt}</div></ha-card>`;
+  }
   return `<ha-card>
 <div class="kopf">
   ${m.cfg.titel ? `<div class="titel">${esc(m.cfg.titel)}</div>` : ""}
@@ -974,7 +998,7 @@ function fotoBereich(s, d, m) {
 ${d.fotoBild ? `<img class="foto" src="${esc(d.fotoBild)}" alt="Etikett-Foto">` : ""}
 <div class="klein">Foto wird am ${esc(fotoLoeschTag(s, m))} automatisch gelöscht.</div>`;
   }
-  return `<div class="aktionen">${knopf("foto-sensor", s.lot ? "Etikett-Foto aufnehmen" : "Etikett fotografieren", s.lot ? "" : "haupt", d, "mdi:camera")}${knopf("foto-galerie", "Aus Galerie", "", d, "mdi:image-outline")}</div>`;
+  return ""; // ab 1.24.0: keine Knöpfe „Etikett-Foto aufnehmen“ und „Aus Galerie“ mehr
 }
 
 function fotoKopf(d) {
@@ -1436,6 +1460,20 @@ ha-card { padding: 10px 12px 10px; }
 .leerhero { display: flex; gap: 12px; align-items: center; }
 .leerhero div { display: flex; flex-direction: column; }
 .leerhero span { font-size: .85em; color: var(--secondary-text-color); }
+ha-card.teil { padding: 4px 0 6px; background: none; border: 0; box-shadow: none; }
+.teil-titel { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; font-size: 1.05em; color: var(--secondary-text-color); }
+.teil-titel ha-icon { --mdc-icon-size: 20px; }
+/* Ansicht „kacheln“: wie die bunten Kästen in „Diabetes-Daten“ – weißer Kasten mit Rand, Symbol in farbigem Feld */
+ha-card.bunt .hero, ha-card.bunt .kachel { background: var(--ha-card-background, var(--card-background-color, #fff)); border: 1px solid var(--divider-color, rgba(127,127,127,.25)); border-radius: 16px; }
+ha-card.bunt .hero { padding: 16px 18px 14px; margin: 0 0 12px; }
+ha-card.bunt .kacheln { gap: 12px; margin: 0 0 4px; }
+ha-card.bunt .kachel { padding: 14px 16px; gap: 3px; border-left-width: 1px; --kf: #7e57c2; }
+ha-card.bunt .kachel:nth-child(1) { --kf: #00897b; } ha-card.bunt .kachel:nth-child(2) { --kf: #1e88e5; } ha-card.bunt .kachel:nth-child(3) { --kf: #f4511e; } ha-card.bunt .kachel:nth-child(4) { --kf: #8e24aa; } ha-card.bunt .kachel:nth-child(5) { --kf: #3949ab; }
+ha-card.bunt .kachel.warn { --kf: #f0a020; border-color: #f0a020; } ha-card.bunt .kachel.rot { --kf: var(--error-color, #db4437); border-color: var(--error-color, #db4437); } ha-card.bunt .kachel.gut { border-color: var(--divider-color, rgba(127,127,127,.25)); }
+ha-card.bunt .kl { font-size: 1em; font-weight: 500; color: var(--primary-text-color); gap: 10px; margin-bottom: 6px; }
+ha-card.bunt .kl ha-icon { --mdc-icon-size: 22px; width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--kf); background: color-mix(in srgb, var(--kf) 16%, transparent); }
+ha-card.bunt .kw b { font-size: 1.7em; }
+ha-card.bunt .kw b.klein-b { font-size: 1.25em; }
 .kacheln { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; }
 @media (min-width: 900px) { :host(.breit) .kacheln { grid-template-columns: repeat(4, 1fr); } }
 .kachel { text-align: left; border: 0; border-radius: 12px; padding: 9px 11px; background: var(--secondary-background-color, rgba(127,127,127,.08)); color: var(--primary-text-color); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 1px; min-width: 0; border-left: 4px solid transparent; }
@@ -4061,6 +4099,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
 
     setConfig(config) {
       this._cfg = { ...STANDARD, ...(config || {}) };
+      const teil = ansichtVon(this._cfg);
+      if (TABS.some(([k]) => k === teil)) this._tab = teil; // feste Teilansicht (ab 1.24.0)
+      else if (this._tabFest) this._tab = "";
+      this._tabFest = TABS.some(([k]) => k === teil);
       if (!this._tab) {
         let t = "";
         try { t = localStorage.getItem("dxk_tab") || ""; } catch (e) { /* egal */ }
@@ -4182,6 +4224,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     _modell() {
       return {
         cfg: this._cfg,
+        alleLief: !!this._alleLief,
         daten: this._daten,
         tab: this._tab,
         tz: this._tz(),
@@ -4221,7 +4264,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const a = el.dataset.a;
       const id = el.dataset.id;
       const d = this._daten;
-      if (a === "tab") this._tabSetzen(el.dataset.v);
+      if (a === "lief-alle") { this._alleLief = true; this._render(); }
+      else if (a === "tab") this._tabSetzen(el.dataset.v);
       else if (a === "tab-sensoren") this._tabSetzen("sensoren");
       else if (a === "tab-reklamationen") this._tabSetzen("reklamationen");
       else if (a === "einstellungen") { if (d) this._dialogEinstellungen(); }
@@ -4374,6 +4418,17 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     _tabSetzen(v) {
+      const ansicht = ansichtVon(this._cfg);
+      if (ansicht === "kacheln") {
+        // die Kästen stehen allein (z. B. in „Diabetes-Daten“): Antippen springt in die Medikamente-Karte
+        const reiter = { sensoren: "bestand", reklamationen: "reklamationen", lieferungen: "verlauf" }[v] || "bestand";
+        if (this._cfg.ziel) {
+          history.pushState(null, "", `${this._cfg.ziel}?pebs_med=${reiter}`);
+          window.dispatchEvent(new CustomEvent("location-changed"));
+        }
+        return;
+      }
+      if (ansicht !== "alles") return; // feste Teilansicht
       this._tab = v;
       try { localStorage.setItem("dxk_tab", v); } catch (err) { /* egal */ }
       this._render();

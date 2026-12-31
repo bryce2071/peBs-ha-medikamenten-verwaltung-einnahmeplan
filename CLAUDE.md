@@ -406,3 +406,27 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   `zugang_zuletzt` (`logik.zugang_zuletzt`: letzte Buchung der `ZUGANG_ARTEN` mit Plus).
 - Erklärt zugeklappt in „So funktioniert's“ der Reiter Bestand und Verlauf. Tests: `tests/test_verlauf.py`. Geprüft am
   31.12.2026 im Test-Browser (echtes Chrome, erfundene Daten): alle vier Sortierungen, Suche, die drei Filter im Verlauf.
+
+## CGM-Teile ziehen in die Medikamente-Karte um (ab 1.24.0, in Schritten)
+
+- Wunsch des Nutzers (31.12.2026): Die Dexcom-Karte war das Erste, was er gebaut hat, und ist überholt – Sensoren und Bestand
+  stehen doppelt (Reiter „CGM“ und „Bestand“). Ihre Teile sollen in die normalen Bereiche: Kästen in den Dashboard-Tab
+  „Diabetes-Daten“ (unter „Aktuell“, über „Alarm: Loop unterbrochen“, bunt wie die Kästen dort), Lieferungen unter
+  Verlauf › Bestand (dort stehen die Zugänge), Reklamationen als eigener Reiter, Sensoren an den CGM-Artikel im Bestand.
+  Die Logik (Postfach, automatisch angelegte Lieferungen und Reklamationen, Etikett-Erkennung) bleibt. Die Knöpfe
+  „Neuer Sensor“ (Kamera), „Aus Galerie“ und „Etikett-Foto aufnehmen“ sind weg – das Foto kommt über den Eingangsordner.
+- Technik: Die Dexcom-Karte (`pebs-medikamente-dexcom.js`) hat Teilansichten – Einstellung `ansicht`: `alles` (Vorgabe) |
+  `kacheln` (laufender Sensor und Kästen, Klasse `bunt`; Antippen von Bestand/Reklamationen springt nach `ziel`
+  + `?pebs_med=…`) | `sensoren` | `lieferungen` (mit `kurz: n` zuerst nur die neuesten n, Knopf „Alle … zeigen“) |
+  `reklamationen`. `ANSICHTEN`, `ansichtVon`, Verzweigung in `karteHtml`, fester Reiter in `setConfig`/`_tabSetzen`.
+  Fenster (Lieferung, Fall, Sensor, Einstellungen) sind dieselben wie in der ganzen Karte.
+- Medikamente-Karte: `_dexcomAnsicht()` sagt, welche Teilansicht im Halter steht – Reiter „CGM“ (`alles`), neuer Reiter
+  „Reklamationen“ (`DEXCOM_REITER`, nur mit Dexcom-Teil; `_reklamationenHtml`), Verlauf › Bestand (`lieferungen`,
+  `_verlaufHtml(true)` gibt [vor, nach] mit den Überschriften „Lieferungen (CGM)“ und „Buchungen“). Es gibt weiter nur ein
+  `<dexcom-karte>`-Element; beim Wechsel bekommt es `setConfig({ ansicht, kurz })`.
+- Dashboard: Karte `custom:dexcom-karte` mit `ansicht: kacheln` im Tab „Diabetes-Daten“ (nur in Home Assistant, nicht im Repo).
+- Stand 1.24.0: Schritte „Reklamationen“, „Lieferungen“ und „Kästen“ sind gebaut; der Reiter „CGM“ steht noch daneben.
+  Offen: Sensoren (Liste und Formular) an den CGM-Artikel im Bestand, Postfach-Stand und Dexcom-Einstellungen hinter das
+  Zahnrad der Medikamente-Karte, orange Zahl am Reiter „Reklamationen“, danach Reiter „CGM“ und doppelten Bestand entfernen.
+- Geprüft am 31.12.2026 im Test-Browser (echtes Chrome, nachgebautes Home Assistant): alle vier Teilansichten, Fenster einer
+  Lieferung, Reiterwechsel in der Medikamente-Karte; im echten Home Assistant vom Nutzer noch nicht angesehen.
