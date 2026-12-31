@@ -86,7 +86,7 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
   [peBs Dexcom Sensorbestand](https://github.com/bryce2071/peBs-ha-dexcom-lieferungen-mailauswertung)):
   Bestand je Modell, aktueller Sensor mit Restzeit, Sensorwechsel per Etikett-Foto oder aus der CGM-Integration,
   Lieferungen, Versand und DHL aus den Mails (eigenes Postfach oder über den peBs Assistenten), G6-Transmitter,
-  Reklamationen und vorzeitig beendete Sensoren. Reiter **Sensoren** in der Karte, dazu wie bisher die Karte
+  Reklamationen und vorzeitig beendete Sensoren. Reiter **CGM** in der Karte, dazu wie bisher die Karte
   `custom:dexcom-karte`, die Seite **Dexcom** in der Seitenleiste und die Sensoren `sensor.dexcom_bestand`,
   `sensor.dexcom_sensor_ende` und `sensor.dexcom_lieferung`. Siehe [Umzug von peBs Dexcom Sensorbestand](#umzug-von-pebs-dexcom-sensorbestand).
 - **Einnahmeplan** (ab 1.5.0): Reiter mit dem ganzen Plan je Person – morgens, mittags, nachmittags, abends, nachts, mit

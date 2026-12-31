@@ -149,7 +149,7 @@
   Transmitters rund 20 Tage in der Zukunft, `_transmitter_quelle` gab stumm None zurück, und der alte lief weiter. Für
   DBLG1 deshalb `transmitter_tage` 110 einstellen (Karte › Einstellungen › Transmitter › Laufzeit; Vorgabe im Code bleibt 90).
   Je Quartalslieferung (9 Sensoren) kommt ein Transmitter mit und wird mit deren Sensoren benutzt.
-- Reiter „Sensoren“ der Karte (nur mit `ergebnis()["dexcom"]["zeigen"]`): bettet `<dexcom-karte>` in einen Halter
+- Reiter „CGM“ der Karte (hieß bis 1.23.0 „Sensoren“, Schlüssel im Code weiter `sensoren`; nur mit `ergebnis()["dexcom"]["zeigen"]`): bettet `<dexcom-karte>` in einen Halter
   zwischen den neu gezeichneten Teilen „oben“ und „unten“ ein (`_geruest`, `_dexcomEinsetzen`) – sie wird nie neu
   gezeichnet und nur beim Reiterwechsel ausgehängt; Klicks darin stoppen am Halter (sonst zeigte PebsMarkieren
   doppelt Zettel). `?dexcom_frage=` öffnet den Reiter.

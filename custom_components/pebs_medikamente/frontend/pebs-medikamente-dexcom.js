@@ -3,7 +3,7 @@
  * Teil von peBs Medikamente (ab 1.1.0; früher eigene Integration „peBs Dexcom Sensorbestand“): Daten und Logik über
  * die Dienste pebs_medikamente.dexcom_*; läuft auch noch mit der früheren Integration (dexcom_bestand.*) und der
  * Pyscript-Fassung davor (pyscript.dexcom_*). Enthält zusätzlich das Element „dexcom-panel“ für die Seite „Dexcom“
- * in der Seitenleiste; im Reiter „Sensoren“ der Karte von peBs Medikamente steckt dieselbe Karte.
+ * in der Seitenleiste; im Reiter „CGM“ der Karte von peBs Medikamente steckt dieselbe Karte.
  *
  * - Oben: aktueller Sensor (Modell, Tag x von 10, Restzeit, Ende), Kacheln Bestand / Lieferung /
  *   Reklamationen / Folgerezept, Hinweise
@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.23.0";
+const DXK_VERSION = "1.23.1";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";

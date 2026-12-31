@@ -1465,7 +1465,7 @@ class Medikamente:
                     "Packung stehen zusammen.\nGebucht wird erst, wenn du bestätigst. „Ändern“ bzw. „Als Artikel "
                     "anlegen“ zeigt Person, Menge, Haltbarkeit und Einnahme.\nEine Buchung lässt sich in peBs "
                     "Medikamente im Verlauf 7 Tage lang zurücknehmen.\nEtiketten von Dexcom-Sensoren tragen sich selbst "
-                    "beim gesetzten Sensor ein (Reiter „Sensoren“); hier steht nur, was zu keinem Sensor passt.",
+                    "beim gesetzten Sensor ein (Reiter „CGM“); hier steht nur, was zu keinem Sensor passt.",
             "leer": "Keine Packungsfotos offen.",
             "eintraege": [self._packung_eintrag(x, jetzt) for x in alle if x["status"] == "offen"],
             "verworfen": weg}]}
@@ -1774,7 +1774,7 @@ class Medikamente:
         }
 
     def _dexcom_stand(self) -> dict[str, Any]:
-        """Für die Karte: Reiter „Sensoren“ zeigen (Dexcom-Teil aktiv oder frühere Integration noch da)?"""
+        """Für die Karte: Reiter „CGM“ zeigen (Dexcom-Teil aktiv oder frühere Integration noch da)?"""
         t = self.dexcom
         if t is None:
             return {"status": "aus", "zeigen": False}

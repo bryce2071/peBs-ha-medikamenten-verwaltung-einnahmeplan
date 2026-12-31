@@ -16,14 +16,14 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.23.0";
+const VERSION = "1.23.1";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
   ["heute", "Heute", "mdi:calendar-today"],
   ["plan", "Einnahmeplan", "mdi:calendar-clock"],
   ["bestand", "Bestand", "mdi:pill"],
-  ["sensoren", "Sensoren", "mdi:access-point"],
+  ["sensoren", "CGM", "mdi:access-point"], // heißt seit 1.23.1 „CGM“ (Wunsch des Nutzers vom 31.12.2026), der Schlüssel bleibt „sensoren“
   ["nachbestellen", "Nachbestellen", "mdi:cart-outline"],
   ["verlauf", "Verlauf", "mdi:history"],
 ];
@@ -3127,7 +3127,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     } else {
       inhalt = this._kopfHtml() + this._meldungHtml() + this._scanHtml() + (this._edit ? this._editHtml() : "") + this._tabsHtml();
       if (this._sensorenSichtbar()) {
-        // Reiter „Sensoren“: die Dexcom-Karte steht dazwischen (eigener Halter, wird nicht neu gezeichnet)
+        // Reiter „CGM“: die Dexcom-Karte steht dazwischen (eigener Halter, wird nicht neu gezeichnet)
         const [vor, nach] = this._sensorenHtml();
         inhalt += vor ? `<div class="inhalt">${vor}</div>` : "";
         unten = `<div class="inhalt">${nach}</div>`;
@@ -3277,7 +3277,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Den Reiter „Einstellungen“ gibt es nicht mehr: Das <b>Zahnrad</b> daneben öffnet die Einstellungen direkt unter der Zeile, der offene Reiter bleibt darunter stehen. Dort stehen auch die Schalter „Im Menü mitzählen“. Geändertes wird wie bisher sofort gespeichert.`,
       `Nur die beiden Zeichen öffnen. Der Bereich ist grün (Erklärungen) bzw. blau (Einstellungen) umrandet und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.`,
       `Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite; offen steht an ihrem Ende „Zuklappen“. Neu in 1.21.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.`,
-      `Die Dexcom-Karte im Reiter „Sensoren“ hat weiter ihr eigenes Zahnrad und ihre eigenen Erklärungen.`,
+      `Die Dexcom-Karte im Reiter „CGM“ hat weiter ihr eigenes Zahnrad und ihre eigenen Erklärungen.`,
     ]);
   }
 
@@ -3299,7 +3299,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     return html;
   }
 
-  // ------------------------------------------------------------------ Reiter „Sensoren“ (Dexcom)
+  // ------------------------------------------------------------------ Reiter „CGM“ (Dexcom)
 
   /* [über der Dexcom-Karte, unter ihr] */
   _sensorenHtml() {
@@ -3307,6 +3307,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const wartet = x.status === "wartet"
       ? `<div class="meldung">Noch läuft die Integration <b>peBs Dexcom Sensorbestand</b> – die Karte unten gehört zu ihr. Entfernst du sie unter Einstellungen › Geräte &amp; Dienste, übernimmt peBs Medikamente alles mit denselben Daten, Sensoren und Einstellungen.</div>` : "";
     return [wartet, this._hilfe("sensoren", "So funktioniert's", [
+      `<b>Neu in 1.23.1:</b> Der Reiter heißt jetzt „CGM“ (vorher „Sensoren“). Am Inhalt ändert sich damit noch nichts.`,
       `Hier steckt die <b>Dexcom-Karte</b>: Bestand je Modell, aktueller Sensor mit Restzeit, Lieferungen aus den Mails (Ankündigung, Versand, Webshop, DHL), G6-Transmitter, Reklamationen und vorzeitig beendete Sensoren. Ihre eigenen Erklärungen stehen in ihr.`,
       `Früher war das die eigene Integration „peBs Dexcom Sensorbestand“. Seit peBs Medikamente 1.1.0 gehört sie hierher – mit denselben Daten (Ordner /config/dexcom), denselben Sensoren (sensor.dexcom_bestand, sensor.dexcom_sensor_ende, sensor.dexcom_lieferung), derselben Karte für eigene Dashboards (custom:dexcom-karte) und der Seite „Dexcom“ in der Seitenleiste.`,
       `<b>Einstellungen</b> (Postfach bzw. peBs Assistent, Sensorende, Transmitter, Handy, Seite „Dexcom“): Einstellungen › Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom.`,
@@ -4108,7 +4109,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       <h4><ha-icon icon="mdi:link-variant"></ha-icon>Tipp auf eine Nachricht öffnet</h4>
       <input class="feld" type="text" data-feld="einst:link" value="${esc(e.link || "")}" placeholder="leer = Seitenleiste „Medikamente“, sonst z. B. /lovelace/medikamente">
       ${this._d.dexcom?.status && this._d.dexcom.status !== "aus" ? `<h4><ha-icon icon="mdi:access-point"></ha-icon>Dexcom</h4>
-      <div class="dezent">${this._d.dexcom.status === "aktiv" ? "Der Dexcom-Teil läuft (Reiter „Sensoren“). Einstellungen: Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom." : "Wartet: Die Integration peBs Dexcom Sensorbestand ist noch eingerichtet. Entfernst du sie unter Geräte &amp; Dienste, übernimmt peBs Medikamente sofort mit denselben Daten und Sensoren."}</div>` : ""}
+      <div class="dezent">${this._d.dexcom.status === "aktiv" ? "Der Dexcom-Teil läuft (Reiter „CGM“). Einstellungen: Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom." : "Wartet: Die Integration peBs Dexcom Sensorbestand ist noch eingerichtet. Entfernst du sie unter Geräte &amp; Dienste, übernimmt peBs Medikamente sofort mit denselben Daten und Sensoren."}</div>` : ""}
       <h4><ha-icon icon="mdi:shield-account-outline"></ha-icon>Zugriff</h4>
       ${schalter("nur_admins", "Nur für Administratoren (Karte und Dienste)")}
       ${this._hilfe("einstellungen", "So funktioniert's", [
