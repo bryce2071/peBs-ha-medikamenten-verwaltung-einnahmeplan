@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.21.0";
+const VERSION = "1.21.1";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -1231,7 +1231,7 @@ class PebsLeiste {
     if (p.knoten) return p.knoten;
     const k = p.knoten = document.createElement("div");
     k.id = "pl";
-    const zu = (name, icon, text) => `<div id="pl-${name}" class="pl pl-${name}" hidden><button type="button" class="pl-zu" data-pl="${name}-zu" title="${text} schließen"><ha-icon icon="${icon}"></ha-icon><span>${text}</span><b>▴</b></button><div id="pl-${name}-inhalt" class="pl-inhalt"></div>${name === "einst" ? `<div id="pl-mz" class="pl-inhalt pl-mz"></div>` : ""}<button type="button" class="pl-zu unten" data-pl="${name}-zu" data-unten="1" title="${text} schließen"><b>▴</b>${text} schließen</button></div>`;
+    const zu = (name, icon, text) => `<div id="pl-${name}" class="pl pl-${name}" hidden><button type="button" class="pl-zu" data-pl="${name}-zu" title="${text} schließen"><ha-icon icon="${icon}"></ha-icon><span>${text}</span><i class="pl-version"></i><b>▴</b></button><div id="pl-${name}-inhalt" class="pl-inhalt"></div>${name === "einst" ? `<div id="pl-mz" class="pl-inhalt pl-mz"></div>` : ""}<button type="button" class="pl-zu unten" data-pl="${name}-zu" data-unten="1" title="${text} schließen"><b>▴</b>${text} schließen</button></div>`;
     k.innerHTML = `<style>${PebsLeiste.stil()}</style><div id="pl-leiste"></div>${zu("hilfe", "mdi:help-circle-outline", "Erklärungen")}${zu("einst", "mdi:cog-outline", "Einstellungen")}`;
     return k;
   }
@@ -1274,6 +1274,8 @@ class PebsLeiste {
     const k = PebsLeiste.bauen(karte);
     PebsLeiste.binden(karte);
     if (w.firstChild !== k) w.insertBefore(k, w.firstChild);
+    // Versionsnummer der Karte rechts in der Kopfzeile beider Bereiche (opt.version), statt unten in den Erklärungen
+    k.querySelectorAll(".pl-version").forEach((v) => { const nr = opt.version || karte.pebsVersion; const s = nr ? `Version ${nr}` : ""; if (v.textContent !== s) v.textContent = s; });
     PebsLeiste.leiste(karte);
     const teil = (titel, html) => (html ? `<div class="pl-teil"><div class="pl-titel">${titel}</div>${html}</div>` : "");
     const hilfe = k.querySelector("#pl-hilfe"), einst = k.querySelector("#pl-einst");
@@ -1309,7 +1311,7 @@ class PebsLeiste {
       .pl[hidden], .pl-inhalt[hidden] { display: none; }
       .pl-hilfe { --pl-farbe: var(--success-color, #43a047); --pl-grund: color-mix(in srgb, var(--success-color, #43a047) 9%, ${grund}); --pl-kopf: color-mix(in srgb, var(--success-color, #43a047) 46%, ${grund}); }
       .pl-zu { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; margin: 0; padding: 2px 12px; border: 0; border-radius: 0; background: var(--pl-farbe); font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; text-align: left; --mdc-icon-size: 16px; }
-      .pl-zu span { flex: 1; min-width: 0; } .pl-zu b { flex: none; font-size: 13px; padding: 0 6px; }
+      .pl-zu span { flex: 1; min-width: 0; } .pl-zu .pl-version { flex: none; font-style: normal; font-weight: 400; font-size: 12px; opacity: .9; } .pl-zu b { flex: none; font-size: 13px; padding: 0 6px; }
       .pl-zu.unten { justify-content: center; font-weight: 500; } .pl-zu.unten b { padding: 0 6px 0 0; }
       .pl-inhalt { padding: 6px 12px 8px; } .pl-mz:empty { display: none; } .pl-inhalt:not([hidden]) + .pl-mz { border-top: 1px solid var(--divider-color); }
       .pl-titel { margin: 10px -12px 4px; padding: 6px 12px; background: var(--pl-kopf); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--primary-text-color); }
@@ -1333,6 +1335,24 @@ class PebsLeiste {
       #pl .pl-hilfe details > :not(summary) { font-size: 13.5px; line-height: 1.45; color: var(--primary-text-color); }
       #pl .pl-hilfe details ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
       #pl .pl-hilfe details p { margin: 6px 0 0; }
+      /* Aufklappbare Zeilen hinterlegt: zugeklappt grau, aufgeklappt oben und unten in der Farbe des Bereichs (hellgrün bzw. hellblau) */
+      .pl { --pl-zeile: color-mix(in srgb, var(--primary-text-color) 9%, var(--pl-grund)); --pl-zeile-offen: color-mix(in srgb, var(--pl-farbe) 26%, var(--pl-grund)); }
+      #pl .pl details > summary { background-color: var(--pl-zeile); }
+      #pl .pl details[open] > summary, #pl .pl details[open]::after { background-color: var(--pl-zeile-offen); }
+      #pl .pl details[open]::after { border-top: 0; color: var(--primary-text-color); }
+      #pl .pl-hilfe details > summary { margin: 0 -12px; padding: 4px 42px 4px 12px; min-height: 0; }
+      #pl .pl-hilfe details > summary::after { right: 12px; }
+      #pl .pl-hilfe details[open]::after { margin: 10px -12px 0; padding: 2px 42px 2px 12px; background-position: right 12px center; }
+      #pl .pl-einst details[open]::after { padding-top: 2px; padding-bottom: 2px; }
+      /* Keine feinen Trennlinien zwischen den Abschnitten der Einstellungen: Die Überschriften-Balken trennen schon */
+      #pl .pl-einst #pl-einst-inhalt section { border-top: 0; border-bottom: 0; margin: 0; padding: 0; }
+      /* Kein Leerraum vor den Überschriften-Balken: oben direkt unter der Kopfzeile, dazwischen nur 6 px Luft zum Inhalt davor */
+      #pl .pl-einst .pl-inhalt { padding-top: 0; }
+      #pl .pl-einst #pl-einst-inhalt h3, #pl .pl-einst #pl-einst-inhalt h4 { margin-top: 6px; }
+      #pl .pl-einst #pl-einst-inhalt > :first-child > h3:first-child, #pl .pl-einst #pl-einst-inhalt > :first-child > h4:first-child, #pl .pl-einst #pl-einst-inhalt > h3:first-child, #pl .pl-einst #pl-einst-inhalt > h4:first-child { margin-top: 0; }
+      #pl .pl-einst #pl-einst-inhalt section > :last-child { margin-bottom: 0; }
+      #pl .pl-einst #pl-einst-inhalt hr { display: none; }
+      #pl .pl-hilfe details > :not(summary) { margin-top: 8px; }
       @media print { #pl { display: none; } }
     `;
   }
@@ -2892,6 +2912,7 @@ class PebsMedikamenteKarte extends HTMLElement {
   // bzw. Gruppe – Schlüssel wie bei PebsWeitergeben.knoepfe
   pebsReiter() { return this._tab; }
   pebsEinstellungenPlatz() { return PebsLeiste.platz(this); }
+  get pebsVersion() { return VERSION; } // steht rechts in der Kopfzeile des grünen und des blauen Bereichs
 
   _cz(...ids) { return PebsWeitergeben.claudeZahl(this, PebsWeitergeben.claudeAnzahl(this, HERKUNFT, ...ids)); }
 
@@ -3211,7 +3232,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zum Reiter, der gerade offen ist, und darunter „Allgemein“.`,
       `Den Reiter „Einstellungen“ gibt es nicht mehr: Das <b>Zahnrad</b> daneben öffnet die Einstellungen direkt unter der Zeile, der offene Reiter bleibt darunter stehen. Dort stehen auch die Schalter „Im Menü mitzählen“. Geändertes wird wie bisher sofort gespeichert.`,
       `Nur die beiden Zeichen öffnen. Der Bereich ist grün (Erklärungen) bzw. blau (Einstellungen) umrandet und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.`,
-      `Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite; offen steht an ihrem Ende „Zuklappen“.`,
+      `Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite; offen steht an ihrem Ende „Zuklappen“. Neu in 1.21.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.`,
       `Die Dexcom-Karte im Reiter „Sensoren“ hat weiter ihr eigenes Zahnrad und ihre eigenen Erklärungen.`,
     ]);
   }
@@ -4005,7 +4026,6 @@ class PebsMedikamenteKarte extends HTMLElement {
         `<b>Dexcom</b> (früher die Integration peBs Dexcom Sensorbestand): Postfach bzw. peBs Assistent für die Lieferungs-Mails, Sensorende aus der CGM-Integration, G6-Transmitter, Handy für Dexcom-Meldungen und die Seite „Dexcom“ stellst du unter Einstellungen › Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom ein. Solange die frühere Integration noch eingerichtet ist, wartet der Dexcom-Teil; entfernst du sie, übernimmt er sofort mit denselben Daten und Sensoren.`,
         `<b>Ansicht bleibt stehen (neu in 1.2):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.`,
       ])}
-      <div class="dezent version">peBs Medikamente ${esc(this._d.version || VERSION)} · Karte ${VERSION}</div>
     </div>`;
   }
 
