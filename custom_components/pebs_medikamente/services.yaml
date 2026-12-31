@@ -453,6 +453,10 @@ protokoll:
     person:
       selector:
         text:
+    verbrauch:
+      default: true
+      selector:
+        boolean:
 # ---------------- Dexcom-Teil (früher dexcom_bestand.<name>)
 dexcom_liste:
 

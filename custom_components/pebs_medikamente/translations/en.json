@@ -1089,8 +1089,8 @@
       }
     },
     "protokoll": {
-      "name": "Show intakes",
-      "description": "Stored intakes with scheduled and actual time and reason.",
+      "name": "Show intakes and consumption",
+      "description": "Stored intakes with scheduled and actual time and reason, plus consumption and changes of supplies.",
       "fields": {
         "tage": {
           "name": "Days",
@@ -1103,6 +1103,10 @@
         "person": {
           "name": "Person",
           "description": "Only this person (person.…)."
+        },
+        "verbrauch": {
+          "name": "With consumption",
+          "description": "Also show changes, daily amounts and sensor-based consumption (default: yes)."
         }
       }
     },

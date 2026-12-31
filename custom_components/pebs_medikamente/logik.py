@@ -76,6 +76,9 @@ RUECKGAENGIG_TAGE = 7
 REGEL_MAX_H = 24  # Abstandsregeln: höchstens so viele Stunden
 STATUS_EINNAHME = ("auto", "genommen", "nicht")
 HAND_ARTEN = ("zugang", "verbraucht", "korrektur", "wechsel", "scan", "rezept_hand")
+# ab 1.23.0: Buchungen, die im Verlauf als „Verbrauch“ stehen (Wechsel, Tagesmenge, Sensor-Verbrauch, von Hand)
+VERBRAUCH_ARTEN = ("wechsel", "taeglich", "sensor", "verbraucht")
+ZUGANG_ARTEN = ("zugang", "rezept", "rezept_hand", "scan")
 
 _ENTITY = re.compile(r"[a-z_]+\.[a-z0-9_]+")
 _PERSON = re.compile(r"person\.[a-z0-9_]+")
@@ -2050,9 +2053,54 @@ def protokoll(daten: dict[str, Any], *, tz: Any) -> list[dict[str, Any]]:
                     "z": b["um"]})
     for x in aus:
         a = daten["artikel"][x["artikel"]]
-        x.update(name=a.get("name") or "", person=a.get("person") or "", einheit=a.get("einheit") or "")
+        x.update(name=a.get("name") or "", person=a.get("person") or "", einheit=a.get("einheit") or "",
+                 typ="einnahme")
+    return protokoll_sortiert(aus, tz)
+
+
+def protokoll_sortiert(eintraege: list[dict[str, Any]], tz: Any) -> list[dict[str, Any]]:
+    """Neueste zuerst: nach Tag, darin nach Zeitpunkt."""
     null = datetime(1970, 1, 1, tzinfo=tz)
-    aus.sort(key=lambda x: (x["datum"], zeitpunkt(x["z"], tz) or null), reverse=True)
+    return sorted(eintraege, key=lambda x: (x["datum"], zeitpunkt(x["z"], tz) or null), reverse=True)
+
+
+def verbrauch_protokoll(daten: dict[str, Any], *, tz: Any) -> list[dict[str, Any]]:
+    """Verbrauch von Hilfsmitteln und Verbrauchsartikeln für den Verlauf (ab 1.23.0): Wechsel (Infusionsset,
+    Reservoir, Sensor), Tagesmengen (Teststreifen), Verbrauch aus einem Sensor (Insulin je Tag) und „Verbraucht“ von
+    Hand. „Eingenommen“ mit Uhrzeit (`um`) steht schon in `protokoll`. `wie` = Art der Buchung, `uhr` = ob die
+    Uhrzeit etwas aussagt (Wechsel, von Hand) – Tagesmengen und Sensor-Verbrauch gelten für den ganzen Tag."""
+    aus = []
+    for b in daten["buchungen"]:
+        a = daten["artikel"].get(b.get("artikel"))
+        if a is None or b.get("storniert") or b.get("art") not in VERBRAUCH_ARTEN or b.get("um"):
+            continue
+        if float(b.get("menge") or 0) >= 0:
+            continue
+        wie = b["art"]
+        z = b.get("wann") or b.get("z") or ""
+        zp = zeitpunkt(z, tz)
+        if zp is None:
+            continue
+        tag = b.get("tag") or ""
+        if not tag and wie == "sensor":  # gebucht wird nach Tagesende – gemeint ist der Tag davor
+            tag = (zp.date() - timedelta(days=1)).isoformat()
+        aus.append({"key": b["id"], "artikel": a["id"], "datum": tag or zp.date().isoformat(), "plan": "",
+                    "status": "verbrauch", "typ": "verbrauch", "wie": wie, "uhr": wie in ("wechsel", "verbraucht"),
+                    "um": iso(zp), "um_art": "", "menge": abs(float(b["menge"])), "grund": "",
+                    "text": b.get("text") or "", "auto": b.get("quelle") == "automatisch",
+                    "ohne": bool(b.get("ohne")), "z": z if not tag else f"{tag}T23:59:59",
+                    "name": a.get("name") or "", "person": a.get("person") or "", "einheit": a.get("einheit") or ""})
+    return protokoll_sortiert(aus, tz)
+
+
+def zugang_zuletzt(buchungen: list[dict[str, Any]]) -> dict[str, str]:
+    """Je Artikel: wann zuletzt Bestand dazukam (Zugang, Rezept, Packung) – für die Sortierung im Bestand."""
+    aus: dict[str, str] = {}
+    for b in buchungen:
+        if b.get("storniert") or b.get("art") not in ZUGANG_ARTEN or float(b.get("menge") or 0) <= 0:
+            continue
+        if (b.get("z") or "") > aus.get(b.get("artikel") or "", ""):
+            aus[b["artikel"]] = b["z"]
     return aus
 
 
@@ -2082,8 +2130,12 @@ def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
         daten["einnahmen"].pop(key, None)
     alt = jetzt - timedelta(days=BUCHUNGEN_TAGE)
     # Einnahmen nach Bedarf (mit Uhrzeit) bleiben so lange wie die laut Plan
-    lang = [b for b in daten["buchungen"] if b.get("um") and b["um"][:10] >= grenze]
-    kurz = [b for b in daten["buchungen"] if not b.get("um") and (zeitpunkt(b.get("z"), tz) or jetzt) >= alt][
+    # ab 1.23.0 ebenso der Verbrauch (Wechsel, Tagesmenge, Sensor): er steht im Verlauf neben den Einnahmen
+    def bleibt_lang(b: dict[str, Any]) -> bool:
+        return bool(b.get("um")) or (b.get("art") in VERBRAUCH_ARTEN and not b.get("storniert"))
+
+    lang = [b for b in daten["buchungen"] if bleibt_lang(b) and (b.get("um") or b.get("z") or "")[:10] >= grenze]
+    kurz = [b for b in daten["buchungen"] if not bleibt_lang(b) and (zeitpunkt(b.get("z"), tz) or jetzt) >= alt][
         -BUCHUNGEN_MAX:]
     behalten = {id(b) for b in lang + kurz}
     daten["buchungen"] = [b for b in daten["buchungen"] if id(b) in behalten]

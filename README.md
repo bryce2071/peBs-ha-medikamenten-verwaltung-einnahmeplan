@@ -227,6 +227,14 @@ verbrauch: {art: bedarf}
 
 MIT
 
+## Neu in 1.23
+
+- **Verlauf › Einnahmen & Verbrauch:** Neben den Einnahmen steht jetzt auch der Verbrauch der Verbrauchsartikel – Wechsel
+  (Infusionsset, Reservoir, Sensor) mit Uhrzeit, Insulin je Tag (aus dem Sensor), Tagesmengen, „Verbraucht“ von Hand und
+  gesetzte Dexcom-Sensoren. Filter „Alles / Einnahmen / Verbrauch & Wechsel“. Der Verbrauch bleibt rund 3 Jahre gespeichert.
+- **Bestand:** Suchfeld und Sortierung innerhalb der Gruppen – „Reicht bis“ (Vorgabe: oben steht, was als Nächstes ausgeht),
+  „Name A bis Z“, „Neu angelegt zuerst“, „Zuletzt Bestand hinzugefügt“.
+
 ## Haftungsausschluss
 
 Privates Hobbyprojekt – kostenlos und ohne Gewähr. Die Nutzung erfolgt auf eigene Gefahr; prüfe Ergebnisse und

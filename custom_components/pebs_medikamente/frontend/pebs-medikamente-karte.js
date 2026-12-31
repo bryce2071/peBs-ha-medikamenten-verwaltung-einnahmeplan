@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.22.0";
+const VERSION = "1.23.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -90,6 +90,22 @@ function planAendern(plan, i, gruppe, zeit, dazu = false) {
 const MAX_BILD = 2400;
 const GRUND_NEU = "+neu"; // Auswahl „Neuer Grund …“
 const PROTOKOLL_TAGE = [[7, "7 Tage"], [30, "30 Tage"], [90, "90 Tage"], [365, "1 Jahr"], [1100, "alle"]];
+/* Verlauf › Einnahmen & Verbrauch (ab 1.23): was gezeigt wird, und wie eine Verbrauchszeile links heißt. */
+const PROTOKOLL_ART = [["alle", "Alles", "mdi:format-list-bulleted"], ["einnahme", "Einnahmen", "mdi:pill"], ["verbrauch", "Verbrauch & Wechsel", "mdi:swap-horizontal"]];
+const VERBRAUCH_WIE = { wechsel: "Wechsel", taeglich: "Tagesmenge", sensor: "Verbrauch am Tag", verbraucht: "Verbraucht", dexcom_sensor: "Sensor gesetzt", dexcom_transmitter: "Transmitter gestartet" };
+/* Bestand sortieren (ab 1.23) – innerhalb der Gruppen. Erste Zeile = Vorgabe: was als Nächstes ausgeht, steht oben. */
+const BESTAND_SORT = [["reicht", "Reicht bis – was zuerst ausgeht"], ["az", "Name A bis Z"], ["neu", "Neu angelegt zuerst"], ["zugang", "Zuletzt Bestand hinzugefügt"]];
+const bestandSortiert = (liste, art) => {
+  const name = (x, y) => String(x.name).localeCompare(String(y.name), "de", { sensitivity: "base", numeric: true });
+  const reicht = (a) => (a.ohne_bestand || a.pausiert ? "9" : a.stand === "leer" ? "0" : a.reicht_bis ? `1${String(a.reicht_bis).slice(0, 10)}` : "8");
+  const f = {
+    reicht: (x, y) => reicht(x).localeCompare(reicht(y)) || name(x, y),
+    az: name,
+    neu: (x, y) => (y.nr || 0) - (x.nr || 0),
+    zugang: (x, y) => String(y.zugang_zuletzt || "").localeCompare(String(x.zugang_zuletzt || "")) || name(x, y),
+  }[art] || name;
+  return liste.slice().sort(f);
+};
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const zahlText = (x) => (x === null || x === undefined || x === "" || Number.isNaN(Number(x)) ? "" : Number(x).toLocaleString("de-DE", { maximumFractionDigits: 2 }));
@@ -2903,7 +2919,10 @@ class PebsMedikamenteKarte extends HTMLElement {
     this._zeitForm = null; // „Genommen um …“ {k: Schlüssel oder Gruppe, keys, zeit}
     this._gruppeAuf = new Set(); // schon beantwortete Gruppen, die gerade gemeinsam geändert werden
     this._verlaufArt = "bestand"; // Verlauf: bestand | einnahmen
-    this._prot = { tage: 30, daten: null, fehler: "" }; // Verlauf › Einnahmen
+    this._prot = { tage: 30, daten: null, fehler: "" }; // Verlauf › Einnahmen & Verbrauch
+    this._protArt = "alle"; // alle | einnahme | verbrauch (ab 1.23)
+    this._bSuche = ""; // Bestand: Suche (ab 1.23)
+    this._bSort = "reicht"; // Bestand: Sortierung in den Gruppen (BESTAND_SORT)
     this._planForm = null; // offene Uhrzeit im Einnahmeplan {id, i, dazu, zeit}
     this._urlaubForm = null; // Urlaubszeiten {id, person, laeuft, von, art: bis|tage, bis, tage, zeiten, schlaf}
     this._meldungText = null;
@@ -3680,11 +3699,22 @@ class PebsMedikamenteKarte extends HTMLElement {
   // ------------------------------------------------------------------ Reiter „Bestand“
 
   _bestandHtml() {
-    const artikel = this._artikel().filter((a) => this._personPasst(a.person));
     let html = this._personenHtml();
     if (!this._artikel().length) {
       return html + `<div class="leer"><ha-icon icon="mdi:pill"></ha-icon><div>Noch keine Artikel.</div><button class="knopf" data-aktion="neu"><ha-icon icon="mdi:plus"></ha-icon>Ersten Artikel anlegen</button></div>` + this._bestandHilfe();
     }
+    const sort = `<div class="b-leiste"><input class="feld suche" type="search" placeholder="Suchen (Name, Kategorie, PZN)" data-feld="bsuche" value="${esc(this._bSuche)}"><label class="b-sort" title="Reihenfolge innerhalb der Gruppen"><ha-icon icon="mdi:sort"></ha-icon><select class="feld" data-feld="bsort">${BESTAND_SORT.map(([k, t]) => `<option value="${k}"${this._bSort === k ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>`;
+    return `${html}${sort}<div class="bestand-liste">${this._bestandListe()}</div>${this._bestandHilfe()}`;
+  }
+
+  /* Liste des Reiters Bestand: je Person die Gruppen, darin sortiert (BESTAND_SORT) und nach der Suche gefiltert.
+     Bei einer Suche sind die Gruppen mit Treffern offen. */
+  _bestandListe() {
+    const s = norm(this._bSuche);
+    const passt = (a) => !s || norm(`${a.name} ${a.kategorie} ${a.zweck || ""} ${a.wirkstoff || ""} ${a.grund || ""} ${[].concat(a.pzn || []).join(" ")} ${[].concat(a.ean || []).join(" ")}`).includes(s);
+    const artikel = this._artikel().filter((a) => this._personPasst(a.person) && passt(a));
+    if (!artikel.length) return `<div class="leer klein">Keine Artikel${s ? " zur Suche" : ""}.</div>`;
+    let html = "";
     const gruppen = new Map();
     for (const a of artikel) {
       const k = a.person || "-";
@@ -3694,19 +3724,19 @@ class PebsMedikamenteKarte extends HTMLElement {
     for (const [k, liste] of gruppen) {
       if (gruppen.size > 1 || k !== "-") html += `<h4><ha-icon icon="mdi:account"></ha-icon>${esc(this._personName(k) || "Ohne Person")}</h4>`;
       for (const art of ["bestand-med", "bestand-hilf", "bestand-pause"]) {
-        const teil = liste.filter((a) => bestandBlock(a) === art);
-        if (teil.length) html += this._blockHtml(art, k, teil, teil.map((a) => this._artikelHtml(a)).join(""));
+        const teil = bestandSortiert(liste.filter((a) => bestandBlock(a) === art), this._bSort);
+        if (teil.length) html += this._blockHtml(art, k, teil, teil.map((a) => this._artikelHtml(a)).join(""), !!s);
       }
     }
-    return html + this._bestandHilfe();
+    return html;
   }
 
   /* Zuklappbare Gruppe: Zahl der Artikel, zugeklappt auch, wie viele nachzubestellen sind, und „Als Standard“. */
-  _blockHtml(art, person, liste, inhalt) {
+  _blockHtml(art, person, liste, inhalt, suche = false) {
     const [titel, icon] = BLOECKE[art];
     const wahl = this._bloecke.get(`${art}:${person}`);
     const standard = this._blockOffenStandard(art);
-    const offen = (wahl ?? standard) || (art.startsWith("bestand") && liste.some((a) => a.id === this._auf));
+    const offen = suche || (wahl ?? standard) || (art.startsWith("bestand") && liste.some((a) => a.id === this._auf));
     const warn = liste.filter((a) => !a.pausiert && !a.bestellt && ["nachbestellen", "knapp", "leer"].includes(a.stand));
     const chip = !offen && warn.length ? `<span class="chip ${warn.some((a) => a.stand !== "nachbestellen") ? "muss" : "sollte"}">${warn.length} nachbestellen</span>` : "";
     const merken = wahl !== undefined && wahl !== standard ? `<button class="link p-merken" data-aktion="block-standard" data-block="${art}" data-wert="${wahl ? 1 : 0}" title="„${esc(titel)}“ beim Öffnen immer ${wahl ? "aufgeklappt" : "zugeklappt"} zeigen"><ha-icon icon="mdi:pin-outline"></ha-icon>Als Standard</button>` : "";
@@ -3727,6 +3757,7 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _bestandHilfe() {
     return this._hilfe("bestand", "So funktioniert's", [
+      "<b>Suchen und Sortieren (neu in 1.23):</b> Über der Liste steht ein <b>Suchfeld</b> – es findet nach Name, Kategorie, Zweck und PZN/EAN; beim Suchen klappen die Gruppen mit Treffern von selbst auf. Daneben wählst du die <b>Reihenfolge</b> innerhalb der Gruppen (Medikamente, Hilfsmittel &amp; Zubehör, Pausiert – die Gruppen selbst bleiben): <b>Reicht bis</b> ist die Vorgabe – oben steht, was als Nächstes ausgeht (Leeres ganz oben), also das, was du als Nächstes bestellen müsstest; Artikel ohne Reichweite (Verbrauch unbekannt, nicht bestandsgeführt) stehen unten. <b>Name A bis Z</b>, <b>Neu angelegt zuerst</b> (der zuletzt neu erfasste Artikel oben) und <b>Zuletzt Bestand hinzugefügt</b> (letzter Zugang, eingelöstes Rezept oder gescannte Packung oben; Artikel ohne Zugang unten). Die Wahl gilt, solange die Seite offen ist – beim nächsten Öffnen steht wieder „Reicht bis“.",
       "<b>Packungen und Flaschen statt Milliliter (neu in 1.22):</b> Besteht eine Packung aus mehreren Teilen – zum Beispiel 5 Flaschen zu je 10 ml –, trägst du das einmal unter „Bearbeiten“ bei <b>Packung besteht aus</b> ein: Anzahl, Name (Flaschen, Ampullen, Pens, Patronen …) und Inhalt je Teil. Die Packungsgröße rechnet die Karte daraus selbst aus (5 × 10 ml = 50 ml). Danach fragen <b>+ Zugang</b> und <b>Gezählt</b> nach <b>Packungen</b> und <b>Flaschen</b> statt nach Millilitern: 3 Packungen sind 15 Flaschen und damit 150 ml. Du kannst beides mischen (2 Packungen + 3 Flaschen) und für eine angebrochene Flasche den Rest in ml dazuschreiben; unter den Feldern steht sofort, was daraus wird. Der Bestand selbst bleibt in ml, und abgebucht wird weiter in ml – unter der Zahl steht zusätzlich, wie viele Flaschen das sind. Anzahl je Packung und Inhalt je Flasche lassen sich unter „Bearbeiten“ jederzeit ändern; der Bestand in ml bleibt dabei unverändert, nur die Umrechnung ist neu. Felder leeren = wieder ohne Unterteilung.",
       "<b>Nicht bestandsgeführt (neu in 1.20):</b> Für Artikel, die du in der Liste haben willst, ohne ihren Bestand zu zählen. Artikel aufklappen und <b>Nicht bestandsgeführt</b> antippen – oder unter „Bearbeiten“ den Haken „Nicht bestandsgeführt“ setzen (geht auch gleich beim Anlegen). Dann zeigt der Artikel keine Zahl mehr, es gibt kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, und er taucht nie unter „Nachbestellen“ auf – auch nicht als Meldung aufs Handy und nicht in der orangen Zahl. Einnahmeplan, Erinnerungen, „Genommen“ und „Gewechselt“ laufen ganz normal weiter; „Eingenommen“ hält eine Einnahme als Vermerk fest. Eingelöste Rezepte und Packungsfotos werden für so einen Artikel nicht gebucht. <b>Bestand wieder führen</b> (oder Haken raus) stellt alles zurück: Der Bestand von vorher ist noch da, für die Zeit dazwischen wird nichts nachgebucht – am besten einmal „Gezählt“ antippen und die echte Zahl eintragen.",
       "<b>Volle Breite (neu in 1.19):</b> Die Karte nutzt immer die ganze Breite des Fensters – am Handy, am Tablet und am Rechner. Sie ist nicht mehr auf eine feste Breite begrenzt und steht nicht mehr schmal in der Mitte.",
@@ -3980,12 +4011,13 @@ class PebsMedikamenteKarte extends HTMLElement {
 
   _verlaufHtml() {
     const ein = this._verlaufArt === "einnahmen";
-    const wahl = [["bestand", "Bestand", "mdi:package-variant"], ["einnahmen", "Einnahmen", "mdi:pill"]]
+    const wahl = [["bestand", "Bestand", "mdi:package-variant"], ["einnahmen", "Einnahmen & Verbrauch", "mdi:pill"]]
       .map(([k, t, i]) => `<button class="${this._verlaufArt === k ? "an" : ""}" data-aktion="verlauf-art" data-wert="${k}"><ha-icon icon="${i}"></ha-icon>${t}</button>`).join("");
-    const zeitraum = ein ? `<div class="personen">${PROTOKOLL_TAGE.map(([t, x]) => `<button class="chip person-chip${this._prot.tage === t ? " an" : ""}" data-aktion="prot-tage" data-wert="${t}">${x}</button>`).join("")}</div>` : "";
-    return `${this._personenHtml()}<div class="p-wahl">${wahl}</div>${zeitraum}<input class="feld suche" type="search" placeholder="${ein ? "Suchen (Name, Grund)" : "Suchen (Name, Art, Text)"}" data-feld="suche" value="${esc(this._suche)}">
+    const zeitraum = ein ? `<div class="personen">${PROTOKOLL_ART.map(([k, x, i]) => `<button class="chip person-chip${this._protArt === k ? " an" : ""}" data-aktion="prot-art" data-wert="${k}"><ha-icon icon="${i}"></ha-icon>${x}</button>`).join("")}</div><div class="personen">${PROTOKOLL_TAGE.map(([t, x]) => `<button class="chip person-chip${this._prot.tage === t ? " an" : ""}" data-aktion="prot-tage" data-wert="${t}">${x}</button>`).join("")}</div>` : "";
+    return `${this._personenHtml()}<div class="p-wahl">${wahl}</div>${zeitraum}<input class="feld suche" type="search" placeholder="${ein ? "Suchen (Name, Grund, Wechsel …)" : "Suchen (Name, Art, Text)"}" data-feld="suche" value="${esc(this._suche)}">
       <div class="buchungen verlauf-liste">${this._verlaufListe()}</div>`
       + this._hilfe("verlauf", "So funktioniert's", [
+        `<b>Einnahmen &amp; Verbrauch (neu in 1.23):</b> Hier steht jetzt alles zusammen, Tag für Tag: die Einnahmen der Medikamente und der Verbrauch der Verbrauchsartikel – wann ein <b>Infusionsset</b>, Reservoir oder Sensor <b>gewechselt</b> wurde (mit Uhrzeit), wie viel <b>Insulin</b> an einem Tag gebraucht wurde (aus dem Sensor), die Tagesmengen (z. B. Teststreifen), was du von Hand als „Verbraucht“ eingetragen hast und wann ein <b>Dexcom-Sensor gesetzt</b> oder ein Transmitter gestartet wurde. Mit <b>Alles / Einnahmen / Verbrauch &amp; Wechsel</b> grenzt du ein, darunter mit dem Zeitraum; die Suche findet auch „Wechsel“ oder „Sensor“. Ein automatischer Wechsel „laut Plan“ ist nur angenommen – „Gewechselt“ im Reiter „Heute“ trägt die echte Uhrzeit ein. Der Verbrauch bleibt ab jetzt wie die Einnahmen rund 3 Jahre gespeichert (bisher 400 Tage). Nicht bestandsgeführte Artikel haben hier nur Wechsel von Hand mit Bestand und „Eingenommen“ – für sie wird nichts abgebucht, also gibt es auch keinen Verbrauch.`,
         `<b>Einnahmen (neu in 1.9):</b> je Tag, was wann genommen wurde – geplante und tatsächliche Uhrzeit. „laut Plan“ heißt: bestätigt ohne eigene Uhrzeit; „nicht bestätigt“ gilt als genommen. Oben stehen die Zeiträume mit <b>Grund</b>, z. B. von wann bis wann du ein Antibiotikum wogegen genommen hast. Gespeichert werden rund 3 Jahre; entfernst du einen Artikel, sind auch seine Einnahmen weg – „Pausieren“ behält sie.`,
         `<b>Bestand:</b> Jede Änderung am Bestand – Einnahmen, Zugänge, Rezepte, Tagesmengen, Wechsel, Korrekturen –, neueste zuerst; rechts die Menge und der Bestand danach.`,
         `Buchungen von Hand (Zugang, Verbraucht, Gezählt, Wechsel, Rezept) lassen sich 7 Tage lang mit „rückgängig“ zurücknehmen. Einnahmen änderst du im Reiter „Heute“ (genommen / nicht genommen).`,
@@ -4006,19 +4038,21 @@ class PebsMedikamenteKarte extends HTMLElement {
     const { daten, fehler } = this._prot;
     if (fehler) return `<div class="meldung fehler">${esc(fehler)}</div>`;
     if (!daten) return `<div class="leer klein">Wird geladen …</div>`;
-    const passt = (x) => this._personPasst(x.person) && (!s || norm(`${x.name} ${x.grund}`).includes(s));
+    const art = this._protArt;
+    const passt = (x) => this._personPasst(x.person) && (!s || norm(`${x.name} ${x.grund} ${VERBRAUCH_WIE[x.wie] || ""} ${x.text || ""}`).includes(s));
     const person = (x) => (this._person === "alle" && x.person ? ` · ${esc(this._personName(x.person))}` : "");
-    const anlaesse = (daten.anlaesse || []).filter(passt);
-    const liste = (daten.eintraege || []).filter(passt);
+    const anlaesse = art === "verbrauch" ? [] : (daten.anlaesse || []).filter(passt);
+    const liste = (daten.eintraege || []).filter((x) => (art === "alle" || (x.typ || "einnahme") === art) && passt(x));
     let html = "";
     if (anlaesse.length) {
       html += `<div class="unterkopf">Mit Grund eingenommen</div>${anlaesse.slice(0, 30).map((x) => `<div class="buchung anlass"><div class="b-text"><b>${esc(x.grund)}</b> · ${esc(x.name)}${person(x)}</div><div class="b-menge">${esc(this._tagText(x.von))}${x.bis === x.von ? "" : ` – ${esc(this._tagText(x.bis))}`}<small>${x.anzahl} Einnahme${x.anzahl === 1 ? "" : "n"}</small></div></div>`).join("")}`;
     }
-    if (!liste.length) return `${html}<div class="leer klein">Keine Einnahmen${s ? " zur Suche" : ""} in diesem Zeitraum.</div>`;
+    if (!liste.length) return `${html}<div class="leer klein">${art === "verbrauch" ? "Kein Verbrauch und kein Wechsel" : art === "einnahme" ? "Keine Einnahmen" : "Keine Einträge"}${s ? " zur Suche" : ""} in diesem Zeitraum.</div>`;
     const max = 600;
     let tag = "";
     for (const x of liste.slice(0, max)) {
       if (x.datum !== tag) { tag = x.datum; html += `<div class="unterkopf">${esc(this._tagText(tag))}</div>`; }
+      if (x.typ === "verbrauch") { html += this._verbrauchZeile(x, person(x)); continue; }
       const zeit = x.status === "nicht" ? `<span class="rot">nicht genommen</span>`
         : x.status === "auto" ? "nicht bestätigt"
           : x.um_art === "zeit" ? `<span class="gruen">${esc(this._umText(x.um, x.datum))}</span>` : `<span class="gruen">laut Plan</span>`;
@@ -4026,6 +4060,14 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     if (liste.length > max || daten.gekuerzt) html += `<div class="dezent">Gezeigt sind die neuesten ${Math.min(max, liste.length)} – über die Suche lässt sich eingrenzen.</div>`;
     return html;
+  }
+
+  /* Verbrauch und Wechsel im Verlauf (ab 1.23): links die Art, rechts die Uhrzeit – nur wo sie etwas aussagt. */
+  _verbrauchZeile(x, person) {
+    const dex = String(x.wie).startsWith("dexcom");
+    const zeit = !x.uhr ? `<span class="dezent">ganzer Tag</span>` : x.auto ? `${esc(this._umText(x.um, x.datum))}<small>laut Plan</small>` : `<span class="gruen">${esc(this._umText(x.um, x.datum))}</span>`;
+    const menge = dex ? "" : ` · ${esc(mengeText(x.menge, x.einheit))}`;
+    return `<div class="buchung ein verbrauch"><div class="b-zeit"><ha-icon icon="${dex ? "mdi:access-point" : x.wie === "wechsel" ? "mdi:swap-horizontal" : "mdi:chart-timeline-variant"}"></ha-icon>${esc(VERBRAUCH_WIE[x.wie] || "Verbrauch")}</div><div class="b-text"><b>${esc(x.name)}</b>${menge}${person}${x.ohne ? " · ohne Bestand" : ""}</div><div class="b-menge">${zeit}</div></div>`;
   }
 
   /* Tag immer mit Datum (und Jahr, wenn es nicht das laufende ist) */
@@ -4316,6 +4358,13 @@ class PebsMedikamenteKarte extends HTMLElement {
       if (this._edit?.plan[Number(i)]) this._edit.plan[Number(i)][k] = wert;
       return;
     }
+    if (f === "bsuche") {
+      this._bSuche = wert;
+      const liste = this.shadowRoot.querySelector(".bestand-liste");
+      if (liste) liste.innerHTML = this._bestandListe();
+      return;
+    }
+    if (f === "bsort") { if (change) { this._bSort = wert; this._render(); } return; }
     if (f === "suche") {
       this._suche = wert;
       const liste = this.shadowRoot.querySelector(".verlauf-liste");
@@ -4646,6 +4695,10 @@ class PebsMedikamenteKarte extends HTMLElement {
         this._render();
         if (this._verlaufArt === "einnahmen") await this._protLaden();
         return;
+      case "prot-art":
+        this._protArt = el.dataset.wert;
+        this._render();
+        return;
       case "prot-tage":
         this._prot = { ...this._prot, tage: Number(el.dataset.wert) };
         this._render();
@@ -4834,6 +4887,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       .feld { box-sizing: border-box; border: 1px solid var(--rand); border-radius: 10px; padding: 7px 10px; background: var(--card-background-color, transparent); color: var(--ink); font: inherit; font-size: 13px; min-width: 0; }
       .feld.kurz, .kurz { width: 90px; } .mini-feld { width: 70px; } .zeit-feld { width: 110px; } select.feld { max-width: 100%; }
       .suche { width: 100%; margin: 4px 0 8px; }
+      .b-leiste { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; } .b-leiste .suche { flex: 1 1 200px; width: auto; margin: 0; }
+      .b-sort { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; color: var(--ink2); } .b-sort ha-icon { --mdc-icon-size: 20px; } .b-sort select { max-width: 100%; }
+      .buchung.verbrauch .b-zeit { display: inline-flex; align-items: center; gap: 4px; } .buchung.verbrauch .b-zeit ha-icon { --mdc-icon-size: 15px; } .person-chip ha-icon { --mdc-icon-size: 15px; margin-right: 3px; }
       .einheit { font-size: 12px; color: var(--ink2); }
       .schalter { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; cursor: pointer; }
       .g-zahl { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0; flex: none; background: var(--accent-color, #ff9800); color: var(--text-accent-color, #fff); }

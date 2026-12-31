@@ -508,7 +508,7 @@ class Medikamente:
             wert = st.state if st is not None else None
             L.sensor_merken(a, wert, jetzt)  # nur im Speicher – nach einem Neustart liest der Takt neu
             for tag, menge in L.sensor_abschliessen(a, wert, jetzt):
-                self._buchen(a, -menge, "sensor", jetzt=jetzt, quelle="automatisch",
+                self._buchen(a, -menge, "sensor", jetzt=jetzt, quelle="automatisch", tag=L.datum_iso(tag),
                              text=f"Verbrauch {L.datum_text(tag)} laut {v.get('entity')}")
                 geaendert = True
         return geaendert
@@ -725,7 +725,7 @@ class Medikamente:
             a["letzter_wechsel"] = L.iso(zp)
             return "Wechsel bestätigt – der Bestand war schon abgebucht."
         self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle=quelle, vorher=vorher,
-                     text=f"Gewechselt {zp:%d.%m. %H:%M}")
+                     wann=L.iso(zp), text=f"Gewechselt {zp:%d.%m. %H:%M}")
         a["letzter_wechsel"] = L.iso(zp)
         return "Gewechselt – abgebucht."
 
@@ -1642,6 +1642,9 @@ class Medikamente:
         jetzt = dt_util.now()
         tage = int(L.zahl(p.get("tage"), minimum=1, maximum=L.EINNAHMEN_TAGE) or 30)
         alle = L.protokoll(self.daten, tz=jetzt.tzinfo)
+        if p.get("verbrauch", True):  # ab 1.23.0: Verbrauch und Wechsel stehen mit im Verlauf
+            alle = L.protokoll_sortiert(alle + L.verbrauch_protokoll(self.daten, tz=jetzt.tzinfo)
+                                        + self._dexcom_verlauf(jetzt), jetzt.tzinfo)
         if p.get("artikel"):
             alle = [x for x in alle if x["artikel"] == str(p["artikel"])]
         if p.get("person"):
@@ -1649,7 +1652,33 @@ class Medikamente:
         ab = (jetzt - timedelta(days=tage - 1)).date().isoformat()
         liste = [x for x in alle if x["datum"] >= ab]
         return {"ok": True, "eintraege": liste[:L.PROTOKOLL_MAX], "gekuerzt": len(liste) > L.PROTOKOLL_MAX,
-                "anlaesse": L.anlaesse(alle)[:200]}
+                "anlaesse": L.anlaesse(alle)[:200]}  # Verbrauch hat keinen Grund
+
+    def _dexcom_verlauf(self, jetzt: datetime) -> list[dict[str, Any]]:
+        """Gesetzte Dexcom-Sensoren und gestartete Transmitter für den Verlauf (ab 1.23.0). Sie stehen im Dexcom-Teil,
+        nicht in den Buchungen – der verknüpfte Artikel (Bestand aus sensor.dexcom_bestand) wird nie gebucht."""
+        kern = self.dexcom.kern if self.dexcom is not None else None
+        if kern is None:
+            return []
+        tz = jetzt.tzinfo
+        a = next((x for x in self.daten["artikel"].values() if x.get("bestand_entity") == "sensor.dexcom_bestand"), None)
+        aus = []
+        for art, liste, feld in (("dexcom_sensor", kern.daten.get("sensoren") or [], "gesetzt"),
+                                 ("dexcom_transmitter", kern.daten.get("transmitter") or [], "gestartet")):
+            for s in liste:
+                zp = L.zeitpunkt(s.get(feld), tz)
+                if zp is None or zp > jetzt:
+                    continue
+                zp = zp.astimezone(tz) if tz is not None else zp
+                name = f"Dexcom {s.get('modell') or ''}".strip() + ("-Sensor" if art == "dexcom_sensor" else "")
+                if art == "dexcom_transmitter":
+                    name = "Dexcom-Transmitter"
+                aus.append({"key": f"dx:{s.get('id')}", "artikel": a["id"] if a else "", "datum": zp.date().isoformat(),
+                            "plan": "", "status": "verbrauch", "typ": "verbrauch", "wie": art, "uhr": True,
+                            "um": L.iso(zp), "um_art": "", "menge": 1, "grund": "", "text": "", "auto": False,
+                            "ohne": False, "z": L.iso(zp), "name": name, "person": (a or {}).get("person") or "",
+                            "einheit": "Sensoren" if art == "dexcom_sensor" else "Stück"})
+        return aus
 
     # ------------------------------------------------------------ Anzeige
 
@@ -1696,6 +1725,11 @@ class Medikamente:
         d = self.daten
         artikel = [self.anzeige(a, jetzt) for a in self._sortiert()]
         namen = {a["id"]: a for a in d["artikel"].values()}
+        # ab 1.23.0, für die Sortierung im Bestand: Reihenfolge des Anlegens und letzter Zugang
+        nr = {k: i for i, k in enumerate(d["artikel"])}
+        zugang = L.zugang_zuletzt(d["buchungen"])
+        for x in artikel:
+            x.update(nr=nr.get(x["id"], 0), zugang_zuletzt=zugang.get(x["id"], ""))
         heute = self._heute(jetzt)
         enden = {a["id"]: self._zustand_zeit((a.get("verbrauch") or {}).get("ende_entity") or "")
                  for a in d["artikel"].values() if (a.get("verbrauch") or {}).get("art") == "intervall"}

@@ -1089,8 +1089,8 @@
       }
     },
     "protokoll": {
-      "name": "Einnahmen anzeigen",
-      "description": "Gespeicherte Einnahmen mit geplanter und tatsächlicher Uhrzeit und Grund.",
+      "name": "Einnahmen und Verbrauch anzeigen",
+      "description": "Gespeicherte Einnahmen mit geplanter und tatsächlicher Uhrzeit und Grund, dazu Verbrauch und Wechsel der Verbrauchsartikel.",
       "fields": {
         "tage": {
           "name": "Tage",
@@ -1103,6 +1103,10 @@
         "person": {
           "name": "Person",
           "description": "Nur diese Person (person.…)."
+        },
+        "verbrauch": {
+          "name": "Mit Verbrauch",
+          "description": "Auch Wechsel, Tagesmengen und Verbrauch aus einem Sensor zeigen (Vorgabe: ja)."
         }
       }
     },

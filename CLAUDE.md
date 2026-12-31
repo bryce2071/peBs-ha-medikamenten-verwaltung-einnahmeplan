@@ -375,3 +375,34 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
 - Aufklappbare Zeilen im grünen und blauen Bereich hinterlegt (`--pl-zeile` grau, `--pl-zeile-offen` hellgrün/hellblau, oben und „Zuklappen“ unten) und schmaler.
 - Im blauen Bereich keine Trennlinien (`section`, `hr`) und kein Leerraum vor den Überschriften-Balken.
 - Versionsnummer rechts in der Kopfzeile: Getter `pebsVersion` der Karte (oder `version` an `PebsLeiste.zeichnen`); eigene Versionszeilen in Erklärungen/Einstellungen entfernt.
+
+## Verlauf „Einnahmen & Verbrauch“ und Sortieren im Bestand (ab 1.23.0)
+
+- Wunsch des Nutzers (31.12.2026): Der Verlauf soll nicht nur die Einnahmen der Medikamente zeigen, sondern auch die
+  Verbrauchsartikel – wann Insulin gebraucht, ein Infusionsset oder ein Sensor gewechselt wurde –, gern zusammen. Im Reiter
+  „Bestand“ eine Suche und Sortierungen innerhalb der Gruppen: A–Z, neu angelegt, zuletzt Bestand hinzugefügt und – als
+  Vorgabe und am wichtigsten – nach „reicht bis“ (oben steht, was als Nächstes ausgeht).
+- Verlauf: Der zweite Umschalter heißt „Einnahmen & Verbrauch“ (`_verlaufArt` bleibt `einnahmen`). Dienst `protokoll`
+  liefert Einnahmen (`typ: einnahme`, `logik.protokoll`) und Verbrauch (`typ: verbrauch`) gemischt, neueste zuerst
+  (`protokoll_sortiert`); `verbrauch: false` gibt nur die Einnahmen. Verbrauch kommt aus
+  - `logik.verbrauch_protokoll`: Buchungen der Arten `VERBRAUCH_ARTEN` (wechsel, taeglich, sensor, verbraucht ohne `um`),
+    nicht storniert. `wie` = Art, `uhr` = Uhrzeit sagt etwas aus (Wechsel, von Hand), `auto` = automatisch („laut Plan“).
+    Sensor-Verbrauch (Insulin) gilt für `b["tag"]` (neu an der Buchung); ältere Buchungen ohne `tag`: Tag vor der Buchung.
+    Wechsel von Hand hat `b["wann"]` (die angegebene Zeit; `z` bleibt der Zeitpunkt des Buchens). `um` nicht dafür nehmen –
+    `um` heißt „Eingenommen mit Uhrzeit“ und steht bei den Einnahmen.
+  - `kern._dexcom_verlauf`: gesetzte Dexcom-Sensoren (`gesetzt`) und gestartete Transmitter (`gestartet`) aus dem
+    Dexcom-Teil – der verknüpfte Artikel wird nie gebucht. Person = die des Artikels mit `bestand_entity`
+    `sensor.dexcom_bestand`.
+  - Nicht bestandsgeführte Artikel und Artikel mit `bestand_entity` buchen nichts, also steht dort kein Verbrauch.
+- `aufraeumen`: Verbrauchsbuchungen bleiben wie Einnahmen `EINNAHMEN_TAGE` (vorher `BUCHUNGEN_TAGE`).
+- Karte: `PROTOKOLL_ART` (Alles / Einnahmen / Verbrauch & Wechsel, `_protArt`, Aktion `prot-art`), `VERBRAUCH_WIE`,
+  `_verbrauchZeile`. Die Suche findet auch die Art („Wechsel“, „Sensor“).
+- Bestand: `_bestandHtml` zeichnet Suchfeld (`data-feld="bsuche"`, `_bSuche`) und Sortierung (`data-feld="bsort"`,
+  `_bSort`, `BESTAND_SORT`, `bestandSortiert`) über `.bestand-liste`; `_bestandListe` wird beim Tippen allein neu
+  gesetzt (Feld behält den Fokus). Bei einer Suche sind Gruppen mit Treffern offen (`_blockHtml(…, suche)`).
+  Sortiert wird nur innerhalb der Gruppen. „Reicht bis“: leer zuerst, dann nach `reicht_bis`, ohne Reichweite unten,
+  nicht bestandsgeführt/pausiert zuletzt. Die Wahl gilt nur für die Sitzung – Vorgabe bleibt „Reicht bis“ (so gewollt).
+  Dafür liefert `ergebnis()` je Artikel `nr` (Reihenfolge des Anlegens = Reihenfolge in `daten["artikel"]`) und
+  `zugang_zuletzt` (`logik.zugang_zuletzt`: letzte Buchung der `ZUGANG_ARTEN` mit Plus).
+- Erklärt zugeklappt in „So funktioniert's“ der Reiter Bestand und Verlauf. Tests: `tests/test_verlauf.py`. Geprüft am
+  31.12.2026 im Test-Browser (echtes Chrome, erfundene Daten): alle vier Sortierungen, Suche, die drei Filter im Verlauf.
