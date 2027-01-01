@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.30.0";
+const DXK_VERSION = "1.30.1";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -435,7 +435,7 @@ export function hilfeHtml(m, key, titel, punkte, nachsatz = "") {
 export function hilfeAllgemeinHtml(m) {
   const assistent = ((m.daten && m.daten.gmail) || {}).quelle === "assistent";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
-    "<b>Entscheiden im Persönlichen Assistenten (neu in 1.30):</b> Kommt eine DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail, steht die Frage „Was war in der Sendung?“ jetzt im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ („Dexcom: Was war in der Sendung?“): <b>Inhalt eintragen …</b> fragt nach Art, Anzahl und Modell, <b>Zählt nicht</b> blendet die Sendung aus. Hier hat die Sendung den Knopf <b>Im Berater entscheiden</b>, und „Lieferung ist da“ springt bei einer unklaren Sendung ebenfalls direkt dorthin. „Korrigieren“ bleibt für alles Weitere (Zustellung, Notiz, Zeitraum). Ohne den Assistenten (oder mit einer Fassung vor 1.114) bleibt alles wie bisher.",
+    "<b>Entscheiden im Persönlichen Assistenten (neu in 1.30):</b> Kommt eine DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail, steht die Frage „Was war in der Sendung?“ jetzt im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ („Dexcom: Was war in der Sendung?“): <b>Inhalt eintragen …</b> fragt nach Art, Anzahl und Modell, <b>Zählt nicht</b> blendet die Sendung aus. Gefragt wird nur nach Sendungen der letzten 60 Tage (neu in 1.30.1) – ältere ändern am heutigen Bestand nichts und lassen sich weiter über „Korrigieren“ eintragen. Hier hat die Sendung den Knopf <b>Im Berater entscheiden</b>, und „Lieferung ist da“ springt bei einer unklaren Sendung ebenfalls direkt dorthin. „Korrigieren“ bleibt für alles Weitere (Zustellung, Notiz, Zeitraum). Ohne den Assistenten (oder mit einer Fassung vor 1.114) bleibt alles wie bisher.",
     "Der Bestand je Modell rechnet sich so: Bestandsaufnahme (Inventur) plus Lieferungen minus gesetzte Sensoren. „Reicht bis“ schätzt, wann der letzte aufgebraucht ist.",
     assistent
       ? "Lieferungen, Versand, DHL-Meldungen und Support-Fälle kommen vom <b>peBs Assistenten</b>: Er sieht dein Postfach alle 10 Minuten und bei jeder neuen Mail an (nur lesend) und gibt Mails von Dexcom und DHL-Mails zu Dexcom-Sendungen gleich hierher – dort stehen sie auch im Reiter „E-Mails“. Der Briefumschlag oben lässt ihn sofort nachsehen; „Alle neu einlesen“ (Zahnrad › Mails) liest alle Dexcom-Mails seit dem eingestellten Tag über ihn noch einmal."
@@ -1223,9 +1223,12 @@ function lieferungAnsicht(d, m) {
   const dhl = (L.dhl || []).slice().reverse().map((x) => `<div class="mz"><span class="mn">${esc(LIEF_STATUS[x.status] || x.status)}${x.fenster ? ` ${esc(x.fenster)} Uhr` : ""}${x.erwartet && x.status !== "zugestellt" ? ` · erwartet ${esc(datumText(x.erwartet, tz, false))}` : ""}</span><span>${esc(tagZeit(x.datum, tz, m.heute))}</span></div>`).join("");
   const faelle = (L.faelle || []).map((id) => (String(id).startsWith("K-") ? "Reklamation aus der Karte" : `Fall ${id}`)).join(", ");
   const unklar = L.art === "unbekannt";
+  // ab 1.30.1: im Berater stehen nur Sendungen der letzten 60 Tage – ältere ändern am Bestand nichts
+  const frisch = Date.now() - Date.parse(L.zugestellt_am || L.versendet || "") < 61 * 86400000;
+  const berater = m.imBerater && !L.aus && frisch;
   return `${dKopf(lieferungTitel(L, tz), d)}
 <div class="inhalt">
-${unklar ? `<div class="frage">${icon("mdi:help-circle-outline")}<span>DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail. ${m.imBerater && !L.aus ? "Was darin war, entscheidest du im Persönlichen Assistenten." : "Unter „Korrigieren“ Art und Anzahl eintragen, damit der Bestand stimmt."}</span></div>${m.imBerater && !L.aus ? `<div class="knoepfe">${knopf("berater", "Im Berater entscheiden", "haupt", d, "mdi:account-tie-voice-outline")}</div>` : ""}` : ""}
+${unklar ? `<div class="frage">${icon("mdi:help-circle-outline")}<span>DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail. ${berater ? "Was darin war, entscheidest du im Persönlichen Assistenten." : "Unter „Korrigieren“ Art und Anzahl eintragen, damit der Bestand stimmt."}</span></div>${berater ? `<div class="knoepfe">${knopf("berater", "Im Berater entscheiden", "haupt", d, "mdi:account-tie-voice-outline")}</div>` : ""}` : ""}
 ${wert("Status", `<span class="badge ${L.status === "zugestellt" ? "ok" : "gut"}">${esc(LIEF_STATUS[L.status] || L.status)}</span>`, L.zugestellt_angenommen ? "angenommen („kommt heute“ ohne spätere Zustellmeldung)" : "")}
 ${wert("Art", esc(ART_NAME[L.art] || L.art), L.herkunft === "kundendienst" ? "Versand laut Antwort des Kundenservice (ohne Versandbestätigung)" : L.herkunft === "abgeleitet" ? "ohne Versandmail – als fällige Lieferung erkannt; sonst unter „Korrigieren“ ändern" : "")}
 ${wert("Inhalt", (L.modell ? `${L.anzahl}× ${esc(L.modell)}` : `${L.anzahl} ${L.anzahl === 1 ? "Sensor" : "Sensoren"} (Modell unbekannt)`) + (L.transmitter ? ` + ${L.transmitter} Transmitter` : ""), L.art === "quartal" && !(L.korrigiert || []).includes("anzahl") ? "Anzahl nach Einstellung – in der Mail steht keine" : "")}

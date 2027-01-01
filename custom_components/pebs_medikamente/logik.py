@@ -2167,9 +2167,11 @@ def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
 
 DEXCOM_ART = (("quartal", "Quartalslieferung"), ("ersatz", "Ersatz"), ("shop", "Webshop"), ("sonstige", "Sonstige"))
 DEXCOM_MODELLE = ("G6", "G7", "G7 15 Tage", "ONE+")
+DEXCOM_FRAGE_TAGE = 60  # ältere Sendungen ändern am heutigen Bestand nichts – nach ihnen wird nicht mehr gefragt
 
 
-def dexcom_lieferung_eintraege(lieferungen: Any, einstellungen: dict[str, Any] | None) -> list[dict[str, Any]]:
+def dexcom_lieferung_eintraege(lieferungen: Any, einstellungen: dict[str, Any] | None,
+                               heute: str = "") -> list[dict[str, Any]]:
     """Unklare Sendungen (Art „unbekannt“, nicht von Hand eingetragen, nicht ausgeblendet) als Einträge für „Zu
     entscheiden“ im peBs Assistenten – neueste zuerst."""
     e = einstellungen or {}
@@ -2178,6 +2180,12 @@ def dexcom_lieferung_eintraege(lieferungen: Any, einstellungen: dict[str, Any] |
         if x.get("art") != "unbekannt" or x.get("manuell") or x.get("aus"):
             continue
         tag = str(x.get("zugestellt_am") or x.get("versendet") or "")[:10]
+        if heute and tag:  # ab 1.30.1: nur Sendungen der letzten DEXCOM_FRAGE_TAGE Tage
+            try:
+                if (date.fromisoformat(heute[:10]) - date.fromisoformat(tag)).days > DEXCOM_FRAGE_TAGE:
+                    continue
+            except ValueError:
+                pass
         t = tag.split("-")
         datum = f"{t[2]}.{t[1]}.{t[0]}" if len(t) == 3 else ""
         aus.append({

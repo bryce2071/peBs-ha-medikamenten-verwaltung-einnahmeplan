@@ -502,3 +502,4 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
 - Dexcom-Karte: `_imBerater()`, `_zumBerater(id)`; in `lieferungAnsicht` Knopf „Im Berater entscheiden“
   (`data-a="berater"`, `m.imBerater`), `_naechsteDa` springt bei einer unklaren Sendung dorthin. „Korrigieren“ bleibt.
 - Es bleiben in den Karten: „Gezählt – wie viel ist da?“ (Eintragen), Korrigieren, Papierkorb-Rückfragen.
+- 1.30.1: Gefragt wird nur nach Sendungen der letzten `logik.DEXCOM_FRAGE_TAGE` (60) Tage – beim ersten Lauf standen sechs Sendungen von 2021 bis 2024 im Assistenten. Die Karte zeigt den Knopf ebenfalls nur so lange.

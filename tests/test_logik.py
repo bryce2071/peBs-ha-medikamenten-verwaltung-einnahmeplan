@@ -282,3 +282,7 @@ def test_dexcom_sendung_im_assistenten():
                                                  "werte": {"art": "ersatz", "anzahl": "1", "modell": "G7"}})
     assert not fehler and auftrag == {"id": "D1", "aktion": "speichern", "art": "ersatz", "anzahl": 1, "modell": "G7"}
     assert L.dexcom_lieferung_auftrag({"id": "D1", "aktion": "eintragen", "werte": {"art": "x"}})[1]
+    # ab 1.30.1: nur Sendungen der letzten 60 Tage
+    assert [x["id"] for x in L.dexcom_lieferung_eintraege(lief, {}, "2027-01-01")] == ["D4", "D1"]
+    assert [x["id"] for x in L.dexcom_lieferung_eintraege(lief, {}, "2027-02-25")] == ["D4"]
+    assert L.dexcom_lieferung_eintraege(lief, {}, "2027-06-01") == []

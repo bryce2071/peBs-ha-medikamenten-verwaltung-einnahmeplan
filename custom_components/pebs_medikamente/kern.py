@@ -1491,7 +1491,8 @@ class Medikamente:
                          "„Zählt nicht“ blendet die Sendung aus (einblenden in der Karte an der Sendung).\n"
                          "Alles Weitere (Zustellung, Notiz, Versorgungszeitraum) korrigierst du in der Karte.",
                  "leer": "Keine unklaren Sendungen.",
-                 "eintraege": L.dexcom_lieferung_eintraege(sicht.get("lieferungen"), e), "verworfen": []}]
+                 "eintraege": L.dexcom_lieferung_eintraege(sicht.get("lieferungen"), e, dt_util.now().date().isoformat()),
+                 "verworfen": []}]
 
     async def _dienst_assistent_entscheiden(self, p: dict[str, Any]) -> dict[str, Any]:
         if str(p.get("gruppe") or "") == DEXCOM_LIEFERUNG:  # ab 1.30.0
