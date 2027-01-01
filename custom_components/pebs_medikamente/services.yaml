@@ -240,6 +240,16 @@ wechsel:
     am:
       selector:
         datetime:
+wechsel_aendern:
+  fields:
+    buchung:
+      required: true
+      selector:
+        text:
+    am:
+      required: true
+      selector:
+        datetime:
 bestellt:
   fields:
     artikel:

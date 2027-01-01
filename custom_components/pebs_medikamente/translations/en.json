@@ -397,6 +397,20 @@
         }
       }
     },
+    "wechsel_aendern": {
+      "name": "Change time of a replacement",
+      "description": "Corrects when an already booked replacement (infusion set, reservoir, sensor …) really happened. Stock stays unchanged.",
+      "fields": {
+        "buchung": {
+          "name": "Booking",
+          "description": "ID of the replacement booking."
+        },
+        "am": {
+          "name": "At",
+          "description": "Date and time of the replacement."
+        }
+      }
+    },
     "bestellt": {
       "name": "Ordered",
       "description": "Mark an item as ordered (no reorder reminders until stock arrives).",

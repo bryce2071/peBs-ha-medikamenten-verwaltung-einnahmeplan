@@ -563,3 +563,31 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
 - Regeln: lange Listen ans Ende, Überschriften nach oben; keine Listen in Listen (flache Felder nehmen und in `setConfig`
   umrechnen); Schalter nur so, dass „aus“ der Standard ist (`ohne_…`), weil ein fehlender Wert als „aus“ erscheint; Auswahlwerte
   als Text. `PebsFelder.sauber(config)` vor dem Mischen mit Standardwerten, geleerte Felder kommen als `undefined`.
+
+## Zeit eines Wechsels ändern, „Gewechselt um …“ und Wechsel aus Sensor (ab 1.35.0)
+
+- Wunsch des Nutzers (2.1.2027): Im Verlauf eine Änderungsmöglichkeit – „Gewechselt“ (Reservoir, Infusionsset) wird oft erst
+  Stunden später angetippt, gespeichert war dann die Zeit des Antippens, ohne Tag und Uhrzeit wählen zu können. Idee dazu:
+  die Zeit von selbst übernehmen. Die Zeit, seit der „Wechsel fällig“ in „Heute“ steht, taugt dafür nicht (das ist nur
+  letzter Wechsel + Intervall, sichtbar ab 0 Uhr des Tages) – richtig ist die Meldung des Diabetes-Systems.
+- Zeit ändern: Dienst `wechsel_aendern` (buchung, am) → `logik.wechsel_zeit_aendern`. Ändert nur `b["wann"]` (dazu
+  `wann_art` hand|sensor, `wann_vorher` = ursprüngliche Zeit, `geaendert`, Text) – nie Menge oder Bestand, keine Frist.
+  `letzter_wechsel` folgt, wenn die Buchung der letzte Wechsel war oder wird (`wechsel_letzte`); `vorher` des folgenden
+  Wechsels wird mitgezogen, damit „rückgängig“ auf die berichtigte Zeit zurückfällt. `z` bleibt der Zeitpunkt des Buchens –
+  Verlauf › Bestand sortiert weiter nach `z`, „Einnahmen & Verbrauch“ nach `wann`.
+- `wann_art` an neuen Wechsel-Buchungen: `jetzt` („Gewechselt“ ohne Zeit), `hand` (Zeit angegeben oder geändert), `sensor`.
+  Ältere Buchungen haben es nicht: `wechsel_angetippt` wertet dann `wann` ≈ `z` (90 s) als „nur angetippt“.
+- Wechsel aus Sensor: `verbrauch.wechsel_entity` (Zeitstempel-Sensor „zuletzt gewechselt“; Feld „Wechsel aus Sensor“ unter
+  „Bearbeiten“, leer = alles wie bisher). `kern._wechsel_sensor` im Minutentakt → `logik.wechsel_aus_sensor`:
+  mehr als ein halbes Intervall nach dem letzten Wechsel → neuer Wechsel, abbuchen (`quelle: sensor`, `wann` = gemeldete
+  Zeit); innerhalb eines halben Intervalls → derselbe Wechsel: nur die Zeit berichtigen, und nur wenn sie bloß angetippt
+  oder „laut Plan“ war (eine selbst eingetragene Zeit bleibt); älter → nichts. Jede gemeldete Zeit wird genau einmal
+  verarbeitet (`a["sensor_wechsel"]`), ein zurückgenommener Wechsel kommt also nicht wieder. „Gewechselt“ nach einer
+  Sensor-Buchung bestätigt nur (`wechsel_von_hand` kennt `quelle: sensor`) und lässt deren Zeit stehen. Nicht
+  bestandsgeführte und verknüpfte Artikel: nur `letzter_wechsel`. Die Meldung des Diabetes-Systems kommt oft erst 1–17
+  Stunden nach dem Wechsel in Home Assistant an – deshalb nie auf „sofort“ bauen und das halbe Intervall als Fenster lassen.
+- Karte: `_wForm` {k: `a:<Artikel>` („Gewechselt um …“ in „Heute“) oder `b:<Buchung>` („Zeit ändern“ in beiden
+  Verlauf-Listen), zeit}, `_wFormHtml`, Aktionen `wzeit-form|wzeit-zu|wzeit-speichern`, Feld `wechselzeit`.
+  `ergebnis()["buchungen"][].aenderbar` und `protokoll` › `aenderbar`, `zeit_aus`. Erklärt zugeklappt in „Heute“ und „Verlauf“.
+- Tests: `tests/test_wechsel_zeit.py`. Geprüft am 2.1.2027 im Test-Browser (echtes Chrome): Formular in „Heute“, in
+  Verlauf › Bestand und in „Einnahmen & Verbrauch“, die Dienstaufrufe stimmen.

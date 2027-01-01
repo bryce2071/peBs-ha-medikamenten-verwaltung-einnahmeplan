@@ -379,7 +379,8 @@ def verbrauch_pruefen(roh: Any) -> tuple[dict[str, Any], str]:
             return {}, "Bitte eintragen, nach wie vielen Tagen gewechselt wird."
         menge = zahl(v.get("menge"), minimum=0, maximum=1000) or 1.0
         return {"art": art, "tage": tage, "menge": menge, "automatisch": bool(v.get("automatisch", True)),
-                "ende_entity": entity_sauber(v.get("ende_entity"))}, ""
+                "ende_entity": entity_sauber(v.get("ende_entity")),
+                "wechsel_entity": entity_sauber(v.get("wechsel_entity"))}, ""
     if art == "sensor":
         entity = entity_sauber(v.get("entity"))
         if not entity:
@@ -1263,11 +1264,110 @@ def wechsel_von_hand(a: dict[str, Any], buchungen: list[dict[str, Any]], jetzt: 
     for b in reversed(buchungen):
         if b.get("artikel") != a["id"] or b.get("art") != "wechsel" or b.get("storniert"):
             continue
-        if b.get("quelle") != "automatisch" or b.get("bestaetigt"):
+        if b.get("quelle") not in ("automatisch", "sensor") or b.get("bestaetigt"):
             return None
         zp = zeitpunkt(b.get("z"), jetzt.tzinfo)
         return b if zp is not None and jetzt - zp <= halb else None
     return None
+
+
+# ---------------------------------------------------------------- Zeit eines Wechsels ändern, Wechsel aus Sensor (ab 1.35.0)
+
+def wechsel_zeit(b: dict[str, Any], tz: Any) -> datetime | None:
+    """Wann gewechselt wurde: die angegebene Zeit (`wann`), sonst der Zeitpunkt des Buchens."""
+    return zeitpunkt(b.get("wann") or b.get("z"), tz)
+
+
+def wechsel_letzte(buchungen: list[dict[str, Any]], artikel_id: str, tz: Any) -> dict[str, Any] | None:
+    """Die nicht zurückgenommene Wechsel-Buchung mit der spätesten Wechselzeit."""
+    beste, beste_zp = None, None
+    for b in buchungen:
+        if b.get("artikel") != artikel_id or b.get("art") != "wechsel" or b.get("storniert"):
+            continue
+        zp = wechsel_zeit(b, tz)
+        if zp is not None and (beste_zp is None or zp >= beste_zp):
+            beste, beste_zp = b, zp
+    return beste
+
+
+def wechsel_zeit_aendern(a: dict[str, Any], buchungen: list[dict[str, Any]], buchung_id: str, am: datetime | None,
+                         jetzt: datetime, *, art: str = "hand") -> str:
+    """Zeit eines schon gebuchten Wechsels berichtigen (z. B. „Gewechselt“ erst Stunden später angetippt). Der Bestand
+    bleibt, wie er ist – es ändert sich nur, wann gewechselt wurde, und damit der nächste Wechsel. Gibt einen
+    Fehlertext zurück (leer = geändert). `art`: hand (selbst eingetragen) oder sensor (aus dem Sensor übernommen)."""
+    b = next((x for x in buchungen if x.get("id") == buchung_id), None)
+    if b is None or b.get("artikel") != a["id"] or b.get("art") != "wechsel" or b.get("storniert"):
+        return "Diesen Wechsel gibt es nicht (mehr)."
+    if am is None:
+        return "Bitte Tag und Uhrzeit des Wechsels eintragen."
+    if am > jetzt + timedelta(minutes=1):
+        return "Der Wechsel kann nicht in der Zukunft liegen."
+    if jetzt - am > timedelta(days=EINNAHMEN_TAGE):
+        return "Das liegt zu weit zurück."
+    tz = jetzt.tzinfo
+    alt = wechsel_zeit(b, tz)
+    war_letzter = wechsel_letzte(buchungen, a["id"], tz) is b
+    letzter = zeitpunkt(a.get("letzter_wechsel"), tz)
+    if not b.get("wann_vorher"):
+        b["wann_vorher"] = b.get("wann") or b.get("z") or ""  # die ursprüngliche Zeit bleibt nachvollziehbar
+    b["wann"] = iso(am)
+    b["wann_art"] = art
+    b["geaendert"] = iso(jetzt)
+    b["text"] = f"Gewechselt {am:%d.%m. %H:%M}" + (" (Zeit aus Sensor)" if art == "sensor" else "")
+    for x in buchungen:  # „rückgängig“ des nächsten Wechsels soll auf die berichtigte Zeit zurückfallen
+        if x is not b and x.get("artikel") == a["id"] and x.get("art") == "wechsel" and x.get("vorher") and \
+                alt is not None and zeitpunkt(x.get("vorher"), tz) == alt:
+            x["vorher"] = iso(am)
+    neu = wechsel_letzte(buchungen, a["id"], tz)
+    if neu is not None and (war_letzter or neu is b) and \
+            (letzter is None or alt is None or abs((letzter - alt).total_seconds()) < 90 or neu is b):
+        a["letzter_wechsel"] = iso(wechsel_zeit(neu, tz))
+    return ""
+
+
+def wechsel_angetippt(b: dict[str, Any], tz: Any) -> bool:
+    """War die Zeit dieses Wechsels nur der Moment des Antippens (oder „laut Plan“ angenommen) – also keine Angabe,
+    die der Nutzer selbst gemacht hat? Nur solche Zeiten darf der Sensor berichtigen."""
+    if b.get("quelle") == "automatisch":
+        return True
+    art = b.get("wann_art")
+    if art:
+        return art == "jetzt"
+    z, w = zeitpunkt(b.get("z"), tz), wechsel_zeit(b, tz)
+    return z is not None and w is not None and abs((z - w).total_seconds()) <= 90
+
+
+def wechsel_aus_sensor(a: dict[str, Any], buchungen: list[dict[str, Any]], zp: datetime | None,
+                       jetzt: datetime) -> tuple[str, dict[str, Any] | None]:
+    """Ein Sensor meldet, wann zuletzt gewechselt wurde (z. B. Reservoir oder Katheter aus dem Diabetes-System).
+    Gibt zurück, was zu tun ist:
+    - ("buchen", None): ein neuer Wechsel – deutlich (mehr als ein halbes Intervall) nach dem letzten bekannten.
+    - ("zeit", Buchung): derselbe Wechsel ist schon gebucht, aber nur mit der Zeit des Antippens – Zeit berichtigen.
+    - ("merken", None): noch kein Wechsel bekannt – nur als „zuletzt gewechselt“ übernehmen, nichts abbuchen.
+    - ("nichts", None): schon bekannt, älter als der letzte Wechsel, oder die Zeit hat der Nutzer selbst eingetragen.
+    Jede gemeldete Zeit wird nur einmal verarbeitet (`a["sensor_wechsel"]`) – ein zurückgenommener Wechsel kommt also
+    nicht von selbst wieder."""
+    v = a.get("verbrauch") or {}
+    if v.get("art") != "intervall" or zp is None or zp > jetzt + timedelta(minutes=5):
+        return "nichts", None
+    if a.get("sensor_wechsel") == iso(zp):
+        return "nichts", None
+    tz = jetzt.tzinfo
+    letzter = zeitpunkt(a.get("letzter_wechsel"), tz)
+    if letzter is None:
+        return "merken", None
+    halb = timedelta(days=float(v.get("tage") or 1) / 2)
+    if zp > letzter + halb:
+        return "buchen", None
+    if zp < letzter - halb or abs((zp - letzter).total_seconds()) < 1:
+        return "nichts", None
+    b = wechsel_letzte(buchungen, a["id"], tz)
+    if b is None:
+        return "merken", None
+    w = wechsel_zeit(b, tz)
+    if w is None or abs((w - letzter).total_seconds()) >= 90 or not wechsel_angetippt(b, tz):
+        return "nichts", None
+    return "zeit", b
 
 
 # ---------------------------------------------------------------- Sensor (z. B. Insulin)
@@ -2128,7 +2228,8 @@ def verbrauch_protokoll(daten: dict[str, Any], *, tz: Any) -> list[dict[str, Any
         aus.append({"key": b["id"], "artikel": a["id"], "datum": tag or zp.date().isoformat(), "plan": "",
                     "status": "verbrauch", "typ": "verbrauch", "wie": wie, "uhr": wie in ("wechsel", "verbraucht"),
                     "um": iso(zp), "um_art": "", "menge": abs(float(b["menge"])), "grund": "",
-                    "text": b.get("text") or "", "auto": b.get("quelle") == "automatisch",
+                    "text": b.get("text") or "", "auto": b.get("quelle") == "automatisch" and not b.get("wann"),
+                    "aenderbar": wie == "wechsel", "zeit_aus": b.get("wann_art") or "",
                     "ohne": bool(b.get("ohne")), "z": z if not tag else f"{tag}T23:59:59",
                     "name": a.get("name") or "", "person": a.get("person") or "", "einheit": a.get("einheit") or ""})
     return protokoll_sortiert(aus, tz)

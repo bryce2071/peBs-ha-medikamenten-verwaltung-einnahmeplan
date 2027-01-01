@@ -193,6 +193,9 @@ class Medikamente:
             geaendert |= self._wiederholen(jetzt, pushes)
             geaendert |= self._taeglich(jetzt)
             geaendert |= self._wechsel_takt(jetzt, pushes)
+            for artikel_id in self._wechsel_sensor(jetzt):
+                geaendert = True
+                await self._push_weg(f"pebsmed_w_{artikel_id}")
             geaendert |= self._sensor(jetzt)
             for x in list(self.daten["packungen"].values()):
                 geaendert |= await self._packung_dexcom(x, jetzt)
@@ -494,6 +497,32 @@ class Medikamente:
                 geaendert = True
         return geaendert
 
+    def _wechsel_sensor(self, jetzt: datetime) -> list[str]:
+        """Wechsel aus einem Sensor (ab 1.35.0, `verbrauch.wechsel_entity`, z. B. „Reservoir gewechselt“ aus dem
+        Diabetes-System): neuer Wechsel → abbuchen mit der gemeldeten Zeit; schon angetippter Wechsel → nur die Zeit
+        berichtigen. Gibt die Artikel zurück, bei denen sich etwas geändert hat."""
+        aus = []
+        for a in self._aktive():
+            v = a.get("verbrauch") or {}
+            if v.get("art") != "intervall" or not v.get("wechsel_entity"):
+                continue
+            zp = self._zustand_zeit(v["wechsel_entity"])
+            tun, b = L.wechsel_aus_sensor(a, self.daten["buchungen"], zp, jetzt)
+            if zp is not None and zp <= jetzt + timedelta(minutes=5) and a.get("sensor_wechsel") != L.iso(zp):
+                a["sensor_wechsel"] = L.iso(zp)
+                aus.append(a["id"])
+            if tun == "merken":
+                a["letzter_wechsel"] = L.iso(zp)
+            elif tun == "zeit" and b is not None:
+                L.wechsel_zeit_aendern(a, self.daten["buchungen"], b["id"], zp, jetzt, art="sensor")
+            elif tun == "buchen":
+                vorher = a.get("letzter_wechsel") or ""
+                if L.gefuehrt(a) and not a.get("bestand_entity"):
+                    self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle="sensor", vorher=vorher,
+                                 wann=L.iso(zp), wann_art="sensor", text=f"Gewechselt {zp:%d.%m. %H:%M} (aus Sensor)")
+                a["letzter_wechsel"] = L.iso(zp)
+        return aus
+
     def _wechsel_push(self, a: dict[str, Any]) -> dict[str, Any]:
         name = self._person_name(a.get("person") or "")
         return {"titel": f"{a['name']}: Wechsel fällig" + (f" – {name}" if name else ""),
@@ -726,10 +755,16 @@ class Medikamente:
             return "Wechsel eingetragen (Bestand kommt aus der anderen Integration)."
         if auto is not None:
             auto["bestaetigt"] = L.iso(jetzt)
+            if auto.get("quelle") == "sensor" and am is None:
+                return "Wechsel bestätigt – er war schon aus dem Sensor eingetragen."
+            if auto.get("quelle") == "sensor":
+                L.wechsel_zeit_aendern(a, self.daten["buchungen"], auto["id"], zp, jetzt)
+                return "Wechsel bestätigt – Zeit übernommen, der Bestand war schon abgebucht."
             a["letzter_wechsel"] = L.iso(zp)
             return "Wechsel bestätigt – der Bestand war schon abgebucht."
         self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle=quelle, vorher=vorher,
-                     wann=L.iso(zp), text=f"Gewechselt {zp:%d.%m. %H:%M}")
+                     wann=L.iso(zp), wann_art="hand" if am is not None else "jetzt",
+                     text=f"Gewechselt {zp:%d.%m. %H:%M}")
         a["letzter_wechsel"] = L.iso(zp)
         return "Gewechselt – abgebucht."
 
@@ -1046,6 +1081,19 @@ class Medikamente:
         hinweis = self._wechsel_setzen(a, jetzt=jetzt, quelle="karte", am=am)
         await self._push_weg(f"pebsmed_w_{a['id']}")
         return {"ok": True, "hinweis": hinweis}
+
+    async def _dienst_wechsel_aendern(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Zeit eines gebuchten Wechsels berichtigen (ab 1.35.0) – der Bestand bleibt."""
+        b = next((x for x in self.daten["buchungen"] if x["id"] == str(p.get("buchung") or "")), None)
+        a = self._artikel(b.get("artikel")) if b else None
+        if b is None or a is None:
+            return {"ok": False, "fehler": "Diesen Wechsel gibt es nicht (mehr)."}
+        jetzt = dt_util.now()
+        am = L.zeitpunkt(p.get("am"), jetzt.tzinfo) if p.get("am") else None
+        fehler = L.wechsel_zeit_aendern(a, self.daten["buchungen"], b["id"], am, jetzt)
+        if fehler:
+            return {"ok": False, "fehler": fehler}
+        return {"ok": True, "hinweis": f"Wechsel jetzt am {am:%d.%m. %H:%M} – nächster Wechsel zählt ab dem letzten."}
 
     async def _dienst_bestellt(self, p: dict[str, Any]) -> dict[str, Any]:
         a = self._artikel(p.get("artikel"))
@@ -1852,7 +1900,8 @@ class Medikamente:
                 "name": a["name"] if a else "(entfernt)", "einheit": (a or {}).get("einheit") or "",
                 "person": (a or {}).get("person") or "",
                 "rueckgaengig": bool(a and not b.get("storniert") and zp >= grenze and
-                                     b.get("art") in (*L.HAND_ARTEN, "anfang", "rezept"))})
+                                     b.get("art") in (*L.HAND_ARTEN, "anfang", "rezept")),
+                "aenderbar": bool(a and not b.get("storniert") and b.get("art") == "wechsel")})
         dienste = []
         try:
             dienste = sorted(self.hass.services.async_services().get("notify", {}))

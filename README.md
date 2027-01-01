@@ -20,6 +20,8 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 
 Alle Einstellungen der Karte lassen sich ab 1.34.0 im Karten-Editor von Home Assistant in Feldern ändern.
 
+Ab 1.35.0 lässt sich die Zeit eines Wechsels (Infusionsset, Reservoir, Sensor …) nachträglich berichtigen: „Gewechselt um …“ im Reiter „Heute“, „Zeit ändern“ im Verlauf – der Bestand bleibt dabei unverändert. Mit „Wechsel aus Sensor“ am Artikel trägt sich ein Wechsel von selbst ein, sobald ein Zeitstempel-Sensor ihn meldet (Dienst `pebs_medikamente.wechsel_aendern`).
+
 ## Funktionen
 
 - **Je Person ein eigener Bestand.** Nimmt jemand anderes dasselbe Mittel, ist das ein eigener Artikel („Für andere

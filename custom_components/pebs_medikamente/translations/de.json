@@ -397,6 +397,20 @@
         }
       }
     },
+    "wechsel_aendern": {
+      "name": "Zeit eines Wechsels ändern",
+      "description": "Berichtigt, wann ein schon gebuchter Wechsel (Infusionsset, Reservoir, Sensor …) wirklich war. Der Bestand bleibt unverändert.",
+      "fields": {
+        "buchung": {
+          "name": "Buchung",
+          "description": "Kennung der Wechsel-Buchung."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Tag und Uhrzeit des Wechsels."
+        }
+      }
+    },
     "bestellt": {
       "name": "Bestellt",
       "description": "Artikel als bestellt markieren (keine Erinnerung zum Nachbestellen mehr, bis ein Zugang kommt).",
