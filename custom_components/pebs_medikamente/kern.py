@@ -61,6 +61,7 @@ def _leer() -> dict[str, Any]:
 
 
 DEXCOM_LIEFERUNG = "dexcom_lieferung"  # Gruppe in „Zu entscheiden“ (ab 1.30.0)
+REZEPTE = "rezepte"  # Gruppe in „Zu entscheiden“ (ab 1.31.0): eingelöste Rezepte, die nicht sicher zuzuordnen waren
 
 
 class Medikamente:
@@ -1472,7 +1473,59 @@ class Medikamente:
                     "beim gesetzten Sensor ein (Reiter „CGM“); hier steht nur, was zu keinem Sensor passt.",
             "leer": "Keine Packungsfotos offen.",
             "eintraege": [self._packung_eintrag(x, jetzt) for x in alle if x["status"] == "offen"],
-            "verworfen": weg}, *dexcom_sendungen]}
+            "verworfen": weg}, self._rezepte_gruppe(), *dexcom_sendungen]}
+
+    def _rezepte_gruppe(self) -> dict[str, Any]:
+        """Ab 1.31.0 (Wunsch des Nutzers vom 1.1.2027: „Für wen?“ überall im Persönlichen Assistenten, wo es Sinn macht):
+        eingelöste Rezepte, die nicht sicher zu einem Artikel – und damit zu einer Person – passten. Der Artikel trägt die
+        Person; wer ihn wählt, sagt damit auch, für wen das Rezept war. Gebucht wird über denselben Weg wie in der Karte
+        (_dienst_pruefen)."""
+        artikel = [y for y in self._sortiert() if not y.get("bestand_entity") and L.gefuehrt(y)]
+        eintraege = []
+        for pr in sorted(self.daten["pruefen"].values(), key=lambda x: x.get("z") or "", reverse=True):
+            if not pr.get("rezept"):  # „art“ ist hier die Art des Rezepts, nicht die des Eintrags
+                continue
+            vorschlag = pr.get("vorschlag") or {}
+            gewaehlt = vorschlag.get("artikel") if any(y["id"] == vorschlag.get("artikel") for y in artikel) else ""
+            passend = [self._mit_person(y) for y in artikel if y["id"] in (pr.get("vorschlaege") or [])]
+            person = self._person_name(pr.get("person") or "")
+            hinweise = []
+            if person:
+                hinweise.append(f"Auf dem Rezept steht {person} – es passen aber mehrere Artikel oder die Menge ist unklar.")
+            elif pr.get("fuer"):
+                hinweise.append(f"Auf dem Rezept steht „{pr['fuer']}“ – das passt zu niemandem im Haushalt. Wähle den "
+                                "Artikel der richtigen Person.")
+            else:
+                hinweise.append("Auf dem Rezept war keine Person zu erkennen. Wähle den Artikel der richtigen Person.")
+            if passend:
+                hinweise.append("Passt wahrscheinlich: " + ", ".join(passend[:5]) + ".")
+            hinweise.append("Gibt es den Artikel noch nicht: in peBs Medikamente bei „Rezept zuordnen“ auf „Als neuen "
+                            "Artikel anlegen“.")
+            a = self._artikel(gewaehlt)
+            eintraege.append({
+                "id": pr["id"], "datum": str(pr.get("z") or "")[:10], "titel": pr.get("medikament") or "Rezept",
+                "unter": " · ".join(y for y in (pr.get("menge"), f"für {pr['fuer']}" if pr.get("fuer") else "",
+                                                "Rezept eingelöst") if y),
+                "hinweis": "\n".join(hinweise),
+                "felder": [
+                    {"key": "artikel", "name": "Artikel (mit Person)", "typ": "auswahl", "pflicht": True,
+                     "wert": gewaehlt or "",
+                     "optionen": [{"wert": "", "name": "Bitte wählen …"},
+                                  *({"wert": y["id"], "name": self._mit_person(y)} for y in artikel)]},
+                    {"key": "menge", "name": f"Menge ({a['einheit']})" if a else "Menge", "typ": "zahl",
+                     "wert": vorschlag.get("menge") if gewaehlt else None, "min": 0.01, "schritt": 0.01,
+                     "hinweis": "alles zusammen, in der Einheit des Artikels – leer = so viel, wie auf dem Rezept steht"},
+                ],
+                "aktionen": [
+                    {"key": "buchen", "name": "Zuordnen und buchen …", "icon": "mdi:plus", "formular": True, "haupt": True},
+                    {"key": "verwerfen", "name": "Verwerfen", "icon": "mdi:close",
+                     "frage": "Dieses Rezept nicht in den Bestand buchen?"}]})
+        return {"key": REZEPTE, "titel": "Rezepte: Für wen – zu welchem Artikel?", "icon": "mdi:file-document-alert-outline",
+                "text": "Eingelöste Rezepte, die nicht sicher zu einem Artikel passten – meist, weil die Person auf dem "
+                        "Rezept nicht zu erkennen war oder mehrere Artikel in Frage kommen.\n„Zuordnen und buchen …“ "
+                        "fragt nach dem Artikel (die Person steht dabei) und der Menge; der Zugang lässt sich im Verlauf "
+                        "7 Tage lang zurücknehmen.\nEinen neuen Artikel legst du in peBs Medikamente an.",
+                "leer": "Alle eingelösten Rezepte sind zugeordnet.", "eintraege": eintraege, "verworfen": []}
 
     async def _dexcom_lieferungen_gruppe(self) -> list[dict[str, Any]]:
         """Ab 1.30.0 (Wunsch des Nutzers vom 31.12.2026: Fragen stehen nur noch im Persönlichen Assistenten): DHL-Sendungen
@@ -1507,6 +1560,19 @@ class Medikamente:
                 return {"ok": False, "fehler": erg.get("fehler") or "Nicht gespeichert."}
             return {"ok": True, "text": "Ausgeblendet – zählt nicht." if auftrag["aktion"] == "ausblenden"
                     else "Als Lieferung gezählt."}
+        if str(p.get("gruppe") or "") == REZEPTE:  # ab 1.31.0
+            aktion = str(p.get("aktion") or "").strip().lower()
+            if aktion not in ("buchen", "verwerfen"):
+                return {"ok": False, "fehler": "Unbekannte Aktion (buchen, verwerfen)."}
+            werte = p.get("werte") if isinstance(p.get("werte"), dict) else {}
+            if aktion == "buchen" and not werte.get("artikel"):
+                return {"ok": False, "fehler": "Bitte einen Artikel wählen."}
+            erg = await self._dienst_pruefen({"id": p.get("id"), "aktion": aktion, "artikel": werte.get("artikel"),
+                                              "menge": werte.get("menge")})
+            if not erg.get("ok"):
+                return {"ok": False, "fehler": erg.get("fehler") or "Nicht gespeichert."}
+            return {"ok": True, "text": erg.get("text") or ("Verworfen – nichts gebucht." if aktion == "verwerfen"
+                                                            else "Gebucht.")}
         x = self.daten["packungen"].get(str(p.get("id") or ""))
         if x is None:
             return {"ok": False, "fehler": "Diesen Eintrag gibt es nicht (mehr)."}

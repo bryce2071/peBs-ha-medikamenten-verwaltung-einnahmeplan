@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.30.1";
+const VERSION = "1.31.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3422,6 +3422,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Schon vorher genommen? Bei einer geplanten Einnahme „Jetzt genommen“ oder „Genommen um …“ antippen – dann bucht der Zeitplan sie nicht noch einmal ab. „Nicht nehmen“ lässt eine geplante Einnahme aus, „Wieder einplanen“ nimmt das zurück.`,
       `Unbestätigte Einnahmen von gestern stehen oben zum Nachtragen.`,
       `<b>Wechsel fällig</b>: Sensor, Infusionsset, Reservoir … (Verbrauch „alle paar Tage“). Mit „automatisch“ wird zum fälligen Zeitpunkt abgebucht; „Gewechselt“ bestätigt das nur. Hast du früher gewechselt, bucht „Gewechselt“ jetzt ab und der nächste Wechsel zählt ab jetzt.`,
+      `<b>Rezept: für wen? (neu in 1.31):</b> Passt ein eingelöstes Rezept nicht sicher zu einem Artikel – etwa weil die Person auf dem Rezept nicht zu erkennen war –, entscheidest du das im <b>Persönlichen Assistenten</b> unter „Zu tun“ › „Zu entscheiden“ › „Rezepte: Für wen – zu welchem Artikel?“. Unter „Rezept zuordnen“ steht hier nur noch die Zeile mit <b>Für wen? Im Berater entscheiden</b> – der Tipp springt direkt zu diesem Rezept. Dort wählst du den Artikel (die Person steht dabei) und die Menge. Einen neuen Artikel legst du weiter hier an. Ohne den Assistenten bleibt alles wie bisher in der Karte.`,
       `<b>Eingelöste Rezepte</b>: Markierst du im peBs Assistenten ein Rezept als eingelöst, bucht es sich hier selbst in den Bestand – passend zu Medikament, Stärke und Person. Ist das nicht eindeutig (z. B. dasselbe Medikament für zwei Personen), steht es oben unter „Rezept zuordnen“: Artikel wählen, Menge prüfen, „Buchen“.`,
     ]);
     return html;
@@ -3532,12 +3533,29 @@ class PebsMedikamenteKarte extends HTMLElement {
     return `<select data-pebs-az class="feld" data-feld="${feld}_wahl">${opt("", "ohne Grund", !wert && !neu)}${da.map((g) => opt(g, g, !neu && g === wert)).join("")}${opt(GRUND_NEU, "Neuer Grund …", neu)}</select>${neu ? text : ""}`;
   }
 
+  /* Ab 1.31: Fragen werden im peBs Assistenten („Persönlicher Berater“) unter „Zu entscheiden“ beantwortet – nur wenn
+     er da ist und die Integration den Dienst dafür hat; sonst bleibt die Bedienung in der Karte. */
+  _imBerater() {
+    const pa = window.pebsAssistent;
+    const h = this._hass;
+    return !!(pa && pa.oeffnen && pa.da && pa.da(h) && h && h.services && h.services[DOMAIN] && h.services[DOMAIN].assistent_entscheiden);
+  }
+
   _pruefenHtml() {
     const liste = this._d.pruefen || [];
     if (!liste.length) return "";
     const alle = this._artikel().filter((a) => !a.bestand_entity && !a.ohne_bestand);
     let html = `<h4><ha-icon icon="mdi:file-document-alert-outline"></ha-icon>Rezept zuordnen<span class="g-zahl">${liste.length}</span></h4>`;
+    const imBerater = this._imBerater(); // ab 1.31: Artikel (und damit die Person) wird im peBs Assistenten gewählt
     for (const p of liste) {
+      if (imBerater) {
+        html += `<div class="pruefen" data-anker="pr:${p.id}">
+        <div><b>${esc(p.medikament)}</b>${p.menge ? ` · ${esc(p.menge)}` : ""}${p.fuer ? ` · für ${esc(p.fuer)}` : ""}<div class="dezent">Rezept eingelöst ${esc(zeitText(p.z))} – nicht eindeutig zuzuordnen</div></div>
+        <div class="knoepfe"><button class="knopf klein" data-aktion="rezept-berater" data-id="${p.id}"><ha-icon icon="mdi:account-question-outline"></ha-icon>Für wen? Im Berater entscheiden</button>
+        <button class="knopf klein flach" data-aktion="pruefen-neu" data-id="${p.id}"><ha-icon icon="mdi:pill"></ha-icon>Als neuen Artikel anlegen</button></div>
+      </div>`;
+        continue;
+      }
       const f = (k) => this._form[`pr:${p.id}:${k}`];
       const vorschlag = (p.vorschlag || {}).artikel || "";
       const gewaehlt = f("artikel") ?? vorschlag;
@@ -4926,6 +4944,11 @@ class PebsMedikamenteKarte extends HTMLElement {
         const m = zahlLesen(this._form[`pr:${id}:menge`]);
         if (m) daten.menge = m;
         await this._mitKnopf(el, "pruefen", daten, { ok: "✓ Gebucht" }, (r) => this._meldung(r.text || "Gebucht."));
+        return;
+      }
+      case "rezept-berater": {
+        const ok = await window.pebsAssistent?.oeffnen?.(this._hass, { ansicht: "entscheiden", ziel: DOMAIN, gruppe: "rezepte", eintrag: id, zurueck: location.pathname + location.search, zurueckText: "Zurück zu Medikamente", herkunft: "peBs Medikamente" });
+        if (!ok) this._meldung("Der peBs Assistent ist gerade nicht erreichbar.", true);
         return;
       }
       case "pruefen-weg":

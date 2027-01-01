@@ -374,3 +374,27 @@ async def test_angaben_aus_claudes_antwort(hass):
     r = await dienst(hass, "artikel", aktion="antwort", id=a1, text=text)
     assert not r["ok"]
     assert "Packungsgröße" in kern.ergebnis()["nachschlagen_text"]
+
+
+@pytest.mark.asyncio
+async def test_rezept_fuer_wen_im_assistenten(hass):
+    """Ab 1.31.0: Unklare Rezepte stehen unter „Zu entscheiden“ – der Artikel trägt die Person."""
+    kern = await einrichten(hass)
+    a1 = await tablette(hass)
+    a2 = (await dienst(hass, "artikel", aktion="kopieren", id=a1, person="person.mia"))["id"]
+    pr = (await dienst(hass, "rezept", id="r5", status="eingeloest", medikament="Beispielin 5 mg", menge="100 St"))["pruefen"]
+    g = next(x for x in (await dienst(hass, "assistent_offen"))["gruppen"] if x["key"] == "rezepte")
+    assert [e["id"] for e in g["eintraege"]] == [pr]
+    e = g["eintraege"][0]
+    assert "keine Person" in e["hinweis"]
+    namen = [o["name"] for o in e["felder"][0]["optionen"]]
+    assert any("Mia Muster" in n for n in namen)
+    r = await dienst(hass, "assistent_entscheiden", gruppe="rezepte", id=pr, aktion="buchen", werte={})
+    assert not r["ok"]
+    r = await dienst(hass, "assistent_entscheiden", gruppe="rezepte", id=pr, aktion="buchen", werte={"artikel": a2})
+    assert r["ok"] and "Mia Muster" in r["text"] and artikel(kern, a2)["bestand"] == 100
+    g = next(x for x in (await dienst(hass, "assistent_offen"))["gruppen"] if x["key"] == "rezepte")
+    assert g["eintraege"] == []
+    pr = (await dienst(hass, "rezept", id="r6", status="eingeloest", medikament="Ganz anderes Mittel", menge="20 St"))["pruefen"]
+    r = await dienst(hass, "assistent_entscheiden", gruppe="rezepte", id=pr, aktion="verwerfen")
+    assert r["ok"] and kern.daten["rezepte"]["r6"]["verworfen"]

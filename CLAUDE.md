@@ -503,3 +503,19 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   (`data-a="berater"`, `m.imBerater`), `_naechsteDa` springt bei einer unklaren Sendung dorthin. „Korrigieren“ bleibt.
 - Es bleiben in den Karten: „Gezählt – wie viel ist da?“ (Eintragen), Korrigieren, Papierkorb-Rückfragen.
 - 1.30.1: Gefragt wird nur nach Sendungen der letzten `logik.DEXCOM_FRAGE_TAGE` (60) Tage – beim ersten Lauf standen sechs Sendungen von 2021 bis 2024 im Assistenten. Die Karte zeigt den Knopf ebenfalls nur so lange.
+
+## Entscheiden im peBs Assistenten: Rezept – für wen, zu welchem Artikel? (ab 1.31.0)
+
+Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönlichen Assistenten, wo es Sinn macht.
+
+- Eingelöste Rezepte, die `_dienst_rezept` nicht sicher zuordnen konnte (`daten["pruefen"]`, Einträge mit `rezept`),
+  stehen unter „Zu entscheiden“ als Gruppe `rezepte` („Rezepte: Für wen – zu welchem Artikel?“) – nach `packungen`,
+  vor `dexcom_lieferung` (`kern._rezepte_gruppe`). Achtung: `pr["art"]` ist die Art des Rezepts, nicht „rezept“.
+- Der Artikel trägt die Person: Feld `artikel` (Auswahl „Name (Person)“, nur bestandsgeführte ohne verknüpften
+  Bestand) und `menge` (leer = Menge vom Rezept). Der Hinweis sagt, was auf dem Rezept stand (Person erkannt /
+  Name passt zu niemandem / keine Person) und nennt die wahrscheinlichen Artikel.
+- Aktionen `buchen` (Formular) und `verwerfen` laufen über `_dienst_pruefen` – derselbe Weg wie in der Karte.
+- Karte (`_pruefenHtml`): Ist der Assistent da (`_imBerater()`), steht je Rezept nur noch die Zeile mit
+  „Für wen? Im Berater entscheiden“ (Sprung mit `gruppe: "rezepte", eintrag: <pruefen-id>`) und „Als neuen Artikel
+  anlegen“ (Dateneingabe bleibt in der Karte). Ohne Assistent: Auswahl, Menge, Buchen, Verwerfen wie bisher.
+- Test: `tests/test_kern.py::test_rezept_fuer_wen_im_assistenten`. Erklärung in der Karte: Reiter „Heute“, Hilfe.
