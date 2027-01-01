@@ -621,6 +621,16 @@ def teil_name_sauber(wert: Any) -> str:
     return t
 
 
+def teil_namen(artikel: Any) -> dict[str, str]:
+    """Auswahl „Packung besteht aus“: die festen Namen und eigene, die ein Artikel schon benutzt (ab 1.32.0)."""
+    aus = dict(TEILE)
+    for a in artikel or []:
+        name = teil_name_sauber((a or {}).get("teil_name"))
+        if name and name not in aus:
+            aus[name] = name
+    return dict(sorted(aus.items(), key=lambda x: x[0].casefold()))
+
+
 def teil_wort(a: dict[str, Any], anzahl: Any = 2) -> str:
     """„Flaschen“ bzw. „Flasche“ (bei genau 1)."""
     name = a.get("teil_name") or TEIL_STANDARD

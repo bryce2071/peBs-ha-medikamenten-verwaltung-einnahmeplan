@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.31.0";
+const DXK_VERSION = "1.32.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -222,7 +222,7 @@ export function gruendeListe(daten) {
 export function grundAuswahl(gewaehlt, gruende) {
   const liste = gruende.slice();
   if (gewaehlt && gewaehlt !== NEU_GRUND && !liste.includes(gewaehlt)) liste.push(gewaehlt);
-  return `<select data-pebs-az data-f="grund" class="voll"><option value=""${gewaehlt ? "" : " selected"}>– bitte wählen –</option>${liste.map((g) => `<option value="${esc(g)}"${g === gewaehlt ? " selected" : ""}>${esc(g)}</option>`).join("")}<option value="${NEU_GRUND}"${gewaehlt === NEU_GRUND ? " selected" : ""}>+ Neuer Grund …</option></select>`;
+  return `<select data-pebs-az data-f="grund" class="voll" data-pebs-aw-neu="${NEU_GRUND}"><option value=""${gewaehlt ? "" : " selected"}>– bitte wählen –</option>${liste.map((g) => `<option value="${esc(g)}"${g === gewaehlt ? " selected" : ""}>${esc(g)}</option>`).join("")}<option value="${NEU_GRUND}"${gewaehlt === NEU_GRUND ? " selected" : ""}>+ Neuer Grund …</option></select>`;
 }
 
 // Wert für <input type="datetime-local"> in der HA-Zeitzone
@@ -2572,6 +2572,268 @@ class PebsAz {
 PebsAz.gebunden = new WeakSet();
 // ------------------------------------------------------------------ Ende „Auswahllisten von A bis Z“
 
+// ─── Auswahl als helles Feld mit Liste (gemeinsamer Baustein „PebsAuswahl“, Fassung 2 vom 1.1.2027) ───────────────────────────
+// Wunsch des Nutzers (1.1.2027): Auswahlfelder sollen überall aussehen wie „Gerätekategorie“ in peBs Geräteverwaltung –
+// helles Feld mit dem jetzigen Wert und Pfeil, antippen klappt darunter die Liste auf (ab 9 Einträgen mit Suchfeld).
+// Gleich in allen peBs-Karten; Änderungen in allen Karten mitziehen.
+// Einbinden: PebsAuswahl.anbinden(shadowRoot, "select.st-wahl") – das <select> bleibt im HTML der Karte (und in den
+// Tests) unverändert; der Baustein blendet es aus, setzt beim Antippen einer Zeile seinen Wert und löst „change“ aus,
+// die Karte merkt also nichts. Nach dem Neuzeichnen der Karte wird eine offene Liste wieder geöffnet.
+// Fassung 2: (a) auch für <input list="…"> (Feld mit Vorschlägen): die Vorschläge stehen als Liste da, ein neuer Text
+// wird über das Suchfeld angelegt („… neu anlegen“), der Baustein setzt den Wert und löst „input“ und „change“ aus
+// (data-pebs-aw-neu="aus": nur Vorhandenes). (b) <select data-pebs-aw-neu>: Neues über das Suchfeld – der Baustein hängt
+// eine <option> mit dem Text an und wählt sie; der Wert des Attributs nennt eine Option, die dann nicht gezeigt wird
+// (z. B. „Neuer Grund …“). (c) Felder ohne st-wahl füllen die Zeile (pebs-aw-feld); data-pebs-aw-schmal: nur so breit
+// wie der Text.
+class PebsAuswahl {
+  static anbinden(wurzel, auswahl = "select[data-pebs-auswahl]") {
+    if (!wurzel || typeof wurzel.querySelectorAll !== "function" || typeof document === "undefined") return null;
+    if (!wurzel.__pebsAuswahl) wurzel.__pebsAuswahl = new PebsAuswahl(wurzel, auswahl);
+    return wurzel.__pebsAuswahl;
+  }
+
+  constructor(wurzel, auswahl) {
+    this.wurzel = wurzel;
+    this.auswahl = auswahl;
+    this.offen = null; // { key, text, rollen }
+    this.geplant = false;
+    const an = (art, f) => { if (typeof wurzel.addEventListener === "function") wurzel.addEventListener(art, f, true); };
+    an("click", (e) => this.klick(e));
+    an("input", (e) => this.tippen(e));
+    an("keydown", (e) => this.taste(e));
+    if (typeof MutationObserver === "function") new MutationObserver(() => this.planen()).observe(wurzel, { childList: true, subtree: true });
+    this.planen();
+  }
+
+  planen() {
+    if (this.geplant) return;
+    this.geplant = true;
+    Promise.resolve().then(() => { this.geplant = false; try { this.pruefen(); } catch (e) { /* die Karte bleibt bedienbar */ } });
+  }
+
+  stil() {
+    const w = this.wurzel;
+    if (w.querySelector && w.querySelector("style[data-pebs-auswahl]")) return;
+    const s = document.createElement("style");
+    s.setAttribute("data-pebs-auswahl", "");
+    s.textContent = PebsAuswahl.CSS;
+    w.appendChild(s);
+  }
+
+  schluessel(sel, nr) {
+    const teile = [...sel.attributes].filter((a) => a.name.startsWith("data-") && !["data-vorher", "data-spaeter", "data-pebs-aw", "data-pebs-x"].includes(a.name)).map((a) => `${a.name}=${a.value}`);
+    return `${teile.join("|") || sel.name || sel.className.replace(/\s*pebs-aw-quelle/, "").replace(/\bst-(?!wahl)\S+/g, "").trim()}#${nr}`;
+  }
+
+  istFeld(sel) { return sel.tagName === "INPUT"; }
+
+  // Einträge der Quelle: [{ gruppe }] und [{ wert, text, an, aus }]
+  eintraege(sel) {
+    if (this.istFeld(sel)) {
+      const id = sel.getAttribute("list");
+      const dl = id ? [...this.wurzel.querySelectorAll("datalist")].find((d) => d.id === id) : null;
+      const werte = dl ? [...dl.querySelectorAll("option")].map((o) => o.value).filter(Boolean) : [];
+      if (sel.value && !werte.some((w) => w.toLowerCase() === sel.value.toLowerCase())) werte.push(sel.value);
+      const leer = sel.value && !sel.required ? [{ wert: "", text: (sel.getAttribute("placeholder") || "").trim() || "– kein Eintrag –", an: false }] : [];
+      return [...leer, ...[...new Set(werte)].map((w) => ({ wert: w, text: w, an: w === sel.value }))];
+    }
+    const weg = sel.hasAttribute("data-pebs-aw-neu") ? sel.getAttribute("data-pebs-aw-neu") : null;
+    const aus = [];
+    const eine = (o) => { if (!o.hidden && !(weg && o.value === weg)) aus.push({ wert: o.value, text: o.textContent, an: o.selected, aus: o.disabled }); };
+    for (const kind of sel.children) {
+      if (kind.tagName === "OPTGROUP") { aus.push({ gruppe: kind.label }); [...kind.children].forEach(eine); } else if (kind.tagName === "OPTION") eine(kind);
+    }
+    return aus;
+  }
+
+  neuErlaubt(sel) { return this.istFeld(sel) ? sel.getAttribute("data-pebs-aw-neu") !== "aus" && !sel.readOnly : sel.hasAttribute("data-pebs-aw-neu"); }
+
+  text(sel) {
+    if (this.istFeld(sel)) return sel.value;
+    const o = sel.options && sel.options[sel.selectedIndex];
+    return o ? o.textContent : "";
+  }
+
+  pruefen() {
+    const w = this.wurzel;
+    const alle = [...w.querySelectorAll(this.auswahl)];
+    if (!alle.length) { this.offen = null; return; }
+    this.stil();
+    const zahl = new Map();
+    for (const sel of alle) {
+      const roh = this.schluessel(sel, 0);
+      const nr = zahl.get(roh) || 0;
+      zahl.set(roh, nr + 1);
+      const key = this.schluessel(sel, nr);
+      let k = sel.nextElementSibling;
+      if (!k || !k.classList || !k.classList.contains("pebs-aw-knopf")) {
+        k = document.createElement("button");
+        k.type = "button";
+        k.innerHTML = `<span></span><ha-icon icon="mdi:chevron-down"></ha-icon>`;
+        sel.classList.add("pebs-aw-quelle");
+        sel.after(k);
+      }
+      const feld = !sel.classList.contains("st-wahl");
+      const klassen = `pebs-aw-knopf ${feld ? (sel.hasAttribute("data-pebs-aw-schmal") ? "pebs-aw-schmal" : "pebs-aw-feld") : ""} ${[...sel.classList].filter((c) => /^st-/.test(c) && c !== "st-wahl").join(" ")}`.replace(/\s+/g, " ").trim();
+      if (k.className !== klassen) k.className = klassen;
+      if (k.dataset.pebsAw !== key) k.dataset.pebsAw = key;
+      if (sel.dataset.pebsAw !== key) sel.dataset.pebsAw = key;
+      const t = this.text(sel);
+      const zeigen = t || (this.istFeld(sel) ? (sel.getAttribute("placeholder") || "").trim() || "Auswählen …" : "");
+      if (k.firstElementChild.textContent !== zeigen) k.firstElementChild.textContent = zeigen;
+      if (k.firstElementChild.classList.contains("pebs-aw-leer") !== !t) k.firstElementChild.classList.toggle("pebs-aw-leer", !t);
+      const titel = sel.getAttribute("aria-label") || sel.title || "Auswahl";
+      if (k.title !== (sel.title || "")) k.title = sel.title || "";
+      if (k.getAttribute("aria-label") !== `${titel}: ${t}`) k.setAttribute("aria-label", `${titel}: ${t}`);
+      if (k.disabled !== !!sel.disabled) k.disabled = !!sel.disabled;
+      const auf = !!this.offen && this.offen.key === key;
+      if (k.getAttribute("aria-expanded") !== String(auf)) {
+        k.setAttribute("aria-expanded", String(auf));
+        k.lastElementChild.setAttribute("icon", `mdi:chevron-${auf ? "up" : "down"}`);
+      }
+      const box = k.nextElementSibling && k.nextElementSibling.classList && k.nextElementSibling.classList.contains("pebs-aw-box") ? k.nextElementSibling : null;
+      if (auf && !box) this.kasten(sel, k);
+      if (!auf && box) box.remove();
+    }
+    if (this.offen && !alle.some((s) => s.dataset.pebsAw === this.offen.key)) this.offen = null;
+  }
+
+  zeilen(sel, text) {
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const klein = String(text || "").trim().toLowerCase();
+    const alle = this.eintraege(sel);
+    let html = "";
+    let kopf = "";
+    for (const o of alle) {
+      if (o.gruppe !== undefined) { kopf = `<div class="pebs-aw-gruppe">${esc(o.gruppe)}</div>`; continue; }
+      if (klein && !o.text.toLowerCase().includes(klein)) continue;
+      html += `${kopf}<button type="button" class="pebs-aw-zeile${o.an ? " an" : ""}" data-wert="${esc(o.wert)}"${o.aus ? " disabled" : ""}>${esc(o.text)}</button>`;
+      kopf = "";
+    }
+    const neu = String(text || "").trim().replace(/\s+/g, " ");
+    if (neu && this.neuErlaubt(sel) && !alle.some((o) => o.gruppe === undefined && o.wert !== "" && o.text.trim().toLowerCase() === klein)) html += `<button type="button" class="pebs-aw-zeile pebs-aw-neu" data-wert="${esc(neu)}" data-neu="1">„${esc(neu)}“ neu anlegen</button>`;
+    if (!html && this.istFeld(sel) && !klein) return `<div class="pebs-aw-gruppe">noch nichts vorhanden – oben eintippen</div>`;
+    return html || `<div class="pebs-aw-gruppe">nichts gefunden</div>`;
+  }
+
+  kasten(sel, k) {
+    const o = this.offen;
+    const box = document.createElement("div");
+    box.className = "pebs-aw-box";
+    box.dataset.pebsAwBox = o.key;
+    const neu = this.neuErlaubt(sel);
+    const viele = neu || this.eintraege(sel).length > 8;
+    box.innerHTML = `${viele ? `<input type="search" class="pebs-aw-suche" maxlength="${Number(sel.getAttribute("maxlength")) || 80}" placeholder="${neu ? "Suchen oder neu …" : "Suchen …"}" aria-label="${neu ? "In der Liste suchen oder neu eingeben" : "In der Liste suchen"}" autocomplete="off">` : ""}<div class="pebs-aw-liste"></div>`;
+    const liste = box.lastElementChild;
+    if (viele) box.firstElementChild.value = o.text || "";
+    liste.innerHTML = this.zeilen(sel, o.text);
+    k.after(box);
+    if (o.rollen) liste.scrollTop = o.rollen;
+    liste.addEventListener("scroll", () => { if (this.offen) this.offen.rollen = liste.scrollTop; }, { passive: true });
+    if (o.fokus && viele) { try { box.firstElementChild.focus({ preventScroll: true }); } catch (e) { /* ohne Fokus weiter */ } }
+  }
+
+  quelle(el) {
+    const key = el && el.dataset && (el.dataset.pebsAw || (el.closest(".pebs-aw-box") || {}).dataset?.pebsAwBox);
+    return key ? [...this.wurzel.querySelectorAll(this.auswahl)].find((s) => s.dataset.pebsAw === key) : null;
+  }
+
+  ziel(e) {
+    const weg = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+    for (const el of weg) {
+      if (el === this.wurzel) break;
+      if (el && el.classList && (el.classList.contains("pebs-aw-knopf") || el.classList.contains("pebs-aw-zeile") || el.classList.contains("pebs-aw-box"))) return el;
+    }
+    return null;
+  }
+
+  klick(e) {
+    const el = this.ziel(e);
+    if (!el) return;
+    e.stopPropagation();
+    if (el.classList.contains("pebs-aw-box")) return; // Suchfeld und Zwischenraum: nichts weiter
+    e.preventDefault();
+    if (el.classList.contains("pebs-aw-knopf")) {
+      if (el.disabled) return;
+      const key = el.dataset.pebsAw;
+      this.offen = this.offen && this.offen.key === key ? null : { key, text: "", rollen: 0 };
+      this.pruefen();
+      const box = this.offen && el.nextElementSibling;
+      if (box && typeof PebsPosition !== "undefined" && typeof PebsPosition.zeigen === "function") { try { PebsPosition.zeigen(box, { ganz: true }); } catch (x) { /* bleibt, wo es ist */ } }
+      return;
+    }
+    const sel = this.quelle(el);
+    if (!sel || el.disabled) return;
+    this.waehlen(sel, el.dataset.wert);
+  }
+
+  waehlen(sel, wert) {
+    const anders = sel.value !== wert;
+    this.offen = null;
+    if (!this.istFeld(sel) && ![...sel.options].some((o) => o.value === wert)) { // neu angelegt
+      const o = document.createElement("option");
+      o.value = wert;
+      o.textContent = wert;
+      o.setAttribute("data-pebs-aw-eigen", ""); // die Karte erkennt daran: eben neu angelegt
+      sel.appendChild(o);
+    }
+    sel.value = wert;
+    this.pruefen();
+    if (anders && this.istFeld(sel)) sel.dispatchEvent(new Event("input", { bubbles: true }));
+    if (anders) sel.dispatchEvent(new Event("change", { bubbles: true }));
+    this.planen();
+  }
+
+  tippen(e) {
+    const feld = e.target && e.target.classList && e.target.classList.contains("pebs-aw-suche") ? e.target : (typeof e.composedPath === "function" ? e.composedPath()[0] : null);
+    if (!feld || !feld.classList || !feld.classList.contains("pebs-aw-suche") || !this.offen) return;
+    e.stopPropagation();
+    const sel = this.quelle(feld);
+    if (!sel) return;
+    this.offen.text = feld.value;
+    this.offen.fokus = true;
+    this.offen.rollen = 0;
+    feld.nextElementSibling.innerHTML = this.zeilen(sel, feld.value);
+  }
+
+  taste(e) {
+    const feld = typeof e.composedPath === "function" ? e.composedPath()[0] : e.target;
+    if (!feld || !feld.classList || !feld.classList.contains("pebs-aw-suche") || !this.offen) return;
+    if (e.key === "Escape") { e.stopPropagation(); this.offen = null; this.pruefen(); return; }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const z = feld.nextElementSibling.querySelectorAll("button.pebs-aw-zeile:not([disabled])");
+    const sel = this.quelle(feld);
+    if (z.length === 1 && sel) this.waehlen(sel, z[0].dataset.wert);
+  }
+}
+PebsAuswahl.CSS = `
+  select.pebs-aw-quelle, input.pebs-aw-quelle { display:none !important; }
+  button.pebs-aw-knopf.pebs-aw-feld { display:flex; width:100%; justify-content:space-between; min-height:36px; font-size:inherit; }
+  button.pebs-aw-knopf.pebs-aw-schmal { font-size:inherit; min-height:36px; }
+  button.pebs-aw-knopf > span.pebs-aw-leer { color:var(--secondary-text-color, #727272); }
+  button.pebs-aw-zeile.pebs-aw-neu { color:var(--primary-color, #257de0); font-weight:600; }
+  button.pebs-aw-knopf { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-height:30px; box-sizing:border-box; margin:0; font:inherit; font-size:.86rem; line-height:1.2; font-weight:400; text-align:left; padding:5px 8px 5px 10px; border-radius:10px; border:1px solid var(--divider-color, rgba(127,127,127,.35)); background:var(--card-background-color, #fff); color:var(--primary-text-color, #212121); cursor:pointer; }
+  button.pebs-aw-knopf > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  button.pebs-aw-knopf ha-icon { --mdc-icon-size:18px; flex:none; color:var(--secondary-text-color, #727272); }
+  button.pebs-aw-knopf[disabled] { opacity:.55; cursor:default; }
+  button.pebs-aw-knopf:focus-visible, button.pebs-aw-zeile:focus-visible { outline:2px solid var(--primary-color, #257de0); outline-offset:1px; }
+  button.pebs-aw-knopf.st-zu_pruefen > span { color: color-mix(in srgb, var(--warning-color, #ffa600) 70%, var(--primary-text-color, #212121)); font-weight:600; }
+  button.pebs-aw-knopf.st-zu_klaeren > span { color: color-mix(in srgb, #e65100 75%, var(--primary-text-color, #212121)); font-weight:600; }
+  button.pebs-aw-knopf.st-wartet > span, button.pebs-aw-knopf.st-spaeter > span { color: var(--primary-color, #257de0); font-weight:600; }
+  button.pebs-aw-knopf.st-erledigt > span { color: var(--success-color, #43a047); }
+  .pebs-aw-box { flex:1 1 100%; width:100%; box-sizing:border-box; border:1px solid var(--divider-color, rgba(127,127,127,.35)); border-radius:12px; padding:8px 10px; margin:6px 0; background:var(--secondary-background-color, rgba(127,127,127,.04)); color:var(--primary-text-color, #212121); font-size:.86rem; font-weight:400; font-style:normal; text-align:left; white-space:normal; cursor:default; }
+  input.pebs-aw-suche { display:block; width:100%; box-sizing:border-box; font:inherit; font-size:.88rem; padding:7px 9px; margin:0 0 6px; border-radius:10px; border:1px solid var(--divider-color, rgba(127,127,127,.35)); background:var(--card-background-color, #fff); color:var(--primary-text-color, #212121); }
+  .pebs-aw-liste { max-height:min(70vh, 560px); overflow-y:auto; overscroll-behavior:contain; }
+  button.pebs-aw-zeile { display:block; width:100%; box-sizing:border-box; margin:0; text-align:left; font:inherit; color:inherit; background:none; border:0; border-top:1px solid var(--divider-color, rgba(127,127,127,.35)); border-radius:0; padding:9px 8px; cursor:pointer; overflow-wrap:anywhere; }
+  button.pebs-aw-zeile:first-child, .pebs-aw-gruppe + button.pebs-aw-zeile { border-top:0; }
+  button.pebs-aw-zeile.an { background:rgba(37,125,224,.12); }
+  button.pebs-aw-zeile:hover { background:rgba(127,127,127,.12); }
+  button.pebs-aw-zeile[disabled] { opacity:.5; cursor:default; }
+  .pebs-aw-gruppe { font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--secondary-text-color, #727272); padding:8px 8px 3px; }
+`;
+
 // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
 // Jedes Eingabe- und Suchfeld (Text, Zahl, Suche, E-Mail, Telefon, Passwort, mehrzeilig) zeigt rechts ein ✕, sobald etwas
 // drinsteht: in Suchfeldern immer, in den anderen Feldern, solange man darin schreibt (am Rechner auch beim Darüberfahren).
@@ -4083,6 +4345,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       PebsPosition.anbinden(this.shadowRoot);
       this._mk = new PebsMarkieren(this.shadowRoot);
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+      PebsAuswahl.anbinden(this.shadowRoot, 'select[data-f="grund"]'); // helles Feld mit Liste
       PebsAz.anbinden(this.shadowRoot); // Auswahllisten von A bis Z
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._daten = null;
@@ -4385,7 +4648,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const reklamiert = !!(s.reklamation && s.reklamation.am);
       if (!reklamiert && !["ja", "nein"].includes(f.reklamiert)) return this._dlgFehler("Bitte angeben, ob der Sensor reklamiert wurde.");
       const daten = { sensor_id: d.id, grund };
-      if (neuerGrund) daten.merken = true;
+      if (neuerGrund || (grund && f.grund_eigen === grund)) daten.merken = true;
       if (!reklamiert) {
         daten.reklamiert = f.reklamiert === "ja";
         if (daten.reklamiert) {
@@ -4702,6 +4965,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         host.setAttribute("data-dexcom", "dialog");
         const root = host.attachShadow({ mode: "open" });
         PebsLeeren.anbinden(root); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+        PebsAuswahl.anbinden(root, 'select[data-f="grund"]'); // helles Feld mit Liste
         PebsAz.anbinden(root); // Auswahllisten von A bis Z
         PebsAktualisieren.anbinden(root); // animierte Aktualisieren-Knöpfe
         root.addEventListener("click", (e) => this._dlgKlick(e));
@@ -4762,6 +5026,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       if (!el || !this._dlg || el.tagName === "BUTTON") return;
       const k = el.dataset.f;
       this._dlg.f[k] = el.type === "checkbox" ? el.checked : el.value;
+      if (k === "grund" && el.tagName === "SELECT") { // über das Suchfeld neu angelegt (Baustein PebsAuswahl): in die Liste aufnehmen
+        const o = el.options[el.selectedIndex];
+        this._dlg.f.grund_eigen = o && o.hasAttribute("data-pebs-aw-eigen") ? el.value : "";
+      }
       this._einstMelden();
       if (geaendert && (el.type === "checkbox" || el.tagName === "SELECT")) this._dialogRender(false);
     }
@@ -5308,7 +5576,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const grund = String(neuerGrund ? f.grund_neu || "" : f.grund || "").trim().replace(/\s+/g, " ");
       if (neuerGrund && !grund) return this._dlgFehler("Bitte den neuen Grund eintragen.");
       const daten = { sensor_id: d.id, aktion: "setzen", am: f.am, fall: f.fall.trim(), grund, notiz: f.notiz };
-      if (neuerGrund) daten.grund_merken = true;
+      if (neuerGrund || (d.art !== "transmitter" && grund && f.grund_eigen === grund)) daten.grund_merken = true;
       if (f.ausfall_am) daten.ausfall_am = eingabeZuText(f.ausfall_am);
       return this._ausfuehren("dexcom_reklamation", daten, "Reklamation gespeichert – ich achte auf das Ersatzpaket.", true);
     }

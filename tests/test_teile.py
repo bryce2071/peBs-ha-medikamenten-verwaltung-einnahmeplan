@@ -99,3 +99,11 @@ async def test_zugang_und_gezaehlt_in_packungen_und_flaschen(hass):
     assert r["ok"] and a["bestand"] == 120 and a["packung"] == 20
     x = next(y for y in kern.ergebnis()["artikel"] if y["id"] == a["id"])
     assert x["bestand_teile"]["text"] == "24 Flaschen"
+
+
+def test_eigene_teil_namen_in_der_auswahl():
+    """Ab 1.32.0: Ein eigener Name („Kartuschen“) steht für alle Artikel in der Auswahl, solange ihn einer benutzt."""
+    namen = L.teil_namen([{"teil_name": "Kartuschen"}, {"teil_name": "flasche"}, {"teil_name": ""}, {}])
+    assert namen["Kartuschen"] == "Kartuschen" and namen["Flaschen"] == "Flasche"
+    assert list(namen) == sorted(namen, key=str.casefold)
+    assert L.teil_namen([]) == dict(sorted(L.TEILE.items(), key=lambda x: x[0].casefold()))

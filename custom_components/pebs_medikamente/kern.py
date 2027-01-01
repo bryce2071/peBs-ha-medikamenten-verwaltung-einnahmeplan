@@ -1858,7 +1858,7 @@ class Medikamente:
             "personen": [{"id": k, "name": v} for k, v in sorted(self._personen().items(), key=lambda x: x[1])],
             "kategorien": [{"id": k, **v} for k, v in L.ARTEN.items()],
             "einheiten": L.EINHEITEN,
-            "teil_namen": L.TEILE,
+            "teil_namen": L.teil_namen(self.daten["artikel"].values()),
             "verbrauch_arten": L.VERBRAUCH,
             "artikel": artikel,
             "heute": heute,
