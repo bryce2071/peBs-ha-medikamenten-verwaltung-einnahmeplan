@@ -489,3 +489,16 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
   Reklamationen) und an „Allgemein“; Schlüssel `cgm-…`. In den Teilansichten der Dexcom-Karte stehen sie nicht mehr.
 - Geprüft am 31.12.2026 im Test-Browser (echtes Chrome, echte Daten): Tippen, Punkt, Zuklappen mit Entwurf, Neuzeichnen,
   Fenster der anderen Karte daneben, Verwerfen, Speichern, Erklärungen je Reiter.
+
+## Entscheiden im peBs Assistenten: Dexcom-Sendung (ab 1.30.0)
+
+- Wunsch des Nutzers (31.12.2026/1.1.2027): Fragen stehen nur noch im Persönlichen Assistenten (peBs Assistent ab
+  1.114.0, „Zu entscheiden“), ein Tipp in der Karte springt direkt zum Eintrag. Neu: Gruppe `dexcom_lieferung`
+  („Dexcom: Was war in der Sendung?“) nach `packungen` – DHL-Sendungen mit Art `unbekannt`, nicht von Hand, nicht
+  ausgeblendet. `logik.dexcom_lieferung_eintraege` (aus der Sicht `dexcom.kern._dienst_liste`) und
+  `logik.dexcom_lieferung_auftrag` (Aktionen `eintragen` mit art/anzahl/modell → Dexcom-Dienst `lieferung` speichern,
+  `ausblenden`); `kern._dienst_assistent_entscheiden` verzweigt nach dem Feld `gruppe`. `DEXCOM_ART`/`DEXCOM_MODELLE`
+  in `logik.py` mit `dexcom/logik.py` (`ARTEN`, `MODELLE`) gleich halten. Test: `tests/test_logik.py`.
+- Dexcom-Karte: `_imBerater()`, `_zumBerater(id)`; in `lieferungAnsicht` Knopf „Im Berater entscheiden“
+  (`data-a="berater"`, `m.imBerater`), `_naechsteDa` springt bei einer unklaren Sendung dorthin. „Korrigieren“ bleibt.
+- Es bleiben in den Karten: „Gezählt – wie viel ist da?“ (Eintragen), Korrigieren, Papierkorb-Rückfragen.

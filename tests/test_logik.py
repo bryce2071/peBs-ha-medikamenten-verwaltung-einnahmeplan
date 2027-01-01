@@ -266,3 +266,19 @@ def test_heute_liste_und_aufraeumen():
              "pruefen": {}, "rezepte": {}}
     L.aufraeumen(daten, JETZT)
     assert list(daten["einnahmen"]) == [f"{a['id']}|2026-12-06|08:00"] and len(daten["buchungen"]) == 1
+
+
+def test_dexcom_sendung_im_assistenten():
+    """Ab 1.30.0: „Was war in der Sendung?“ steht im peBs Assistenten – erfundene Sendungen."""
+    lief = [{"id": "D1", "art": "unbekannt", "manuell": False, "aus": False, "zugestellt_am": "2026-12-20T10:00:00+01:00"},
+            {"id": "D2", "art": "quartal", "manuell": False, "aus": False},
+            {"id": "D3", "art": "unbekannt", "manuell": False, "aus": True},
+            {"id": "D4", "art": "unbekannt", "manuell": False, "aus": False, "versendet": "2026-12-28T08:00:00+01:00"}]
+    e = L.dexcom_lieferung_eintraege(lief, {"quartal_anzahl": 6, "modell_lieferung": "G7 15 Tage"})
+    assert [x["id"] for x in e] == ["D4", "D1"] and "vom 20.12.2026" in e[1]["titel"]
+    assert [f["wert"] for f in e[0]["felder"]] == ["quartal", 6, "G7 15 Tage"]
+    assert L.dexcom_lieferung_auftrag({"id": "D1", "aktion": "ausblenden"}) == ({"id": "D1", "aktion": "ausblenden"}, "")
+    auftrag, fehler = L.dexcom_lieferung_auftrag({"id": "D1", "aktion": "eintragen",
+                                                 "werte": {"art": "ersatz", "anzahl": "1", "modell": "G7"}})
+    assert not fehler and auftrag == {"id": "D1", "aktion": "speichern", "art": "ersatz", "anzahl": 1, "modell": "G7"}
+    assert L.dexcom_lieferung_auftrag({"id": "D1", "aktion": "eintragen", "werte": {"art": "x"}})[1]

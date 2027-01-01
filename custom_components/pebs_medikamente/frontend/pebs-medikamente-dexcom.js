@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.29.0";
+const DXK_VERSION = "1.30.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -435,6 +435,7 @@ export function hilfeHtml(m, key, titel, punkte, nachsatz = "") {
 export function hilfeAllgemeinHtml(m) {
   const assistent = ((m.daten && m.daten.gmail) || {}).quelle === "assistent";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    "<b>Entscheiden im Persönlichen Assistenten (neu in 1.30):</b> Kommt eine DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail, steht die Frage „Was war in der Sendung?“ jetzt im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ („Dexcom: Was war in der Sendung?“): <b>Inhalt eintragen …</b> fragt nach Art, Anzahl und Modell, <b>Zählt nicht</b> blendet die Sendung aus. Hier hat die Sendung den Knopf <b>Im Berater entscheiden</b>, und „Lieferung ist da“ springt bei einer unklaren Sendung ebenfalls direkt dorthin. „Korrigieren“ bleibt für alles Weitere (Zustellung, Notiz, Zeitraum). Ohne den Assistenten (oder mit einer Fassung vor 1.114) bleibt alles wie bisher.",
     "Der Bestand je Modell rechnet sich so: Bestandsaufnahme (Inventur) plus Lieferungen minus gesetzte Sensoren. „Reicht bis“ schätzt, wann der letzte aufgebraucht ist.",
     assistent
       ? "Lieferungen, Versand, DHL-Meldungen und Support-Fälle kommen vom <b>peBs Assistenten</b>: Er sieht dein Postfach alle 10 Minuten und bei jeder neuen Mail an (nur lesend) und gibt Mails von Dexcom und DHL-Mails zu Dexcom-Sendungen gleich hierher – dort stehen sie auch im Reiter „E-Mails“. Der Briefumschlag oben lässt ihn sofort nachsehen; „Alle neu einlesen“ (Zahnrad › Mails) liest alle Dexcom-Mails seit dem eingestellten Tag über ihn noch einmal."
@@ -1224,7 +1225,7 @@ function lieferungAnsicht(d, m) {
   const unklar = L.art === "unbekannt";
   return `${dKopf(lieferungTitel(L, tz), d)}
 <div class="inhalt">
-${unklar ? `<div class="frage">${icon("mdi:help-circle-outline")}<span>DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail. Unter „Korrigieren“ Art und Anzahl eintragen, damit der Bestand stimmt.</span></div>` : ""}
+${unklar ? `<div class="frage">${icon("mdi:help-circle-outline")}<span>DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail. ${m.imBerater && !L.aus ? "Was darin war, entscheidest du im Persönlichen Assistenten." : "Unter „Korrigieren“ Art und Anzahl eintragen, damit der Bestand stimmt."}</span></div>${m.imBerater && !L.aus ? `<div class="knoepfe">${knopf("berater", "Im Berater entscheiden", "haupt", d, "mdi:account-tie-voice-outline")}</div>` : ""}` : ""}
 ${wert("Status", `<span class="badge ${L.status === "zugestellt" ? "ok" : "gut"}">${esc(LIEF_STATUS[L.status] || L.status)}</span>`, L.zugestellt_angenommen ? "angenommen („kommt heute“ ohne spätere Zustellmeldung)" : "")}
 ${wert("Art", esc(ART_NAME[L.art] || L.art), L.herkunft === "kundendienst" ? "Versand laut Antwort des Kundenservice (ohne Versandbestätigung)" : L.herkunft === "abgeleitet" ? "ohne Versandmail – als fällige Lieferung erkannt; sonst unter „Korrigieren“ ändern" : "")}
 ${wert("Inhalt", (L.modell ? `${L.anzahl}× ${esc(L.modell)}` : `${L.anzahl} ${L.anzahl === 1 ? "Sensor" : "Sensoren"} (Modell unbekannt)`) + (L.transmitter ? ` + ${L.transmitter} Transmitter` : ""), L.art === "quartal" && !(L.korrigiert || []).includes("anzahl") ? "Anzahl nach Einstellung – in der Mail steht keine" : "")}
@@ -4247,6 +4248,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         alleLief: !!this._alleLief,
         daten: this._daten,
         tab: this._tab,
+        imBerater: this._imBerater(), // ab 1.30.0
         tz: this._tz(),
         heute: heuteIn(this._tz()),
         jetzt: Date.now(),
@@ -4578,6 +4580,23 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       });
     }
 
+    /* ab 1.30.0: „Was war in der Sendung?“ wird im peBs Assistenten („Persönlicher Assistent“) unter „Zu entscheiden“
+       beantwortet – hier bleibt der Hinweis mit Sprung direkt zum Eintrag. Ohne Assistent (oder älter als 1.114)
+       bleibt die Bedienung über „Korrigieren“. */
+    _imBerater() {
+      const pa = window.pebsAssistent;
+      const h = this._hass;
+      return !!(pa && pa.oeffnen && pa.da && pa.da(h) && h && h.services && h.services.pebs_medikamente && h.services.pebs_medikamente.assistent_entscheiden);
+    }
+
+    async _zumBerater(id) {
+      const pa = window.pebsAssistent;
+      const ok = pa && pa.oeffnen && await pa.oeffnen(this._hass, { ansicht: "entscheiden", ziel: "pebs_medikamente", gruppe: "dexcom_lieferung", eintrag: id,
+        zurueck: location.pathname + location.search, zurueckText: "Zurück zum Sensorbestand", herkunft: DXK_HERKUNFT });
+      if (ok) this._dialogZu();
+      else if (this._dlg) this._dlgFehler("Der peBs Assistent ist gerade nicht erreichbar.");
+    }
+
     _naechsteDa() {
       const daten = this._daten || {};
       const e = daten.einstellungen || {};
@@ -4586,6 +4605,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const unklar = (daten.lieferungen || [])
         .filter((L) => !L.manuell && !L.aus && L.art === "unbekannt" && Date.parse(L.zugestellt_am || L.versendet || "") > grenze)
         .sort((x, y) => String(y.versendet || "").localeCompare(String(x.versendet || "")))[0];
+      if (unklar && this._imBerater()) return this._zumBerater(unklar.id); // ab 1.30.0: die Frage steht im Berater
       if (unklar) {
         const f = this._liefFelder(unklar);
         Object.assign(f, { art: "quartal", anzahl: String(e.quartal_anzahl ?? 9), modell: e.modell_lieferung || "G7", transmitter: "" });
@@ -4768,6 +4788,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         return;
       }
       if (d.busy || el.disabled) return;
+      if (a === "berater") return this._zumBerater(d.id); // ab 1.30.0
       if (a === "zu") return this._dialogZu();
       if (a === "chip") {
         d.f[el.dataset.f] = el.dataset.v;

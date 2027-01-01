@@ -2161,3 +2161,69 @@ def aufraeumen(daten: dict[str, Any], jetzt: datetime) -> None:
     for k in sorted(packungen, key=lambda x: (packungen[x].get("status") == "offen", packungen[x].get("z") or ""))[
             :max(0, len(packungen) - PACKUNGEN_MAX)]:
         packungen.pop(k, None)
+
+
+# ---------------------------------------------------------------- Dexcom: „Was war in der Sendung?“ (ab 1.30.0)
+
+DEXCOM_ART = (("quartal", "Quartalslieferung"), ("ersatz", "Ersatz"), ("shop", "Webshop"), ("sonstige", "Sonstige"))
+DEXCOM_MODELLE = ("G6", "G7", "G7 15 Tage", "ONE+")
+
+
+def dexcom_lieferung_eintraege(lieferungen: Any, einstellungen: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Unklare Sendungen (Art „unbekannt“, nicht von Hand eingetragen, nicht ausgeblendet) als Einträge für „Zu
+    entscheiden“ im peBs Assistenten – neueste zuerst."""
+    e = einstellungen or {}
+    aus = []
+    for x in lieferungen or []:
+        if x.get("art") != "unbekannt" or x.get("manuell") or x.get("aus"):
+            continue
+        tag = str(x.get("zugestellt_am") or x.get("versendet") or "")[:10]
+        t = tag.split("-")
+        datum = f"{t[2]}.{t[1]}.{t[0]}" if len(t) == 3 else ""
+        aus.append({
+            "id": str(x["id"]), "datum": tag,
+            "titel": f"DHL-Sendung von Dexcom{f' vom {datum}' if datum else ''} – was war darin?",
+            "unter": " · ".join(t for t in ("zugestellt" if x.get("zugestellt_am") else "unterwegs",
+                                           f"Sendung {x['sendungsnr']}" if x.get("sendungsnr") else "") if t),
+            "hinweis": "Zu dieser Sendung gab es keine Versand- oder Reklamationsmail von Dexcom. Trag ein, was darin "
+                       "war, damit der Sensorbestand stimmt.",
+            "aktionen": [{"key": "eintragen", "name": "Inhalt eintragen …", "icon": "mdi:package-variant-closed-check",
+                          "haupt": True, "formular": True},
+                         {"key": "ausblenden", "name": "Zählt nicht", "icon": "mdi:eye-off-outline"}],
+            "felder": [
+                {"key": "art", "name": "Art", "typ": "auswahl", "pflicht": True, "wert": "quartal",
+                 "optionen": [{"wert": k, "name": n} for k, n in DEXCOM_ART]},
+                {"key": "anzahl", "name": "Anzahl Sensoren", "typ": "zahl", "pflicht": True, "min": 0, "max": 50,
+                 "schritt": 1, "wert": e.get("quartal_anzahl") if e.get("quartal_anzahl") is not None else 9},
+                {"key": "modell", "name": "Modell", "typ": "auswahl", "pflicht": True,
+                 "wert": e.get("modell_lieferung") or "G7",
+                 "optionen": [{"wert": m, "name": m} for m in DEXCOM_MODELLE]},
+            ]})
+    return sorted(aus, key=lambda x: x["datum"], reverse=True)
+
+
+def dexcom_lieferung_auftrag(p: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """Antwort aus „Zu entscheiden“ → Auftrag für den Dexcom-Dienst ``lieferung`` – (auftrag, fehler)."""
+    lid = str(p.get("id") or "").strip()
+    aktion = str(p.get("aktion") or "").strip().lower()
+    if not lid:
+        return {}, "Die Sendung fehlt."
+    if aktion == "ausblenden":
+        return {"id": lid, "aktion": "ausblenden"}, ""
+    if aktion != "eintragen":
+        return {}, "Unbekannte Aktion (eintragen, ausblenden)."
+    w = p.get("werte") if isinstance(p.get("werte"), dict) else {}
+    art = str(w.get("art") or "")
+    if art not in dict(DEXCOM_ART):
+        return {}, "Bitte die Art wählen."
+    try:
+        anzahl = int(float(w.get("anzahl")))
+    except (TypeError, ValueError):
+        return {}, "Bitte die Anzahl angeben."
+    if not 0 <= anzahl <= 50:
+        return {}, "Anzahl bitte 0 bis 50."
+    modell = str(w.get("modell") or "")
+    if modell not in DEXCOM_MODELLE:
+        return {}, "Bitte das Modell wählen."
+    return {"id": lid, "aktion": "speichern", "art": art, "anzahl": anzahl, "modell": modell}, ""
+

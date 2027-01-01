@@ -60,6 +60,9 @@ def _leer() -> dict[str, Any]:
             "einstellungen": dict(STANDARD_EINSTELLUNGEN)}
 
 
+DEXCOM_LIEFERUNG = "dexcom_lieferung"  # Gruppe in „Zu entscheiden“ (ab 1.30.0)
+
+
 class Medikamente:
     """Alles, was die Integration tut – je Eintrag einmal."""
 
@@ -1459,6 +1462,7 @@ class Medikamente:
                 "aktionen": [{"key": "wiederherstellen", "name": "Wiederherstellen", "icon": "mdi:restore"}]}
                for x in alle if x["status"] == "verworfen" and
                (L.zeitpunkt(x.get("entschieden"), jetzt.tzinfo) or jetzt) >= alt]
+        dexcom_sendungen = await self._dexcom_lieferungen_gruppe()  # ab 1.30.0, steht nach den Packungen
         return {"ok": True, "name": NAME, "gruppen": [{
             "key": "packungen", "titel": "Packungen in den Bestand", "icon": "mdi:pill",
             "text": "Fotos von Medikamenten und Diabetesbedarf, die du hochgeladen hast – mehrere Fotos derselben "
@@ -1468,9 +1472,40 @@ class Medikamente:
                     "beim gesetzten Sensor ein (Reiter „CGM“); hier steht nur, was zu keinem Sensor passt.",
             "leer": "Keine Packungsfotos offen.",
             "eintraege": [self._packung_eintrag(x, jetzt) for x in alle if x["status"] == "offen"],
-            "verworfen": weg}]}
+            "verworfen": weg}, *dexcom_sendungen]}
+
+    async def _dexcom_lieferungen_gruppe(self) -> list[dict[str, Any]]:
+        """Ab 1.30.0 (Wunsch des Nutzers vom 31.12.2026: Fragen stehen nur noch im Persönlichen Assistenten): DHL-Sendungen
+        von Dexcom ohne Versand- oder Reklamationsmail – was war darin? Ohne Dexcom-Teil keine Gruppe."""
+        kern = self.dexcom.kern if self.dexcom is not None else None
+        if kern is None:
+            return []
+        try:
+            sicht = await kern._dienst_liste({})  # noqa: SLF001 – dieselbe Sicht wie die Dexcom-Karte
+        except Exception:  # noqa: BLE001 – die Packungen sollen trotzdem erscheinen
+            return []
+        e = (kern.daten.get("einstellungen") or {})
+        return [{"key": DEXCOM_LIEFERUNG, "titel": "Dexcom: Was war in der Sendung?", "icon": "mdi:package-variant-closed",
+                 "text": "DHL-Sendungen von Dexcom, zu denen es keine Versand- oder Reklamationsmail gab.\n"
+                         "„Inhalt eintragen …“ fragt nach Art, Anzahl und Modell – dann stimmt der Sensorbestand. "
+                         "„Zählt nicht“ blendet die Sendung aus (einblenden in der Karte an der Sendung).\n"
+                         "Alles Weitere (Zustellung, Notiz, Versorgungszeitraum) korrigierst du in der Karte.",
+                 "leer": "Keine unklaren Sendungen.",
+                 "eintraege": L.dexcom_lieferung_eintraege(sicht.get("lieferungen"), e), "verworfen": []}]
 
     async def _dienst_assistent_entscheiden(self, p: dict[str, Any]) -> dict[str, Any]:
+        if str(p.get("gruppe") or "") == DEXCOM_LIEFERUNG:  # ab 1.30.0
+            kern = self.dexcom.kern if self.dexcom is not None else None
+            if kern is None:
+                return {"ok": False, "fehler": "Der Dexcom-Teil ist nicht eingerichtet."}
+            auftrag, fehler = L.dexcom_lieferung_auftrag(p)
+            if fehler:
+                return {"ok": False, "fehler": fehler}
+            erg = await kern._dienst_lieferung(auftrag)  # noqa: SLF001
+            if not erg.get("ok"):
+                return {"ok": False, "fehler": erg.get("fehler") or "Nicht gespeichert."}
+            return {"ok": True, "text": "Ausgeblendet – zählt nicht." if auftrag["aktion"] == "ausblenden"
+                    else "Als Lieferung gezählt."}
         x = self.daten["packungen"].get(str(p.get("id") or ""))
         if x is None:
             return {"ok": False, "fehler": "Diesen Eintrag gibt es nicht (mehr)."}
