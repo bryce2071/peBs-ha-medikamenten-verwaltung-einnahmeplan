@@ -18,6 +18,8 @@ and when to reorder, with push notifications. Redeemed German e-prescriptions fr
 automatically; packs can be scanned (securPharm Data Matrix: PZN, expiry, batch, serial number). Since 1.1.0 it also
 contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbestand. German user interface.*
 
+Alle Einstellungen der Karte lassen sich ab 1.34.0 im Karten-Editor von Home Assistant in Feldern ändern.
+
 ## Funktionen
 
 - **Je Person ein eigener Bestand.** Nimmt jemand anderes dasselbe Mittel, ist das ein eigener Artikel („Für andere

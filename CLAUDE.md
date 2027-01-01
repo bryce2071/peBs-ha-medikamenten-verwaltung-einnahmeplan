@@ -554,3 +554,12 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
   Teilstücke ohne Namen zählen als „Stück“; nur der Name ändert sich). Karte: Knopf „… umbenennen“ neben der Auswahl
   im Formular (`teil-um`, `teil-um-ok`, Werte `teil_um`/`teil_neu` im Formular). Feste Namen (`TEILE`) bleiben in der Liste.
 - Test: `tests/test_teile.py::test_einzahl_mehrzahl_in_einem_namen_und_umbenennen`. Karte nur mit `node --check` geprüft.
+
+## Felder im Karten-Editor (ab 1.34.0)
+
+- Wunsch des Nutzers (1.1.2027): alles im gewohnten Editor von Home Assistant in Feldern ändern, nie nur im Code.
+- Gemeinsamer Baustein `PebsFelder` (gleich in allen peBs-Karten): Karten geben `PebsFelder.form([...])` in `getConfigForm()`
+  zurück, Zeilen einer Entitäten-Karte `PebsFelder.element([...])` in `getConfigElement()`. Jede neue Einstellung dort eintragen.
+- Regeln: lange Listen ans Ende, Überschriften nach oben; keine Listen in Listen (flache Felder nehmen und in `setConfig`
+  umrechnen); Schalter nur so, dass „aus“ der Standard ist (`ohne_…`), weil ein fehlender Wert als „aus“ erscheint; Auswahlwerte
+  als Text. `PebsFelder.sauber(config)` vor dem Mischen mit Standardwerten, geleerte Felder kommen als `undefined`.

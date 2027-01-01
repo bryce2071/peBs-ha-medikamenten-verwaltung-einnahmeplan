@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.33.0";
+const DXK_VERSION = "1.34.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -435,6 +435,7 @@ export function hilfeHtml(m, key, titel, punkte, nachsatz = "") {
 export function hilfeAllgemeinHtml(m) {
   const assistent = ((m.daten && m.daten.gmail) || {}).quelle === "assistent";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    "<b>Einstellungen in Feldern (neu in 1.34):</b> Was die CGM-Karte zeigt, änderst du so: Dashboard bearbeiten (Stift oben rechts), dann bei der Karte „Bearbeiten“. Alles steht dort in Feldern, ohne Code.",
     "<b>Entscheiden im Persönlichen Assistenten (neu in 1.30):</b> Kommt eine DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail, steht die Frage „Was war in der Sendung?“ jetzt im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ („Dexcom: Was war in der Sendung?“): <b>Inhalt eintragen …</b> fragt nach Art, Anzahl und Modell, <b>Zählt nicht</b> blendet die Sendung aus. Gefragt wird nur nach Sendungen der letzten 60 Tage (neu in 1.30.1) – ältere ändern am heutigen Bestand nichts und lassen sich weiter über „Korrigieren“ eintragen. Hier hat die Sendung den Knopf <b>Im Berater entscheiden</b>, und „Lieferung ist da“ springt bei einer unklaren Sendung ebenfalls direkt dorthin. „Korrigieren“ bleibt für alles Weitere (Zustellung, Notiz, Zeitraum). Ohne den Assistenten (oder mit einer Fassung vor 1.114) bleibt alles wie bisher.",
     "Der Bestand je Modell rechnet sich so: Bestandsaufnahme (Inventur) plus Lieferungen minus gesetzte Sensoren. „Reicht bis“ schätzt, wann der letzte aufgebraucht ist.",
     assistent
@@ -4330,7 +4331,80 @@ const DXK_SPEICHERN = new Set(["sensor-speichern", "rek-speichern", "vorzeitig-s
   "tx-speichern", "tx-zaehlen-speichern", "naechste-frist-speichern", "rezept-termin", "inventur-speichern", "einst-speichern"]);
 
 if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" && !customElements.get("dexcom-karte")) {
+  // ------------------------------------------------------------------ Felder im Karten-Editor (gleich in allen peBs-Karten)
+  // Macht alle Einstellungen einer Karte im Editor von Home Assistant als Felder änderbar, ohne Code. Karten geben
+  // PebsFelder.form([...]) in getConfigForm() zurück, Zeilen einer Entitäten-Karte PebsFelder.element([...]) in getConfigElement()
+  // (dort kennt Home Assistant getConfigForm nicht). Lange Listen immer ans Ende, Überschriften und Farben nach oben.
+  // Keine Listen in Listen: Home Assistant öffnet je Eintrag ein Fenster, ein zweites darin geht nicht zuverlässig.
+  class PebsFelder {
+    static feld(name, label, selector, hilfe = "", mehr = {}) { return { name, label, selector, hilfe, ...mehr }; }
+    static text(name, label, hilfe, mehr) { return PebsFelder.feld(name, label, { text: {} }, hilfe, mehr); }
+    static langtext(name, label, hilfe) { return PebsFelder.feld(name, label, { text: { multiline: true } }, hilfe); }
+    static texte(name, label, hilfe) { return PebsFelder.feld(name, label, { text: { multiple: true } }, hilfe); }
+    static zahl(name, label, min, max, einheit, hilfe, step = 1) {
+      return PebsFelder.feld(name, label, { number: { min, max, step, mode: "box", ...(einheit ? { unit_of_measurement: einheit } : {}) } }, hilfe);
+    }
+    static schalter(name, label, hilfe) { return PebsFelder.feld(name, label, { boolean: {} }, hilfe); }
+    static symbol(name, label) { return PebsFelder.feld(name, label, { icon: {} }); }
+    static entitaet(name, label, domain, hilfe, mehr) {
+      return PebsFelder.feld(name, label, { entity: domain ? { filter: { domain } } : {} }, hilfe, mehr);
+    }
+    static wahl(name, label, werte, hilfe, mehr = {}) {
+      return PebsFelder.feld(name, label, { select: { mode: "dropdown", options: werte.map(([value, text]) => ({ value: String(value), label: text })), ...mehr } }, hilfe);
+    }
+    static liste(name, label, titel, zweite, felder, hilfe) {
+      const fields = Object.fromEntries(felder.map((f) => [f.name, { label: f.label, selector: f.selector, ...(f.required ? { required: true } : {}) }]));
+      return PebsFelder.feld(name, label, { object: { multiple: true, label_field: titel, ...(zweite ? { description_field: zweite } : {}), fields } }, hilfe);
+    }
+    // Aufklappbare Gruppe; mit name liegen die Werte darin unter diesem Namen, sonst direkt in der Karte
+    static gruppe(name, title, icon, schema, offen = false) {
+      return { name: name || title, type: "expandable", title, icon, expanded: offen, schema, ...(name ? {} : { flatten: true }) };
+    }
+    static form(schema) {
+      return { schema, computeLabel: (s) => s.label || s.title || s.name, computeHelper: (s) => s.hilfe || "" };
+    }
+    // Geleerte Felder kommen als undefined – sie sollen den Standard der Karte nicht überschreiben
+    static sauber(c) { return Object.fromEntries(Object.entries(c || {}).filter(([, w]) => w !== undefined && w !== null)); }
+    static element(schema) {
+      if (!customElements.get("pebs-felder-editor")) customElements.define("pebs-felder-editor", class extends HTMLElement {
+        set hass(h) { this._h = h; if (this._f) this._f.hass = h; }
+        setConfig(c) {
+          this._c = c;
+          if (!this._f) {
+            const f = (this._f = document.createElement("ha-form"));
+            Object.assign(f, this.felder);
+            f.addEventListener("value-changed", (ev) => {
+              ev.stopPropagation();
+              this._c = { ...this._c, ...ev.detail.value };
+              for (const k of Object.keys(this._c)) if (this._c[k] === undefined) delete this._c[k];
+              f.data = this._c;
+              this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._c }, bubbles: true, composed: true }));
+            });
+            this.appendChild(f);
+          }
+          this._f.hass = this._h;
+          this._f.data = c;
+        }
+      });
+      const e = document.createElement("pebs-felder-editor");
+      e.felder = PebsFelder.form(schema);
+      return e;
+    }
+  }
+  // ------------------------------------------------------------------ Ende „Felder im Karten-Editor“
+
   class DexcomKarte extends HTMLElement {
+    static getConfigForm() {
+      const F = PebsFelder;
+      return F.form([
+        F.wahl("ansicht", "Was die Karte zeigt", [["alles", "Alles"], ["kacheln", "Laufender Sensor und Kästen"], ["sensoren", "Nur Sensoren"], ["lieferungen", "Nur Lieferungen"], ["reklamationen", "Nur Reklamationen"]]),
+        F.text("titel", "Überschrift"),
+        F.wahl("tab", "Reiter beim ersten Öffnen (nur bei „Alles“)", TABS),
+        F.text("ziel", "Seite, die ein Tipp auf einen Kasten öffnet", "Adresse in Home Assistant, leer = Tab „Medikamente“."),
+        F.entitaet("sensor", "Sensor für den Bestand (meist leer lassen)", "sensor", "Leer = sensor.dexcom_bestand."),
+      ]);
+    }
+
     // Rückmeldung beim Speichern in der Maske; die Maske wird jedes Mal neu angelegt
     get _spDlg() {
       const wurzel = this._dlgHost && this._dlgHost.shadowRoot;
@@ -4381,7 +4455,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     setConfig(config) {
-      this._cfg = { ...STANDARD, ...(config || {}) };
+      this._cfg = { ...STANDARD, ...PebsFelder.sauber(config) };
       const teil = ansichtVon(this._cfg);
       if (TABS.some(([k]) => k === teil)) this._tab = teil; // feste Teilansicht (ab 1.24.0)
       else if (this._tabFest) this._tab = "";
