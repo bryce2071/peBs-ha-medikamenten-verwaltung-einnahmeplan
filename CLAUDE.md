@@ -539,3 +539,18 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
 - Grund: „Neuer Grund …“ steht nicht mehr in der Liste (Attributwert), Neues kommt als normaler Wert; Dexcom merkt es
   über `f.grund_eigen` (`_dlgFeld`) und schickt dann `merken`/`grund_merken` wie bei „+ Neuer Grund …“.
 - Geprüft am 1.1.2027: der Baustein allein im Test-Browser (Handybreite); diese Karte nicht im Bild.
+
+## Packungseinheit umbenennen, Einzahl und Mehrzahl in einem Namen (ab 1.33.0)
+
+- Wunsch des Nutzers (1.1.2027): eine vorhandene Einheit von „Packung besteht aus“ umbenennen, und alle Artikel, die sie
+  tragen, bekommen den neuen Namen von selbst; Einzahl/Mehrzahl über „Kartusche(n)“ – „für alle Mehrzahlfelder“.
+- `logik.formen(name)` („Kartusche(n)“ → Einzahl „Kartusche“, Mehrzahl „Kartuschen“; Endung 1–3 Buchstaben in Klammern
+  direkt am Wort) und `logik.wort(name, anzahl, einzahl)` – gilt für Teilstücke (`teil_wort`) und die Einheit
+  (`menge_text`). Karte: `wortFormen`/`wortForm` (gleiche Regel – gleich halten), `mengeText`. Neue Felder mit
+  Mehrzahl-Namen immer über `wort` bzw. `wortForm` ausgeben.
+- Gespeichert bleibt der Name, wie eingegeben (`a["teil_name"]` = „Kartusche(n)“). `ergebnis()` liefert je Artikel
+  `teil_name` (Mehrzahl, für die Anzeige), `teil_einzahl` und `teil_roh` (gespeicherter Name, fürs Formular).
+- Umbenennen: Dienst `einstellungen` mit `teil_von`/`teil_nach` → `logik.teil_umbenennen` (alle Artikel mit dem Namen;
+  Teilstücke ohne Namen zählen als „Stück“; nur der Name ändert sich). Karte: Knopf „… umbenennen“ neben der Auswahl
+  im Formular (`teil-um`, `teil-um-ok`, Werte `teil_um`/`teil_neu` im Formular). Feste Namen (`TEILE`) bleiben in der Liste.
+- Test: `tests/test_teile.py::test_einzahl_mehrzahl_in_einem_namen_und_umbenennen`. Karte nur mit `node --check` geprüft.

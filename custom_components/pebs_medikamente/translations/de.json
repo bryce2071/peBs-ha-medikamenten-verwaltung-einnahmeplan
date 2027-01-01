@@ -539,6 +539,14 @@
           "name": "Nur für Administratoren",
           "description": "Karte und Dienste nur für Administratoren."
         },
+        "teil_von": {
+          "name": "Teilstücke umbenennen: bisheriger Name",
+          "description": "Zusammen mit dem neuen Namen: benennt „Packung besteht aus“ bei allen Artikeln um, die diesen Namen tragen."
+        },
+        "teil_nach": {
+          "name": "Teilstücke umbenennen: neuer Name",
+          "description": "Neuer Name, z. B. Kartusche(n) – in Klammern die Endung der Mehrzahl."
+        },
         "grund_weg": {
           "name": "Grund aus der Liste nehmen",
           "description": "Diesen Grund nicht mehr vorschlagen; gespeicherte Einnahmen behalten ihn."

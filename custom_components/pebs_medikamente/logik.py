@@ -150,14 +150,30 @@ def zahl_text(x: Any) -> str:
     return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-def menge_text(menge: Any, einheit: Any) -> str:
-    e = str(einheit or "").strip()
+_FORMEN = re.compile(r"^(.*[^\W\d_])\(([^\W\d_]{1,3})\)$")
+
+
+def formen(name: Any) -> tuple[str, str] | None:
+    """„Kartusche(n)“ → („Kartusche“, „Kartuschen“): Einzahl und Mehrzahl in einem Namen (ab 1.33.0), sonst None."""
+    m = _FORMEN.match(str(name or "").strip())
+    return (m.group(1), m.group(1) + m.group(2)) if m else None
+
+
+def wort(name: Any, anzahl: Any = 2, einzahl: dict[str, str] | None = None) -> str:
+    """Name in Einzahl (bei genau 1) oder Mehrzahl – aus „Name(n)“ oder aus der Tabelle der festen Namen."""
+    n = str(name or "").strip()
     try:
-        eins = abs(float(menge)) == 1
+        eins = abs(float(anzahl)) == 1
     except (TypeError, ValueError):
         eins = False
-    if eins and e in EINZAHL:
-        e = EINZAHL[e]
+    f = formen(n)
+    if f:
+        return f[0] if eins else f[1]
+    return (einzahl or {}).get(n, n) if eins else n
+
+
+def menge_text(menge: Any, einheit: Any) -> str:
+    e = wort(einheit, menge, EINZAHL)
     return f"{zahl_text(menge)} {e}".strip()
 
 
@@ -612,7 +628,7 @@ def zugang_menge(a: dict[str, Any], *, menge: Any = None, packungen: Any = None,
 
 def teil_name_sauber(wert: Any) -> str:
     """Name der Teilstücke: bekannte Namen in ihrer Schreibweise (auch aus der Einzahl), sonst wie eingegeben."""
-    t = txt(wert, 20)
+    t = txt(wert, 24)
     if not t:
         return ""
     for mehrzahl, einzahl in TEILE.items():
@@ -633,12 +649,27 @@ def teil_namen(artikel: Any) -> dict[str, str]:
 
 def teil_wort(a: dict[str, Any], anzahl: Any = 2) -> str:
     """„Flaschen“ bzw. „Flasche“ (bei genau 1)."""
-    name = a.get("teil_name") or TEIL_STANDARD
-    try:
-        eins = abs(float(anzahl)) == 1
-    except (TypeError, ValueError):
-        eins = False
-    return TEILE.get(name, name) if eins else name
+    return wort(a.get("teil_name") or TEIL_STANDARD, anzahl, TEILE)
+
+
+def teil_umbenennen(artikel: Any, von: Any, nach: Any) -> tuple[int, str]:
+    """Benennt die Teilstücke bei allen Artikeln um, die diesen Namen tragen (ab 1.33.0) → (Anzahl, Fehler).
+
+    Nur der Name ändert sich – Inhalt, Packungsgröße und Bestand bleiben. Artikel mit Teilstücken ohne Namen
+    tragen „Stück“ und zählen dabei mit.
+    """
+    alt, neu = teil_name_sauber(von), teil_name_sauber(nach)
+    if not alt or not neu:
+        return 0, "Bitte den bisherigen und den neuen Namen angeben."
+    if alt == neu:
+        return 0, "Der neue Name ist derselbe wie der alte."
+    n = 0
+    for a in artikel or []:
+        name = teil_name_sauber(a.get("teil_name")) or (TEIL_STANDARD if a.get("teil") else "")
+        if name == alt:
+            a["teil_name"] = neu
+            n += 1
+    return n, ""
 
 
 def teil_text(a: dict[str, Any], anzahl: Any) -> str:

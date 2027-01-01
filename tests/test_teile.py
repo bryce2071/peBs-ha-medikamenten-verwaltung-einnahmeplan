@@ -107,3 +107,20 @@ def test_eigene_teil_namen_in_der_auswahl():
     assert namen["Kartuschen"] == "Kartuschen" and namen["Flaschen"] == "Flasche"
     assert list(namen) == sorted(namen, key=str.casefold)
     assert L.teil_namen([]) == dict(sorted(L.TEILE.items(), key=lambda x: x[0].casefold()))
+
+
+def test_einzahl_mehrzahl_in_einem_namen_und_umbenennen():
+    """Ab 1.33.0: „Kartusche(n)“ = 1 Kartusche / 3 Kartuschen; Umbenennen gilt für alle Artikel mit dem Namen."""
+    assert L.formen("Kartusche(n)") == ("Kartusche", "Kartuschen") and L.formen("Set(s)") == ("Set", "Sets")
+    assert L.formen("Flaschen") is None and L.formen("Stück (2)") is None
+    assert L.menge_text(1, "Kartusche(n)") == "1 Kartusche" and L.menge_text(3, "Kartusche(n)") == "3 Kartuschen"
+    assert L.menge_text(1, "Tabletten") == "1 Tablette"
+    artikel = [{"teil": 10, "teil_name": "Kartuschen", "bestand": 40}, {"teil": 5, "teil_name": "Flaschen"},
+               {"teil": 2}, {"teil_name": "Kartuschen"}]
+    assert L.teil_umbenennen(artikel, "Kartuschen", "Kartusche(n)") == (2, "")
+    assert [a.get("teil_name") for a in artikel] == ["Kartusche(n)", "Flaschen", None, "Kartusche(n)"]
+    assert artikel[0]["bestand"] == 40 and L.teil_text(artikel[0], 1) == "1 Kartusche"
+    assert L.teil_text(artikel[0], 4) == "4 Kartuschen"
+    assert L.teil_umbenennen(artikel, "Stück", "Teil(e)") == (1, "") and artikel[2]["teil_name"] == "Teil(e)"
+    assert L.teil_umbenennen(artikel, "Flaschen", "flasche")[1] and L.teil_umbenennen(artikel, "", "x")[1]
+    assert "Kartusche(n)" in L.teil_namen(artikel)

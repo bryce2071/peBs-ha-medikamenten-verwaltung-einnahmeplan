@@ -539,6 +539,14 @@
           "name": "Admins only",
           "description": "Card and services for administrators only."
         },
+        "teil_von": {
+          "name": "Rename pack parts: old name",
+          "description": "Together with the new name: renames the pack parts of every item using this name."
+        },
+        "teil_nach": {
+          "name": "Rename pack parts: new name",
+          "description": "New name, e.g. Kartusche(n) – the plural ending in brackets."
+        },
         "grund_weg": {
           "name": "Remove reason from list",
           "description": "No longer suggest this reason; stored intakes keep it."

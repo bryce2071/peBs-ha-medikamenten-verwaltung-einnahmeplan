@@ -1705,6 +1705,12 @@ class Medikamente:
             if link and not re.fullmatch(r"/[^\s<>\"'`]{0,200}", link):
                 return {"ok": False, "fehler": "Link: bitte einen Pfad in Home Assistant wie /lovelace/medikamente."}
             e["link"] = link
+        if p.get("teil_von") or p.get("teil_nach"):  # ab 1.33.0: Teilstücke bei allen Artikeln umbenennen
+            anzahl, fehler = L.teil_umbenennen(self.daten["artikel"].values(), p.get("teil_von"), p.get("teil_nach"))
+            if fehler:
+                return {"ok": False, "fehler": fehler}
+            return {"ok": True, "anzahl": anzahl, "name": L.teil_name_sauber(p.get("teil_nach")),
+                    "text": f"{anzahl} Artikel umbenannt." if anzahl else "Kein Artikel trägt diesen Namen."}
         if p.get("grund_weg"):  # nur aus der Auswahlliste; gespeicherte Einnahmen behalten ihren Grund
             self.daten["gruende"].pop(str(p["grund_weg"]), None)
         self._letzte_pruefung = None  # Nachbestellen gleich neu prüfen
@@ -1811,7 +1817,8 @@ class Medikamente:
             sensor_heute=(a.get("sensor_tage") or {}).get(heute.isoformat()),
         )
         if a.get("teil"):  # ab 1.22.0: Teilstücke der Packung (z. B. Flaschen) – nur Anzeige
-            aus.update(teil_name=a.get("teil_name") or L.TEIL_STANDARD, teil_einzahl=L.teil_wort(a, 1),
+            aus.update(teil_name=L.teil_wort(a, 2), teil_einzahl=L.teil_wort(a, 1),
+                       teil_roh=a.get("teil_name") or L.TEIL_STANDARD,
                        teile_je_packung=L.teile_je_packung(a),
                        bestand_teile=L.aufteilung(a, r["bestand"]) if r["bestand"] is not None else {})
         return aus
