@@ -615,3 +615,14 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
   echten Abstände, ab drei Abständen; vorher der Rhythmus). „Wechsel fällig“ gibt es für solche Artikel nicht.
 - Kopie für eine andere Person: Verbrauch wird „nach Bedarf“. Alle aktiven Artikel mit demselben Geber buchen ab – eine zweite
   Insulinpackung als eigener Artikel deshalb pausieren. Tests: `tests/test_folge.py`.
+
+## Zusätzlichen Wechsel von Hand nachtragen (ab 1.36.1)
+
+- „Gewechselt um …“ steht auch am Artikel im Reiter „Bestand“. Liegt die Zeit mehr als 30 min (`WECHSEL_GLEICH`) neben einem
+  Sensor-Wechsel, ist es ein zusätzlicher Wechsel und bucht ab; näher dran bestätigt sie ihn nur und ändert die Zeit. Liegt sie vor
+  dem letzten bekannten Wechsel, bleibt `letzter_wechsel` stehen (Buchung ohne `vorher`).
+- Warum 30 min: In den YourLoops-Daten des Nutzers (29.8.2026–1.1.2027, 44 Reservoirwechsel) kamen zwei Meldungen nach 3 bzw. 1 min
+  doppelt – derselbe Vorgang, kein zweites Reservoir. Echte kurze Abstände gibt es beim Katheter (Set neu gesetzt nach 1,2 h,
+  sonst ab 26 h). Nicht „zwei Meldungen kurz hintereinander = zwei Wechsel“ einbauen.
+- Abruf von YourLoops alle 5 min; der Dienst `yourloops.meldungen` hätte die ganze Liste der Wechsel, falls der Sensor (nur der
+  letzte) je nicht reicht. Der Nutzer will das nicht automatisch, sondern trägt Ausnahmen selbst ein (2.1.2027).

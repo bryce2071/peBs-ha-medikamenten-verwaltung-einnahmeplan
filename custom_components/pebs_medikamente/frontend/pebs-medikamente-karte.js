@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.36.0";
+const VERSION = "1.36.1";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3688,7 +3688,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `<b>Nicht genommen</b> bucht die Menge zurück in den Vorrat – so bleibt die Stückzahl genau. Antwortest du danach doch mit „genommen“, bucht sie wieder ab. Bestätigen musst du nichts: Unbestätigte Einnahmen gelten als genommen. „Genommen“ in der Push-Nachricht speichert die geplante Uhrzeit.`,
       `Schon vorher genommen? Bei einer geplanten Einnahme „Jetzt genommen“ oder „Genommen um …“ antippen – dann bucht der Zeitplan sie nicht noch einmal ab. „Nicht nehmen“ lässt eine geplante Einnahme aus, „Wieder einplanen“ nimmt das zurück.`,
       `Unbestätigte Einnahmen von gestern stehen oben zum Nachtragen.`,
-      `<b>Zeit des Wechsels (neu in 1.35):</b> <b>Gewechselt</b> trägt den Wechsel mit der Uhrzeit von jetzt ein, <b>Gewechselt um …</b> öffnet ein Feld für Tag und Uhrzeit – wenn du erst später daran denkst. Eine schon eingetragene Zeit berichtigst du unter <b>Verlauf</b> mit „Zeit ändern“. Ist am Artikel unter „Bearbeiten“ ein <b>Wechsel aus Sensor</b> eingetragen (z. B. „Reservoir gewechselt“ aus dem Diabetes-System), trägt sich der Wechsel von selbst mit der gemeldeten Zeit ein und bucht ab; hast du vorher schon „Gewechselt“ getippt, wird nur die Zeit berichtigt – nie doppelt abgebucht. Gebucht wird allein nach der Meldung des Sensors, nicht nach dem Rhythmus „alle … Tage“: auch ein vorzeitiger Wechsel (z. B. Set verstopft) zählt. Der Rhythmus bestimmt dann nur noch, ab wann hier „Wechsel fällig“ steht, und er zählt immer ab dem letzten echten Wechsel. Die Meldung kann einige Stunden später ankommen; gemeldet wird immer nur der letzte Wechsel – waren es in dieser Zeit zwei, trägst du den ersten mit „Gewechselt um …“ nach.`,
+      `<b>Zeit des Wechsels (neu in 1.35):</b> <b>Gewechselt</b> trägt den Wechsel mit der Uhrzeit von jetzt ein, <b>Gewechselt um …</b> öffnet ein Feld für Tag und Uhrzeit – wenn du erst später daran denkst. Eine schon eingetragene Zeit berichtigst du unter <b>Verlauf</b> mit „Zeit ändern“. Ist am Artikel unter „Bearbeiten“ ein <b>Wechsel aus Sensor</b> eingetragen (z. B. „Reservoir gewechselt“ aus dem Diabetes-System), trägt sich der Wechsel von selbst mit der gemeldeten Zeit ein und bucht ab; hast du vorher schon „Gewechselt“ getippt, wird nur die Zeit berichtigt – nie doppelt abgebucht. Gebucht wird allein nach der Meldung des Sensors, nicht nach dem Rhythmus „alle … Tage“: auch ein vorzeitiger Wechsel (z. B. Set verstopft) zählt. Der Rhythmus bestimmt dann nur noch, ab wann hier „Wechsel fällig“ steht, und er zählt immer ab dem letzten echten Wechsel. Die Meldung kann einige Stunden später ankommen; gemeldet wird immer nur der letzte Wechsel – abgerufen wird alle 5 Minuten, zwei Wechsel nacheinander zählen also normalerweise beide. Meldungen im Abstand von höchstens 30 Minuten gelten als ein Wechsel, weil die Pumpe denselben Vorgang manchmal zweimal meldet. Fehlt doch einmal einer, trägst du ihn mit „Gewechselt um …“ nach – hier oder am Artikel im Reiter „Bestand“.`,
       `<b>Wechsel fällig</b>: Sensor, Infusionsset, Reservoir … (Verbrauch „alle paar Tage“). Mit „automatisch“ wird zum fälligen Zeitpunkt abgebucht; „Gewechselt“ bestätigt das nur. Hast du früher gewechselt, bucht „Gewechselt“ jetzt ab und der nächste Wechsel zählt ab jetzt.`,
       `<b>Rezept: für wen? (neu in 1.31):</b> Passt ein eingelöstes Rezept nicht sicher zu einem Artikel – etwa weil die Person auf dem Rezept nicht zu erkennen war –, entscheidest du das im <b>Persönlichen Assistenten</b> unter „Zu tun“ › „Zu entscheiden“ › „Rezepte: Für wen – zu welchem Artikel?“. Unter „Rezept zuordnen“ steht hier nur noch die Zeile mit <b>Für wen? Im Berater entscheiden</b> – der Tipp springt direkt zu diesem Rezept. Dort wählst du den Artikel (die Person steht dabei) und die Menge. Einen neuen Artikel legst du weiter hier an. Ohne den Assistenten bleibt alles wie bisher in der Karte.`,
       `<b>Eingelöste Rezepte</b>: Markierst du im peBs Assistenten ein Rezept als eingelöst, bucht es sich hier selbst in den Bestand – passend zu Medikament, Stärke und Person. Ist das nicht eindeutig (z. B. dasselbe Medikament für zwei Personen), steht es oben unter „Rezept zuordnen“: Artikel wählen, Menge prüfen, „Buchen“.`,
@@ -4167,12 +4167,12 @@ class PebsMedikamenteKarte extends HTMLElement {
     const knopf = (aktion, icon, text, mehr = "", klasse = "flach") => `<button class="knopf klein ${klasse}" data-aktion="${aktion}" data-id="${a.id}"${mehr}><ha-icon icon="${icon}"></ha-icon>${text}</button>`;
     if (a.ohne_bestand) { // ab 1.20: kein Plus, kein Minus, kein Zählen – nur Einnahme und Wechsel als Vermerk
       if (a.art === "medikament") k.push(knopf("form", "mdi:check", "Eingenommen", ' data-wert="verbraucht"', ""));
-      if (v.art === "intervall") k.push(knopf("wechsel", "mdi:swap-horizontal", "Gewechselt"));
+      if (v.art === "intervall") k.push(knopf("wechsel", "mdi:swap-horizontal", "Gewechselt"), knopf("wzeit-form", "mdi:clock-edit-outline", "Gewechselt um …", ` data-k="a:${a.id}" title="Tag und Uhrzeit eines Wechsels selbst eintragen, auch einen zusätzlichen"`));
     } else if (!a.bestand_entity) {
       k.push(knopf("form", "mdi:plus", "Zugang", ' data-wert="zugang"', ""));
       k.push(knopf("form", "mdi:counter", "Gezählt", ' data-wert="bestand"'));
       k.push(knopf("form", "mdi:minus", a.art === "medikament" ? "Eingenommen" : "Verbraucht", ' data-wert="verbraucht"'));
-      if (v.art === "intervall") k.push(knopf("wechsel", "mdi:swap-horizontal", "Gewechselt"));
+      if (v.art === "intervall") k.push(knopf("wechsel", "mdi:swap-horizontal", "Gewechselt"), knopf("wzeit-form", "mdi:clock-edit-outline", "Gewechselt um …", ` data-k="a:${a.id}" title="Tag und Uhrzeit eines Wechsels selbst eintragen, auch einen zusätzlichen"`));
     }
     k.push(a.ohne_bestand
       ? knopf("ohne-bestand", "mdi:counter", "Bestand wieder führen", ' data-wert="0" title="Wieder bestandsgeführt: Zugang, Gezählt, Abbuchen und Nachbestellen wie vorher"')
@@ -4192,6 +4192,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       ${this._nachschlagenHtml(a)}
       <div class="infos">${infos}</div>
       <div class="knoepfe">${k.join("")}</div>
+      ${this._wFormHtml(`a:${a.id}`)}
       ${this._formAuf?.id === a.id ? this._kleinFormHtml(a) : ""}
       ${this._claudeHtml(a)}
       ${this._cgmSensorenHtml(a)}

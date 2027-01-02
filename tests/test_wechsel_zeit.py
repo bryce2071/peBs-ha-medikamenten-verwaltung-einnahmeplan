@@ -141,3 +141,21 @@ async def test_sehr_spaeter_tipp_ist_derselbe_wechsel(hass):
     hass.states.setzen(SENSOR, zeit(13, 9).isoformat())
     await takt(kern, bis=zeit(15, 9))
     assert a["bestand"] == 8 and a["letzter_wechsel"].startswith("2026-12-13T09:00")
+
+
+@pytest.mark.asyncio
+async def test_zusaetzlicher_wechsel_von_hand(hass):
+    kern, sid = await _set(hass, wechsel_entity=SENSOR)
+    a = kern.daten["artikel"][sid]
+    ha_attrappe.UHR.stellen(zeit(8, 8))
+    await dienst(hass, "wechsel", artikel=sid, am=zeit(8, 7).isoformat())
+    hass.states.setzen(SENSOR, zeit(11, 15).isoformat())
+    await takt(kern, bis=zeit(11, 16))
+    assert a["bestand"] == 8
+    r = await dienst(hass, "wechsel", artikel=sid, am=zeit(11, 13).isoformat())  # davor schon ein verstopftes Set
+    assert r["ok"] and a["bestand"] == 7 and a["letzter_wechsel"].startswith("2026-12-11T15:00")
+    b = _wechsel(kern, sid)[-1]
+    assert (await dienst(hass, "rueckgaengig", buchung=b["id"]))["ok"]
+    assert a["bestand"] == 8 and a["letzter_wechsel"].startswith("2026-12-11T15:00")
+    await dienst(hass, "wechsel", artikel=sid, am=zeit(11, 15, 10).isoformat())  # derselbe: nur die Zeit
+    assert a["bestand"] == 8 and a["letzter_wechsel"].startswith("2026-12-11T15:10")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.36.0"
+VERSION = "1.36.1"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"

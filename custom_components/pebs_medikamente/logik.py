@@ -1229,7 +1229,8 @@ def verbrauch_text(a: dict[str, Any], quelle_name: str = "") -> str:
         return f"{menge_text(v['menge'], e)} pro Tag"
     if art == "intervall":
         alle = "jeden Tag" if v["tage"] == 1 else f"alle {zahl_text(v['tage'])} Tage"
-        return f"{menge_text(v['menge'], e)} {alle}" + ("" if v.get("automatisch") else " (Wechsel von Hand)")
+        return f"{menge_text(v['menge'], e)} {alle}" + (
+            " (Wechsel aus Sensor)" if v.get("wechsel_entity") else "" if v.get("automatisch") else " (Wechsel von Hand)")
     if art == "sensor":
         modus = "Tagesmenge" if v.get("modus") == "tag" else "Durchschnitt pro Tag"
         plus = f" + {zahl_text(v['zuschlag'])} %" if v.get("zuschlag") else ""

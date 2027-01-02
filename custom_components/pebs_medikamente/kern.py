@@ -768,6 +768,11 @@ class Medikamente:
         zp = min(am or jetzt, jetzt)
         vorher = a.get("letzter_wechsel") or ""
         auto = L.wechsel_von_hand(a, self.daten["buchungen"], jetzt)
+        if auto is not None and auto.get("quelle") == "sensor" and am is not None and \
+                abs(L.wechsel_zeit(auto, jetzt.tzinfo) - zp) > L.WECHSEL_GLEICH:
+            auto = None  # ab 1.36.1: „Gewechselt um …“ mit deutlich anderer Zeit ist ein zusätzlicher Wechsel
+        letzter = L.zeitpunkt(vorher, jetzt.tzinfo)
+        nachtrag = am is not None and letzter is not None and zp < letzter  # liegt vor dem letzten bekannten Wechsel
         if not L.gefuehrt(a):
             a["letzter_wechsel"] = L.iso(zp)
             self._folge_buchen(a, zp, jetzt=jetzt)
@@ -785,10 +790,13 @@ class Medikamente:
                 return "Wechsel bestätigt – Zeit übernommen, der Bestand war schon abgebucht."
             a["letzter_wechsel"] = L.iso(zp)
             return "Wechsel bestätigt – der Bestand war schon abgebucht."
-        b = self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle=quelle, vorher=vorher,
+        b = self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle=quelle,
+                         vorher="" if nachtrag else vorher,
                          wann=L.iso(zp), wann_art="hand" if am is not None else "jetzt",
                          text=f"Gewechselt {zp:%d.%m. %H:%M}")
         self._folge_buchen(a, zp, jetzt=jetzt, zu=b["id"])
+        if nachtrag:
+            return "Wechsel nachgetragen – abgebucht. Der letzte Wechsel bleibt der letzte."
         a["letzter_wechsel"] = L.iso(zp)
         return "Gewechselt – abgebucht."
 
