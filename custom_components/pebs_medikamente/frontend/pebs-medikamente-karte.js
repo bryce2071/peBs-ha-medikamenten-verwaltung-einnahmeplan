@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.39.0";
+const VERSION = "1.40.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -1138,6 +1138,12 @@ PebsAz.gebunden = new WeakSet();
 // nach oben hinausgeschoben war. Am Aufbau der Karte ändert sich nichts: Pfeil und Zeile unten sind reine Gestaltung
 // (::after), der Tipp auf die Zeile unten wird an der Wurzel abgefangen; die Karte erfährt das Zuklappen wie gewohnt über
 // „toggle“. Ausnehmen: <details data-pebs-klapp="aus"> (z. B. Menüs, die nur wie ein Aufklapp-Bereich gebaut sind).
+// Bereiche mit eigenem Verfahren (die Karte merkt sich selbst, was offen ist, und zeichnet neu; ab 02.01.2027): In die Zeile
+// oben kommt ${PebsKlappen.kopf(offen)} – Doppelpfeil rechts, mit kopf(offen, true) steht davor „aufklappen“ bzw.
+// „zuklappen“, mit kopf(offen, false, true) sitzt der Pfeil oben (der aufgeklappte Inhalt steckt in derselben Zeile). Ans
+// Ende des offenen Bereichs kommt ${PebsKlappen.fuss(`data-aktion="…"`)} mit genau den data-Angaben der Zeile oben: eine
+// Zeile über die ganze Breite, die dasselbe auslöst; danach rollt die Zeile oben wieder ins Bild. Ein kleiner Knopf oder Link,
+// der darunter etwas aufklappt, bekommt ${PebsKlappen.kopfKlein(offen)}: kleiner Doppelpfeil hinter dem Text.
 // Einbinden: PebsKlappen.anbinden(shadowRoot) – auch für Fenster mit eigener Wurzel; mehrfaches Anbinden schadet nicht.
 class PebsKlappen {
   static anbinden(wurzel) {
@@ -1161,6 +1167,47 @@ class PebsKlappen {
     }
     if (typeof wurzel.addEventListener !== "function") return;
     wurzel.addEventListener("click", (e) => this.klick(e));
+    wurzel.addEventListener("click", (e) => this.fussKlick(e), true);
+    wurzel.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || (e.key !== "Enter" && e.key !== " ") || !e.target?.classList?.contains("pebs-klapp-fuss")) return;
+      e.preventDefault();
+      e.target.click();
+    });
+  }
+
+  // Angaben für die Zeile oben eines Bereichs mit eigenem Verfahren
+  static kopf(auf, wort = false, innen = false) {
+    return ` data-pebs-kopf="${auf ? "auf" : "zu"}"${wort ? " data-pebs-wort" : ""}${innen ? " data-pebs-innen" : ""}`;
+  }
+
+  // kleiner Doppelpfeil hinter einem Knopf oder Link, der darunter etwas aufklappt
+  static kopfKlein(auf) {
+    return ` data-pebs-auf="${auf ? "auf" : "zu"}"`;
+  }
+
+  // Zeile „Zuklappen“ unten; angaben = dieselben data-Angaben wie in der Zeile oben
+  static fuss(angaben, text = "Zuklappen") {
+    return `<div class="pebs-klapp-fuss" role="button" tabindex="0" ${angaben}>${text}</div>`;
+  }
+
+  // Tipp auf „Zuklappen“ unten: Die Karte klappt selbst zu (gleiche data-Angaben) – hier rollt nur die Zeile oben ins Bild
+  fussKlick(e) {
+    const f = e.target?.closest?.(".pebs-klapp-fuss");
+    if (!f || typeof requestAnimationFrame !== "function") return;
+    const daten = [...f.attributes].filter((a) => a.name.startsWith("data-") && !/^data-pebs-(kopf|auf|wort|innen|weiter)$/.test(a.name));
+    if (!daten.length) return;
+    const passt = (el) => daten.every((a) => el.getAttribute(a.name) === a.value);
+    const wahl = daten.map((a) => `[${a.name}]`).join("");
+    const zeigen = (rest) => {
+      const kopf = [...this.wurzel.querySelectorAll(`[data-pebs-kopf]${wahl}, [data-pebs-auf]${wahl}`)].find(passt);
+      if (kopf && (kopf.getAttribute("data-pebs-kopf") || kopf.getAttribute("data-pebs-auf")) === "zu") {
+        if (typeof PebsPosition !== "undefined" && PebsPosition.zeigen) return PebsPosition.zeigen(kopf);
+        const r = kopf.getBoundingClientRect();
+        const hoehe = window.innerHeight || document.documentElement.clientHeight;
+        if (r.top < 64 || r.top > hoehe - 40) kopf.scrollIntoView({ block: "center", behavior: "auto" });
+      } else if (rest) setTimeout(() => zeigen(rest - 1), 120);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(() => zeigen(5)));
   }
 
   // Ein Klick, der den Bereich selbst trifft (nicht seinen Inhalt), und zwar in der Zeile ganz unten
@@ -1215,11 +1262,172 @@ class PebsKlappen {
         margin: 8px 0 0; padding: 10px 30px 10px 4px; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
         color: var(--secondary-text-color, #727272); font-size: 13px; font-weight: 400; text-align: left; cursor: pointer;
         background: ${hoch} right 4px center / 22px 22px no-repeat; -webkit-tap-highlight-color: transparent; }
+      [data-pebs-kopf] { position: relative; box-sizing: border-box; cursor: pointer; padding-right: 34px !important;
+        -webkit-tap-highlight-color: transparent; }
+      [data-pebs-kopf][data-pebs-innen] { padding-right: 0 !important; }
+      [data-pebs-kopf]::after { content: ""; position: absolute; right: 6px; top: 50%; width: 22px; height: 22px; margin: -11px 0 0;
+        padding: 0; border: 0; transform: none; background: #8a8a8a; pointer-events: none;
+        -webkit-mask: ${runter} center / 22px 22px no-repeat; mask: ${runter} center / 22px 22px no-repeat; }
+      [data-pebs-kopf="auf"]::after { -webkit-mask-image: ${hoch}; mask-image: ${hoch}; }
+      [data-pebs-kopf][data-pebs-innen]::after { top: 10px; margin: 0; }
+      [data-pebs-kopf][data-pebs-wort] { padding-right: 112px !important; }
+      [data-pebs-kopf][data-pebs-wort]::before { content: "aufklappen"; position: absolute; right: 31px; top: 50%; height: 20px;
+        margin: -10px 0 0; line-height: 20px; font-size: 12px; font-weight: 600; color: var(--primary-color, #03a9f4);
+        white-space: nowrap; pointer-events: none; }
+      [data-pebs-kopf="auf"][data-pebs-wort]::before { content: "zuklappen"; }
+      [data-pebs-kopf][data-pebs-wort]::after { background: var(--primary-color, #03a9f4); }
+      [data-pebs-auf]::after { content: ""; display: inline-block; flex: none; width: 16px; height: 16px; margin: 0 -2px 0 4px; padding: 0;
+        border: 0; vertical-align: -3px; background: currentColor; -webkit-mask: ${runter} center / 16px 16px no-repeat;
+        mask: ${runter} center / 16px 16px no-repeat; }
+      [data-pebs-auf="auf"]::after { -webkit-mask-image: ${hoch}; mask-image: ${hoch}; }
+      :is(.kpi, .kachel)[data-pebs-auf] { position: relative; }
+      :is(.kpi, .kachel)[data-pebs-auf]::after { position: absolute; top: 7px; right: 8px; margin: 0; background: #8a8a8a; }
+      .pebs-klapp-fuss { display: block; box-sizing: border-box; width: 100%; margin: 8px 0 2px; padding: 8px 34px 8px 10px;
+        min-height: 36px; line-height: 20px; border: 0; border-radius: 8px; font-size: 13px; font-weight: 600; text-align: left;
+        color: var(--secondary-text-color, #727272); cursor: pointer; user-select: none; -webkit-user-select: none;
+        background: ${hoch} right 6px center / 22px 22px no-repeat rgba(127, 127, 127, 0.14);
+        -webkit-tap-highlight-color: transparent; }
+      @media (max-width: 480px) {
+        [data-pebs-kopf][data-pebs-wort] { padding-right: 34px !important; }
+        [data-pebs-kopf][data-pebs-wort]::before { display: none; }
+      }
     `;
   }
 }
 PebsKlappen.gebunden = new WeakMap();
 // ------------------------------------------------------------------ Ende „Auf- und Zuklappen“
+
+// ------------------------------------------------------------------ An Ort und Stelle aufklappen (gleich in allen peBs-Karten)
+// Was früher in einen anderen Reiter oder eine andere Karte sprang, öffnet sich direkt unter der angetippten Stelle (Regel vom
+// 02.01.2027: „so wenig wie möglich rumspringen“, springen darf nur der Weg in den Persönlichen Berater). Ein zweiter Tipp oder
+// „Zuklappen“ unten schließt wieder. Karte:
+// - PebsEinblenden.fuer(this) gibt die Instanz der Karte; im Konstruktor einmal .orte = "…" setzen (Selektoren, hinter deren
+//   nächstem Vorfahren des Auslösers der Bereich stehen soll) und .aktionen = (el) => true/false (wer bekommt den Doppelpfeil).
+// - Beim Antippen: .umschalten(el, () => html, laden) – html wird bei jedem Zeichnen neu geholt; laden (freiwillig, async) läuft
+//   einmal beim Öffnen, danach wird gezeichnet.
+// - Nach jedem Zeichnen der Karte, vor dem Anbinden der Klicks: .zeichnen(). Beim Wechsel des Reiters: .leeren().
+// Der Auslöser wird an seinen data-Angaben und seiner Nummer unter gleichen wiedererkannt, in Bereichen mit dem äußeren.
+class PebsEinblenden {
+  static fuer(karte) {
+    let e = PebsEinblenden.alle.get(karte);
+    if (!e) {
+      e = new PebsEinblenden(karte);
+      PebsEinblenden.alle.set(karte, e);
+    }
+    return e;
+  }
+
+  constructor(karte) {
+    this.karte = karte;
+    this.offen = new Map();
+    this.nr = 0;
+    this.orte = ".knoepfe, .links, .chips, li, .klein, p";
+    this.aktionen = null;
+    try {
+      const blatt = new CSSStyleSheet();
+      blatt.replaceSync(`.pebs-ein { margin: 6px 0 10px; padding: 8px 10px; border: 2px solid var(--primary-color, #03a9f4); border-radius: 10px;
+          background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121); cursor: default; grid-column: 1 / -1; min-width: 0;
+          box-sizing: border-box; text-align: left; }
+        .pebs-ein .pebs-ein { border-width: 1px; } tr.pebs-ein-zeile > td { padding: 0 !important; }`);
+      const w = karte.shadowRoot;
+      w.adoptedStyleSheets = [...(w.adoptedStyleSheets || []), blatt];
+    } catch (e) {
+      /* ohne eigenen Stil (Tests ohne echtes DOM) */
+    }
+  }
+
+  static daten(el) {
+    return [...el.attributes].filter((a) => a.name.startsWith("data-") && !a.name.startsWith("data-pebs")).map((a) => [a.name, a.value]);
+  }
+
+  static merkmal(el) {
+    return PebsEinblenden.daten(el).map((x) => x.join("=")).join("\n");
+  }
+
+  gleiche(innen, merkmal) {
+    const w = innen || this.karte.shadowRoot;
+    return [...w.querySelectorAll("[data-aktion], [data-a]")].filter((x) => !x.classList.contains("pebs-klapp-fuss") && (x.closest(".pebs-ein") || null) === (innen || null) && PebsEinblenden.merkmal(x) === merkmal);
+  }
+
+  neuZeichnen() {
+    const k = this.karte;
+    const f = k._darstellen || k._render || k._zeichnen;
+    if (f) f.call(k);
+  }
+
+  zu(nr) {
+    const weg = new Set([nr]);
+    for (const [k, e] of this.offen) if (weg.has(e.innen)) weg.add(k);
+    weg.forEach((k) => this.offen.delete(k));
+  }
+
+  leeren() {
+    this.offen.clear();
+  }
+
+  umschalten(el, inhalt, laden = null) {
+    const innen = el.closest(".pebs-ein");
+    const in_ = innen ? Number(innen.getAttribute("data-pebs-ein")) : 0;
+    if (innen && el.classList.contains("pebs-klapp-fuss")) {
+      this.zu(in_);
+      this.neuZeichnen();
+      return;
+    }
+    const merkmal = PebsEinblenden.merkmal(el);
+    const n = Math.max(0, this.gleiche(innen, merkmal).indexOf(el));
+    const da = [...this.offen].find(([, e]) => e.innen === in_ && e.merkmal === merkmal && e.n === n);
+    if (da) {
+      this.zu(da[0]);
+      this.neuZeichnen();
+      return;
+    }
+    this.nr += 1;
+    const nr = this.nr;
+    this.offen.set(nr, { innen: in_, merkmal, n, inhalt, daten: PebsEinblenden.daten(el) });
+    this.neuZeichnen();
+    if (typeof PebsPosition !== "undefined") PebsPosition.zeigen(this.karte.shadowRoot.querySelector(`.pebs-ein[data-pebs-ein="${nr}"]`));
+    if (laden) Promise.resolve(laden()).then(() => { if (this.offen.has(nr)) this.neuZeichnen(); });
+  }
+
+  zeichnen() {
+    const w = this.karte.shadowRoot;
+    if (!w || typeof w.querySelectorAll !== "function") return;
+    w.querySelectorAll(".pebs-ein, tr.pebs-ein-zeile").forEach((x) => x.remove());
+    this.marken(w);
+    for (const [nr, e] of this.offen) {
+      const innen = e.innen ? w.querySelector(`.pebs-ein[data-pebs-ein="${e.innen}"]`) : null;
+      if (e.innen && !innen) continue;
+      const el = this.gleiche(innen, e.merkmal)[e.n];
+      if (!el) continue;
+      for (const a of ["data-pebs-kopf", "data-pebs-auf"]) if (el.hasAttribute(a)) el.setAttribute(a, "auf");
+      el.setAttribute("aria-expanded", "true");
+      let html = "";
+      try {
+        html = e.inhalt();
+      } catch (x) {
+        html = `<div>Nicht darstellbar: ${String(x.message || x).replace(/[<&]/g, "")}</div>`;
+      }
+      const angaben = e.daten.map(([a, v]) => `${a}="${String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`).join(" ");
+      const ruhig = e.daten.some(([a]) => a === "data-a") ? "data-a" : "data-aktion"; // Tipp auf den Inhalt löst außen nichts aus
+      const kasten = `<div class="pebs-ein" data-pebs-ein="${nr}" ${ruhig}="nichts">${html}${PebsKlappen.fuss(angaben)}</div>`;
+      const zeile = el.closest("tr");
+      if (zeile) zeile.insertAdjacentHTML("afterend", `<tr class="pebs-ein-zeile"><td colspan="${zeile.children.length}">${kasten}</td></tr>`);
+      else (el.hasAttribute("data-pebs-kopf") ? el : el.closest(this.orte) || el).insertAdjacentHTML("afterend", kasten);
+      this.marken(w.querySelector(`.pebs-ein[data-pebs-ein="${nr}"]`));
+    }
+  }
+
+  marken(ort) {
+    if (!this.aktionen || !ort) return;
+    for (const el of ort.querySelectorAll("[data-aktion], [data-a]")) {
+      if (el.classList.contains("pebs-klapp-fuss") || el.hasAttribute("data-pebs-kopf") || el.hasAttribute("data-pebs-auf") || !this.aktionen(el)) continue;
+      el.setAttribute("data-pebs-auf", "zu");
+      el.setAttribute("aria-expanded", "false");
+    }
+  }
+}
+PebsEinblenden.alle = new WeakMap();
+// ------------------------------------------------------------------ Ende „An Ort und Stelle aufklappen“
 
 // ------------------------------------------------------------------ Fragezeichen und Zahnrad (gleich in allen peBs-Karten)
 // Über der Karte steht rechts außen eine schmale Zeile mit zwei Zeichen: Fragezeichen = Erklärungen (grün umrandet),
@@ -3203,6 +3411,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     this._fehler = null;
     this.shadowRoot.addEventListener("click", (ev) => this._klick(ev));
     PebsKlappen.anbinden(this.shadowRoot);
+    PebsEinblenden.fuer(this).aktionen = (el) => ["nb-zugang", "cgm-lieferungen", "verlauf-artikel", "reiter-hier"].includes(el.dataset.aktion);
+    PebsEinblenden.fuer(this).orte = ".knoepfe, .klein, .kopf, .a-zeile, li, p";
     this.shadowRoot.addEventListener("input", (ev) => this._eingabe(ev, false));
     this.shadowRoot.addEventListener("change", (ev) => this._eingabe(ev, true));
     this.shadowRoot.addEventListener("focusout", () => {
@@ -3417,6 +3627,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     g.unten.innerHTML = unten;
     const reiterHilfe = this._plTeile.join("");
     this._plTeile = null;
+    PebsEinblenden.fuer(this).zeichnen(); // Aufgeklapptes an Ort und Stelle, vor dem Anbinden der Klicks
     PebsLeiste.zeichnen(this, d ? {
       hilfe: () => [[`Zum Reiter „${esc((TABS.find((x) => x[0] === this._tab) || TABS[0])[1])}“`, reiterHilfe + this._cgmHilfe({ bestand: "sensoren", verlauf: "lieferungen", reklamationen: "reklamationen" }[this._tab])], ["Allgemein", this._hilfeAllgemein() + this._cgmHilfe("allgemein")]],
       einst: () => {
@@ -3516,8 +3727,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     const titel = this._config.titel || "Medikamente";
     const unter = [];
     unter.push(`${z.artikel || 0} ${z.artikel === 1 ? "Artikel" : "Artikel"}`);
-    if (z.nachbestellen) unter.push(`<button class="link" data-aktion="tab" data-wert="nachbestellen"><span class="${z.knapp ? "rot" : "orange"}">${z.nachbestellen} nachbestellen</span></button>`);
-    if (z.pruefen) unter.push(`<button class="link" data-aktion="tab" data-wert="heute"><span class="orange">${z.pruefen} Rezept${z.pruefen === 1 ? "" : "e"} zuordnen</span></button>`);
+    if (z.nachbestellen) unter.push(`<button class="link" data-aktion="reiter-hier" data-wert="nachbestellen"><span class="${z.knapp ? "rot" : "orange"}">${z.nachbestellen} nachbestellen</span></button>`);
+    if (z.pruefen) unter.push(`<button class="link" data-aktion="reiter-hier" data-wert="heute"><span class="orange">${z.pruefen} Rezept${z.pruefen === 1 ? "" : "e"} zuordnen</span></button>`);
     if (z.packungen) unter.push(`<button class="link" data-aktion="packungen"><span class="orange">${z.packungen} Packungsfoto${z.packungen === 1 ? "" : "s"} bestätigen</span></button>`);
     if (z.naechste_einnahme) unter.push(`nächste Einnahme ${esc(zeitText(z.naechste_einnahme))}`);
     if (!(d.einstellungen.notify || []).length) unter.push(`<button class="link" data-aktion="tab" data-wert="einstellungen">kein Handy für Erinnerungen</button>`);
@@ -4103,6 +4314,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `<b>Je Person ein eigener Bestand.</b> Nimmt jemand anderes dasselbe Mittel, ist das ein eigener Artikel („Für andere Person“) – die Bestände werden nie zusammengezählt. Oben nach Person filtern.`,
       `<b>Verbrauch</b> je Artikel: <i>Einnahmeplan</i> (Uhrzeiten, Menge, Wochentage, optional von–bis), <i>fest pro Tag</i> (z. B. 6 Teststreifen – abgebucht zu Beginn jedes Tages), <i>Wechsel alle paar Tage</i> (Sensor, Infusionsset), <i>aus einem Sensor</i> (z. B. Insulin: Tagesmenge oder Durchschnitt pro Tag aus Home Assistant, plus Zuschlag für Füllen und Verwurf – abgebucht nach Tagesende) oder <i>nach Bedarf</i> (nur von Hand; die Reichweite schätzt die Karte aus dem Verlauf).`,
       `Daraus: <b>reicht bis</b> und <b>nachbestellen ab</b> (Vorlauf in den Einstellungen, je Artikel änderbar). <span class="orange">nachbestellen</span>, <span class="rot">knapp</span> (wenige Tage) und <span class="rot">leer</span> melden sich auch per Push – „Ist bestellt“ stoppt die Erinnerung bis zum nächsten Zugang.`,
+      `<b>Auf- und Zuklappen (neu in 1.40):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil, reagiert auf ganzer Breite und hat am Ende die Zeile „Zuklappen“. „Zugang“ unter Nachbestellen, „Alle im Verlauf“, „Lieferungen“ und „… nachbestellen“ oben öffnen sich gleich dort, wo du tippst – ohne Sprung in einen anderen Reiter.`,
       `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b>, <b>Gewechselt</b>. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen.`,
       `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die Dexcom-Sensoren aus dem Reiter Sensoren (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
       `<b>Packung scannen</b> (oben): Foto vom quadratischen Code auf der Packung. Gelesen werden PZN, Verfall, Charge und Seriennummer – dieselbe Packung lässt sich nur einmal buchen. Passt die PZN zu einem Artikel, reicht „Buchen“.`,
@@ -4118,13 +4330,12 @@ class PebsMedikamenteKarte extends HTMLElement {
     const name = `${esc(a.name)}${a.pausiert ? ' <span class="chip">pausiert</span>' : ""}`;
     const bestand = a.bestand === null || a.bestand === undefined ? "–" : zahlText(a.bestand);
     return `<div class="artikel${auf ? " auf" : ""} st-${a.stand}" data-anker="art:${a.id}">
-      <div class="a-zeile" data-aktion="auf" data-id="${a.id}">
+      <div class="a-zeile" data-aktion="auf" data-id="${a.id}"${PebsKlappen.kopf(auf)}>
         <ha-icon class="a-icon" icon="${a.icon}"></ha-icon>
         <div class="a-text"><div class="a-name">${name}${this._cz(`art:${a.id}`)}</div><div class="dezent">${esc(a.kategorie)} · ${esc(a.verbrauch_text)}</div><div class="chips">${this._chips(a)}</div></div>
         ${a.ohne_bestand ? `<div class="a-bestand a-ohne" title="Nicht bestandsgeführt – der Bestand wird nicht gezählt"><ha-icon icon="mdi:numeric-off"></ha-icon><small>ohne Bestand</small></div>` : `<div class="a-bestand"><b class="${a.stand === "leer" ? "rot" : ""}">${bestand}</b><small>${esc(a.einheit || "")}</small>${a.bestand_teile?.text && a.bestand > 0 ? `<small class="a-teile" title="So viel ist das in ${esc(teilWort(a))}">= ${esc(a.bestand_teile.text)}</small>` : ""}</div>`}
-        <ha-icon class="pfeil" icon="${auf ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>
       </div>
-      ${auf ? this._detailsHtml(a) : ""}
+      ${auf ? `${this._detailsHtml(a)}${PebsKlappen.fuss(`data-aktion="auf" data-id="${a.id}"`)}` : ""}
     </div>`;
   }
 
@@ -5140,11 +5351,10 @@ class PebsMedikamenteKarte extends HTMLElement {
         await this._mitKnopf(el, "wechsel", { artikel: id }, { ok: "✓ Eingetragen" });
         return;
       case "nb-zugang":
-        this._tab = "bestand";
+        // ab 1.40.0: der Artikel mit dem Formular „Zugang“ öffnet sich gleich hier, ohne Sprung in den Reiter „Bestand“
         this._auf = id;
         this._formAuf = { art: "zugang", id };
-        this._render();
-        PebsPosition.zeigen(this.shadowRoot.querySelector(`[data-anker="art:${CSS.escape(id)}"]`));
+        PebsEinblenden.fuer(this).umschalten(el, () => { const a = this._a(id); return a ? this._artikelHtml(a) : ""; });
         return;
       case "einnahme": {
         const status = el.dataset.wert;
@@ -5252,21 +5462,19 @@ class PebsMedikamenteKarte extends HTMLElement {
         if (sens) sens.innerHTML = this._cgmSensorenInnen();
         return;
       }
+      case "reiter-hier": { // ab 1.40.0: „… nachbestellen“ und „Rezepte zuordnen“ in der Kopfzeile öffnen die Liste gleich darunter
+        const wert = el.dataset.wert;
+        PebsEinblenden.fuer(this).umschalten(el, () => (wert === "heute" ? this._pruefenHtml() : this._nachbestellenHtml()));
+        return;
+      }
       case "cgm-lieferungen":
-        this._tab = "verlauf";
-        this._verlaufArt = "bestand";
-        this._suche = "Lieferung";
-        this._render();
+        PebsEinblenden.fuer(this).umschalten(el, () => `<div class="buchungen">${this._cgmLieferungen().filter((x) => this._personPasst(x.person)).map((x) => this._cgmLieferungHtml(x)).join("") || `<div class="leer klein">Keine Lieferungen.</div>`}</div>`);
         return;
       case "rueckgaengig":
         await this._mitKnopf(el, "rueckgaengig", { buchung: id }, { laeuft: "…", ok: "✓ Zurückgenommen" });
         return;
       case "verlauf-artikel":
-        this._tab = "verlauf";
-        this._verlaufArt = "bestand";
-        this._suche = art?.name || "";
-        this._person = art?.person || "-";
-        this._render();
+        PebsEinblenden.fuer(this).umschalten(el, () => `<div class="buchungen">${(this._d.buchungen || []).filter((b) => (b.artikel ? b.artikel === id : b.name === art?.name && b.person === art?.person)).slice(0, 200).map((b) => this._buchungHtml(b)).join("") || `<div class="leer klein">Keine Buchungen.</div>`}</div>`);
         return;
       case "pruefen-buchen": {
         const daten = { id, aktion: "buchen", artikel: this._form[`pr:${id}:artikel`] ?? (this._d.pruefen.find((p) => p.id === id)?.vorschlag?.artikel || "") };
