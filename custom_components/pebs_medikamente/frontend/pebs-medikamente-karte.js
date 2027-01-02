@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.40.0";
+const VERSION = "1.40.1";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3793,9 +3793,11 @@ class PebsMedikamenteKarte extends HTMLElement {
     return this._hilfe("allgemein", "Fragezeichen und Zahnrad (neu in 1.21)", [
       `Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zum Reiter, der gerade offen ist, und darunter „Allgemein“.`,
       `Den Reiter „Einstellungen“ gibt es nicht mehr: Das <b>Zahnrad</b> daneben öffnet die Einstellungen direkt unter der Zeile, der offene Reiter bleibt darunter stehen. Dort stehen auch die Schalter „Im Menü mitzählen“. Geändertes wird wie bisher sofort gespeichert.`,
+      "<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, zeichnet sich die Karte nicht neu, damit die Markierung bleibt; danach holt sie es nach.",
+      "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass sich die Tastatur öffnet. Strg+Z holt den Text gleich danach zurück.",
       `Nur die beiden Zeichen öffnen. Der Bereich ist grün (Erklärungen) bzw. blau (Einstellungen) umrandet und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.`,
       `Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite; offen steht an ihrem Ende „Zuklappen“. Neu in 1.21.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.`,
-      `Die Dexcom-Karte im Reiter „CGM“ hat weiter ihr eigenes Zahnrad und ihre eigenen Erklärungen. <b>Neu in 1.24:</b> Ihre Teile ziehen nach und nach um – Reklamationen haben einen eigenen Reiter, die Lieferungen stehen unter Verlauf › Bestand, die Kästen im Dashboard-Tab „Diabetes-Daten“.`,
+      `Die Teile für die CGM-Sensoren stehen dort, wo sie hingehören: Sensoren am CGM-Artikel im Bestand, Lieferungen unter Verlauf › Bestand, Reklamationen im eigenen Reiter, Postfach und CGM-Einstellungen hinter dem <b>Zahnrad</b>, die Kästen im Dashboard-Tab „Diabetes-Daten“. Den Reiter „CGM“ mit eigenem Zahnrad gibt es seit 1.28 nicht mehr.`,
     ]);
   }
 
@@ -4316,7 +4318,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `Daraus: <b>reicht bis</b> und <b>nachbestellen ab</b> (Vorlauf in den Einstellungen, je Artikel änderbar). <span class="orange">nachbestellen</span>, <span class="rot">knapp</span> (wenige Tage) und <span class="rot">leer</span> melden sich auch per Push – „Ist bestellt“ stoppt die Erinnerung bis zum nächsten Zugang.`,
       `<b>Auf- und Zuklappen (neu in 1.40):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil, reagiert auf ganzer Breite und hat am Ende die Zeile „Zuklappen“. „Zugang“ unter Nachbestellen, „Alle im Verlauf“, „Lieferungen“ und „… nachbestellen“ oben öffnen sich gleich dort, wo du tippst – ohne Sprung in einen anderen Reiter.`,
       `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b>, <b>Gewechselt</b>. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen.`,
-      `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die Dexcom-Sensoren aus dem Reiter Sensoren (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
+      `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die CGM-Sensoren aus den Lieferungen (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
       `<b>Packung scannen</b> (oben): Foto vom quadratischen Code auf der Packung. Gelesen werden PZN, Verfall, Charge und Seriennummer – dieselbe Packung lässt sich nur einmal buchen. Passt die PZN zu einem Artikel, reicht „Buchen“.`,
       this._d?.assistent && `<b>Neuer Artikel nur mit EAN (neu in 1.8):</b> Vitamine und andere Nahrungsergänzung haben meist keine PZN. Trag dann die Ziffern unter dem Strichcode als <b>EAN</b> ein – Leerzeichen stören nicht –, der Rest geht wie bei der PZN. Passt die Prüfziffer nicht, wird trotzdem gespeichert: Claude sucht dann auch nach einer verlesenen Ziffer (0/8, 1/7) und berichtigt die EAN, wenn das Produkt eindeutig ist. Du kannst inzwischen schon „Bearbeiten“ öffnen, z. B. für den Einnahmeplan: Gespeichert wird nur, was du dort änderst. Die Nummer mit „X00…“ von Amazon ist keine EAN. „Packung scannen“ liest auch den EAN-Strichcode, wenn der Browser das kann.`,
       this._d?.assistent && `<b>Neuer Artikel nur mit PZN (neu in 1.4):</b> „+ Artikel“, die 8 Ziffern der PZN eintragen, Person wählen, „Speichern“ – mehr nicht. Claude sucht im Internet Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet und trägt sie ein (meist nach ein bis drei Minuten, sonst mit dem nächsten geplanten Lauf). Als Bestand zählt eine volle Packung, wenn du nichts einträgst. Danach steht „bitte prüfen“ am Artikel: mit der Packung vergleichen, „Stimmt so“ – und den Einnahmeplan unter „Bearbeiten“ ergänzen, den kann Claude nicht wissen.`,
