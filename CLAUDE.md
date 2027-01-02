@@ -377,7 +377,7 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
 - In dieser Karte:
   - Karte `pebs-medikamente-karte.js`: Reiter „Einstellungen“ entfernt (nicht mehr in `TABS`); `_einstellungenHtml()` steht im blauen Bereich (`schonen: true`, Speichern wie bisher über `data-feld="einst:…"`).
   - `_hilfe()` sammelt in `this._plTeile`; `_hilfeAllgemein()` ist neu. Sprünge auf den früheren Reiter (`data-aktion="tab" data-wert="einstellungen"`, `?pebs_med=einstellungen`, `tab: einstellungen`) öffnen den blauen Bereich.
-  - Noch nicht umgebaut: die eingebettete Dexcom-Karte (`pebs-medikamente-dexcom.js`) – sie hat weiter ihr eigenes Zahnrad (Fenster) und ihre Erklärungen in der Karte.
+  - Die eingebettete Dexcom-Karte (`pebs-medikamente-dexcom.js`) ist seit 1.29.0 mit umgezogen (Einstellungen im blauen, Erklärungen im grünen Bereich, siehe unten).
 - Auf- und Zuklappen: gemeinsamer Baustein `PebsKlappen` (unverändert aus peBs News 1.10.0), eingebunden mit
   `PebsKlappen.anbinden(shadowRoot)` – Doppelpfeil rechts an jeder aufklappbaren Zeile, ganze Zeile antippbar, Zeile
   „Zuklappen“ am Ende; ausnehmen mit `data-pebs-klapp="aus"`. Keine eigene `summary::after`-Gestaltung in der Karte.
@@ -450,7 +450,8 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
 ### CGM-Lieferungen in der Buchungsliste (ab 1.25.0)
 
 - Wunsch des Nutzers (31.12.2026): Unter Verlauf › Bestand sollen die CGM-Lieferungen „einfach so erscheinen, als wenn sie
-  nichts anderes wären“ – eine Liste, nicht getrennt; Antippen öffnet ihr Formular (andere Buchungen haben keins).
+  nichts anderes wären“ – eine Liste, nicht getrennt; Antippen öffnet ihr Formular (seit 1.41.0 haben auch alle anderen
+  Zeilen eins, siehe „Jede Zeile im Verlauf ändern“).
 - Dexcom-Karte: Ansicht `keine` zeichnet nichts, lädt aber Daten und hält die Fenster bereit. Schnittstelle für die
   Medikamente-Karte: `pebsLieferungen()` (id, zeit, titel, text, menge, status, zugestellt, aus, zuordnen),
   `pebsLieferungOeffnen(id)`, `pebsLieferungNeu()`, Ereignis `dexcom-daten` nach jedem Laden.
@@ -473,8 +474,8 @@ Im Dashboard steht eine Karte, die allein auf einer Ansicht ist, in einer Ansich
 - Die Dexcom-Karte ist jetzt in jedem Reiter eingehängt (`_dexcomAnsicht()` gibt sonst immer `keine`), unsichtbar im Halter.
 - Blauer Bereich: Abschnitt „CGM-Sensoren (Dexcom)“ (`_cgmEinstHtml`) mit Postfach-Stand (`pebsStand`, `[data-cgm-stand]`),
   „Jetzt im Postfach nachsehen“ (Aktion `cgm-postfach`, `PebsAktualisieren`; Ergebnis in `[data-cgm-meldung]`) und
-  „CGM-Einstellungen öffnen“ (Aktion `cgm-einstellungen` → das Einstellungs-Fenster der Dexcom-Karte; noch ein Fenster,
-  nicht in den blauen Bereich umgebaut). Dexcom-Karte: `pebsPostfach()`, `pebsPostfachAbrufen()`, `pebsEinstellungenOeffnen()`.
+  „CGM-Einstellungen öffnen“ (Aktion `cgm-einstellungen` → das Einstellungs-Fenster der Dexcom-Karte; seit
+  1.29.0 steht das Formular selbst im blauen Bereich). Dexcom-Karte: `pebsPostfach()`, `pebsPostfachAbrufen()`, `pebsEinstellungenOeffnen()`.
 - Reiter „Reklamationen“: graue Zahl der offenen Fälle (`pebsReklamationenOffen()`, `_cgmOffen`, `_cgmZahlSetzen` nach jedem
   `dexcom-daten` und nach dem Zeichnen). Ab 1.27.1 (Wunsch des Nutzers vom 31.12.2026) orange: zählt im Menü mit –
   „peBs Menü-Zahlen“ ab 2.17.0, Unterpunkt `reklamationen` der Medikamente-Karte, Quelle `sensor.dexcom_bestand`, Attribut
@@ -589,8 +590,8 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
 - Zeit ändern: Dienst `wechsel_aendern` (buchung, am) → `logik.wechsel_zeit_aendern`. Ändert nur `b["wann"]` (dazu
   `wann_art` hand|sensor, `wann_vorher` = ursprüngliche Zeit, `geaendert`, Text) – nie Menge oder Bestand, keine Frist.
   `letzter_wechsel` folgt, wenn die Buchung der letzte Wechsel war oder wird (`wechsel_letzte`); `vorher` des folgenden
-  Wechsels wird mitgezogen, damit „rückgängig“ auf die berichtigte Zeit zurückfällt. `z` bleibt der Zeitpunkt des Buchens –
-  Verlauf › Bestand sortiert weiter nach `z`, „Einnahmen & Verbrauch“ nach `wann`.
+  Wechsels wird mitgezogen, damit „rückgängig“ auf die berichtigte Zeit zurückfällt. `z` bleibt der Zeitpunkt des Buchens.
+  Seit 1.41.0 zeigen und sortieren beide Listen nach der wirklichen Zeit (`eintrag_zeit`), nicht mehr nach `z`.
 - `wann_art` an neuen Wechsel-Buchungen: `jetzt` („Gewechselt“ ohne Zeit), `hand` (Zeit angegeben oder geändert), `sensor`.
   Ältere Buchungen haben es nicht: `wechsel_angetippt` wertet dann `wann` ≈ `z` (90 s) als „nur angetippt“.
 - Wechsel aus Sensor: `verbrauch.wechsel_entity` (Zeitstempel-Sensor „zuletzt gewechselt“; Feld „Wechsel aus Sensor“ unter
@@ -719,3 +720,5 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
   CLAUDE.md); hier ist dafür kein Code nötig. Voraussetzung: Der Knopf trägt die Kennung in einem `data-`Merkmal, und dieselbe geht
   als `eintrag` an `oeffnen`. Neue Felder für Reiter oder Filter dort in `FELDER` aufnehmen oder in `pebsZustand()` nennen.
 - Erklärt hinter dem Fragezeichen („Sprung in den Berater – und genau dorthin zurück“); `werkzeuge/karten_pruefen.py` prüft das.
+- Läuft seit dem Neustart am 2.1.2027 um 16:32; `eintrag_aendern` mit `zu` dort an einer echten Buchung benutzt (Zeit übernommen,
+  Bestand unverändert). Das Formular in der Karte hat der Nutzer noch nicht zurückgemeldet.
