@@ -20,7 +20,9 @@ contains the Dexcom sensor management formerly published as peBs Dexcom Sensorbe
 
 Alle Einstellungen der Karte lassen sich ab 1.34.0 im Karten-Editor von Home Assistant in Feldern ändern.
 
-Ab 1.35.0 lässt sich die Zeit eines Wechsels (Infusionsset, Reservoir, Sensor …) nachträglich berichtigen: „Gewechselt um …“ im Reiter „Heute“, „Zeit ändern“ im Verlauf – der Bestand bleibt dabei unverändert. Mit „Wechsel aus Sensor“ am Artikel trägt sich ein Wechsel von selbst ein, sobald ein Zeitstempel-Sensor ihn meldet (Dienst `pebs_medikamente.wechsel_aendern`).
+Ab 1.41.0 ist jede Zeile im Verlauf änderbar: antippen, Tag und Uhrzeit, Menge, Status (genommen / nicht genommen), Grund oder Notiz berichtigen oder den Eintrag löschen. Der Bestand folgt der Menge; was danach gezählt wurde, bleibt. Ein Verbrauch lässt sich mit einem Tipp zu einem Wechsel legen (Dienst `pebs_medikamente.eintrag_aendern`).
+
+Ab 1.35.0 lässt sich die Zeit eines Wechsels (Infusionsset, Reservoir, Sensor …) nachträglich berichtigen: „Gewechselt um …“ im Reiter „Heute“, im Verlauf die Zeile antippen – der Bestand bleibt dabei unverändert. Mit „Wechsel aus Sensor“ am Artikel trägt sich ein Wechsel von selbst ein, sobald ein Zeitstempel-Sensor ihn meldet (Dienst `pebs_medikamente.wechsel_aendern`).
 
 Ab 1.36.0 gibt es den Verbrauch „Mit jedem Wechsel eines anderen Artikels“: Jeder Reservoirwechsel bucht z. B. 3 ml Insulin ab, ein Flaschenrest, der für keine Füllung mehr reicht, wird mit abgezogen.
 
@@ -56,7 +58,7 @@ Ab 1.36.0 gibt es den Verbrauch „Mit jedem Wechsel eines anderen Artikels“: 
   - Wechsel fällig: **Gewechselt** / Öffnen;
   - nachbestellen, knapp, leer: höchstens einmal je Stufe, nicht in der Ruhezeit, mit **Ist bestellt**.
 - **Bestand buchen**: Zugang (Packungen × Packungsgröße oder Menge, mit Verfall), Gezählt (genaue Zahl – die Differenz
-  wird gebucht), Verbraucht, Wechsel. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen. Der Verlauf zeigt alle
+  wird gebucht), Verbraucht, Wechsel. Jede Buchung lässt sich im Verlauf ändern oder löschen. Der Verlauf zeigt alle
   Buchungen der letzten 400 Tage.
 - **Rezepte** (mit [peBs Assistent](https://github.com/bryce2071/peBs-ha-assistent) ab 1.40.0): Wird ein Rezept dort als
   eingelöst markiert, ruft der Assistent den Dienst `pebs_medikamente.rezept` auf. Passt es sicher zu einem Artikel

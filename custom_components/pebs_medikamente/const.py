@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "pebs_medikamente"
 NAME = "peBs Medikamente"
-VERSION = "1.40.1"
+VERSION = "1.41.0"
 HERKUNFT = "peBs Medikamente"  # so heißt die Karte als Herkunft von Fragen an Claude (peBs Assistent)
 
 SPEICHER_SCHLUESSEL = "pebs_medikamente"
@@ -35,6 +35,7 @@ DIENST_BUCHEN = "buchen"
 DIENST_EINNAHME = "einnahme"
 DIENST_WECHSEL = "wechsel"
 DIENST_WECHSEL_AENDERN = "wechsel_aendern"  # ab 1.35.0: Zeit eines gebuchten Wechsels berichtigen
+DIENST_EINTRAG_AENDERN = "eintrag_aendern"  # ab 1.41.0: eine Zeile im Verlauf ändern oder löschen
 DIENST_BESTELLT = "bestellt"
 DIENST_REZEPT = "rezept"
 DIENST_PRUEFEN = "pruefen"
@@ -50,8 +51,8 @@ DIENST_PACKUNG = "packung"  # peBs Assistent: Angaben von einem Packungsfoto (ab
 DIENST_ASSISTENT_OFFEN = "assistent_offen"  # „Zu entscheiden“ im peBs Assistenten
 DIENST_ASSISTENT_ENTSCHEIDEN = "assistent_entscheiden"
 DIENST_VERBUND_KORREKTUR = "verbund_korrektur"  # ab 1.12.0: Dokument im peBs Assistenten zurücknehmen
-DIENSTE = (DIENST_ARTIKEL, DIENST_BUCHEN, DIENST_EINNAHME, DIENST_WECHSEL, DIENST_WECHSEL_AENDERN, DIENST_BESTELLT,
-           DIENST_REZEPT,
+DIENSTE = (DIENST_ARTIKEL, DIENST_BUCHEN, DIENST_EINNAHME, DIENST_WECHSEL, DIENST_WECHSEL_AENDERN,
+           DIENST_EINTRAG_AENDERN, DIENST_BESTELLT, DIENST_REZEPT,
            DIENST_PRUEFEN, DIENST_SCAN, DIENST_RUECKGAENGIG, DIENST_EINSTELLUNGEN, DIENST_TEST_PUSH, DIENST_LISTE,
            DIENST_PROTOKOLL, DIENST_URLAUB,
            DIENST_CLAUDE_ANTWORT, DIENST_PACKUNG, DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN,

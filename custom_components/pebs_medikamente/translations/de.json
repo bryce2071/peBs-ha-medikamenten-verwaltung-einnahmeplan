@@ -158,6 +158,13 @@
         "buchen": "Buchen",
         "verwerfen": "Verwerfen"
       }
+    },
+    "eintrag_status": {
+      "options": {
+        "genommen": "Genommen",
+        "nicht": "Nicht genommen",
+        "auto": "Nicht bestätigt"
+      }
     }
   },
   "services": {
@@ -350,6 +357,14 @@
         "grund": {
           "name": "Grund",
           "description": "Grund der Einnahme (nur mit Uhrzeit), z. B. Kopfschmerzen."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Bei „verbraucht“: wann es wirklich war (ohne Angabe: jetzt)."
+        },
+        "zu": {
+          "name": "Mit Wechsel",
+          "description": "Bei „verbraucht“: Kennung der Wechsel-Buchung, zu der der Verbrauch gehört – übernimmt deren Zeit."
         }
       }
     },
@@ -408,6 +423,52 @@
         "am": {
           "name": "Am",
           "description": "Tag und Uhrzeit des Wechsels."
+        }
+      }
+    },
+    "eintrag_aendern": {
+      "name": "Eintrag im Verlauf ändern",
+      "description": "Ändert oder löscht eine Zeile aus dem Verlauf (Einnahme, Verbrauch, Wechsel, Zugang, Zählung). Nur angegebene Felder ändern sich; der Bestand folgt der Menge.",
+      "fields": {
+        "eintrag": {
+          "name": "Eintrag",
+          "description": "Kennung der Buchung oder Schlüssel der Einnahme."
+        },
+        "am": {
+          "name": "Am",
+          "description": "Tag und Uhrzeit, wann es wirklich war. Der Bestand ändert sich dadurch nicht."
+        },
+        "zu": {
+          "name": "Mit Wechsel",
+          "description": "Nur Verbrauch: Kennung der Wechsel-Buchung, zu der er gehört – übernimmt deren Zeit."
+        },
+        "menge": {
+          "name": "Menge",
+          "description": "Richtige Menge in der Einheit des Artikels, ohne Vorzeichen."
+        },
+        "bestand": {
+          "name": "Gezählter Bestand",
+          "description": "Nur bei einer Zählung: der richtige gezählte Bestand."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Nur Einnahmen laut Plan: genommen, nicht oder auto (nicht bestätigt)."
+        },
+        "grund": {
+          "name": "Grund",
+          "description": "Grund der Einnahme."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Eigene Notiz zum Eintrag."
+        },
+        "verfall": {
+          "name": "Verfall",
+          "description": "Nur Zugänge: Verfallsdatum der Packung."
+        },
+        "loeschen": {
+          "name": "Löschen",
+          "description": "Eintrag löschen; die Menge wird im Bestand ausgeglichen."
         }
       }
     },

@@ -205,6 +205,12 @@ buchen:
     grund:
       selector:
         text:
+    am:
+      selector:
+        datetime:
+    zu:
+      selector:
+        text:
 einnahme:
   fields:
     key:
@@ -250,6 +256,49 @@ wechsel_aendern:
       required: true
       selector:
         datetime:
+eintrag_aendern:
+  fields:
+    eintrag:
+      required: true
+      selector:
+        text:
+    am:
+      selector:
+        datetime:
+    zu:
+      selector:
+        text:
+    menge:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+    bestand:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+    status:
+      selector:
+        select:
+          options: [genommen, nicht, auto]
+          translation_key: eintrag_status
+    grund:
+      selector:
+        text:
+    notiz:
+      selector:
+        text:
+    verfall:
+      selector:
+        date:
+    loeschen:
+      selector:
+        boolean:
 bestellt:
   fields:
     artikel:

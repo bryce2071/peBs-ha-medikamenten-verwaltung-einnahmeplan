@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.40.1";
+const VERSION = "1.41.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -3393,7 +3393,8 @@ class PebsMedikamenteKarte extends HTMLElement {
     this._suche = "";
     this._planTage = "alle"; // Einnahmeplan: alle | woche | ende
     this._zeitForm = null; // „Genommen um …“ {k: Schlüssel oder Gruppe, keys, zeit}
-    this._wForm = null; // ab 1.35: Zeit eines Wechsels {k: "b:<Buchung>" (ändern) oder "a:<Artikel>" („Gewechselt um …“), zeit}
+    this._wForm = null; // ab 1.35: „Gewechselt um …“ {k: "a:<Artikel>", zeit}
+    this._vForm = null; // ab 1.41: offene Zeile im Verlauf {zeile, k, art, a: Angaben, w: Eingaben, grundNeu, loeschen}
     this._gruppeAuf = new Set(); // schon beantwortete Gruppen, die gerade gemeinsam geändert werden
     this._verlaufArt = "bestand"; // Verlauf: bestand | einnahmen
     this._prot = { tage: 30, daten: null, fehler: "" }; // Verlauf › Einnahmen & Verbrauch
@@ -3889,7 +3890,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     html += this._hilfe("heute", "So funktioniert's", [
       `<b>Wiederholen und Alarm (neu in 1.14):</b> Solange eine Einnahme hier noch zu bestätigen ist, meldet sich das Handy mehrmals, zuletzt als lauter Alarm. Abstand, Dauer und Alarm stehen unter <b>Einstellungen</b>.`,
-      `<b>Fragen an Claude als orange Zahl (neu in 1.15):</b> Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Artikel, an seiner Gruppe, am Einnahmeplan und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast (Eintrag aufklappen). Grau ist sie, wenn „Fragen an Claude“ im Balken über der Karte nicht mitzählt.`,
+      `<b>Fragen an Claude als orange Zahl (neu in 1.15):</b> Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Artikel, an seiner Gruppe, am Einnahmeplan und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast (Eintrag aufklappen). Grau ist sie, wenn „Fragen an Claude“ hinter dem Zahnrad nicht mitzählt.`,
       `<b>Zuletzt aktualisiert (neu in 1.13):</b> Beim ⟳ steht immer mit Datum und Uhrzeit, wann die Daten zuletzt geholt wurden. Drückst du darauf, dreht es sich, bis es fertig ist – danach steht dort die neue Zeit.`,
       `<b>Orange Zahlen (neu in 1.11):</b> Die Zahl am Reiter verteilt sich auf die Bereiche „Rezept zuordnen“, „Wechsel fällig“, „Gestern“ und „Heute“, darin auf jede Uhrzeit. Einnahmen, die noch zu bestätigen sind, haben einen orangen Strich links. Auch an den Personen steht ihre Zahl. „Heute“ und „Nachbestellen“ zusammen ergeben die Zahl links bei „Gesundheit“.`,
       `<b>Verschoben und Auslassen (neu in 1.10):</b> Hat ein Artikel Abstandsregeln (Bearbeiten › Einnahmeplan), rechnet die Karte mit der <b>tatsächlichen</b> Uhrzeit der vorigen Einnahme desselben Wirkstoffs. War die später als geplant, rückt die nächste nach hinten: „verschoben auf …“, die Nachricht kommt erst dann. Wäre das zu nah am Schlafengehen, steht hier <b>auslassen empfohlen</b>.`,
@@ -3901,7 +3902,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       `<b>Nicht genommen</b> bucht die Menge zurück in den Vorrat – so bleibt die Stückzahl genau. Antwortest du danach doch mit „genommen“, bucht sie wieder ab. Bestätigen musst du nichts: Unbestätigte Einnahmen gelten als genommen. „Genommen“ in der Push-Nachricht speichert die geplante Uhrzeit.`,
       `Schon vorher genommen? Bei einer geplanten Einnahme „Jetzt genommen“ oder „Genommen um …“ antippen – dann bucht der Zeitplan sie nicht noch einmal ab. „Nicht nehmen“ lässt eine geplante Einnahme aus, „Wieder einplanen“ nimmt das zurück.`,
       `Unbestätigte Einnahmen von gestern stehen oben zum Nachtragen.`,
-      `<b>Zeit des Wechsels (neu in 1.35):</b> <b>Gewechselt</b> trägt den Wechsel mit der Uhrzeit von jetzt ein, <b>Gewechselt um …</b> öffnet ein Feld für Tag und Uhrzeit – wenn du erst später daran denkst. Eine schon eingetragene Zeit berichtigst du unter <b>Verlauf</b> mit „Zeit ändern“. Ist am Artikel unter „Bearbeiten“ ein <b>Wechsel aus Sensor</b> eingetragen (z. B. „Reservoir gewechselt“ aus dem Diabetes-System), trägt sich der Wechsel von selbst mit der gemeldeten Zeit ein und bucht ab; hast du vorher schon „Gewechselt“ getippt, wird nur die Zeit berichtigt – nie doppelt abgebucht. Gebucht wird allein nach der Meldung des Sensors, nicht nach dem Rhythmus „alle … Tage“: auch ein vorzeitiger Wechsel (z. B. Set verstopft) zählt. Der Rhythmus bestimmt dann nur noch, ab wann hier „Wechsel fällig“ steht, und er zählt immer ab dem letzten echten Wechsel. Die Meldung kann einige Stunden später ankommen; gemeldet wird immer nur der letzte Wechsel – abgerufen wird alle 5 Minuten, zwei Wechsel nacheinander zählen also normalerweise beide. Meldungen im Abstand von höchstens 30 Minuten gelten als ein Wechsel, weil die Pumpe denselben Vorgang manchmal zweimal meldet. Fehlt doch einmal einer, trägst du ihn mit „Gewechselt um …“ nach – hier oder am Artikel im Reiter „Bestand“.`,
+      `<b>Zeit des Wechsels (neu in 1.35):</b> <b>Gewechselt</b> trägt den Wechsel mit der Uhrzeit von jetzt ein, <b>Gewechselt um …</b> öffnet ein Feld für Tag und Uhrzeit – wenn du erst später daran denkst. Eine schon eingetragene Zeit berichtigst du unter <b>Verlauf</b>: Zeile antippen, Tag und Uhrzeit ändern. Ist am Artikel unter „Bearbeiten“ ein <b>Wechsel aus Sensor</b> eingetragen (z. B. „Reservoir gewechselt“ aus dem Diabetes-System), trägt sich der Wechsel von selbst mit der gemeldeten Zeit ein und bucht ab; hast du vorher schon „Gewechselt“ getippt, wird nur die Zeit berichtigt – nie doppelt abgebucht. Gebucht wird allein nach der Meldung des Sensors, nicht nach dem Rhythmus „alle … Tage“: auch ein vorzeitiger Wechsel (z. B. Set verstopft) zählt. Der Rhythmus bestimmt dann nur noch, ab wann hier „Wechsel fällig“ steht, und er zählt immer ab dem letzten echten Wechsel. Die Meldung kann einige Stunden später ankommen; gemeldet wird immer nur der letzte Wechsel – abgerufen wird alle 5 Minuten, zwei Wechsel nacheinander zählen also normalerweise beide. Meldungen im Abstand von höchstens 30 Minuten gelten als ein Wechsel, weil die Pumpe denselben Vorgang manchmal zweimal meldet. Fehlt doch einmal einer, trägst du ihn mit „Gewechselt um …“ nach – hier oder am Artikel im Reiter „Bestand“.`,
       `<b>Wechsel fällig</b>: Sensor, Infusionsset, Reservoir … (Verbrauch „alle paar Tage“). Mit „automatisch“ wird zum fälligen Zeitpunkt abgebucht; „Gewechselt“ bestätigt das nur. Hast du früher gewechselt, bucht „Gewechselt“ jetzt ab und der nächste Wechsel zählt ab jetzt.`,
       `<b>Rezept: für wen? (neu in 1.31):</b> Passt ein eingelöstes Rezept nicht sicher zu einem Artikel – etwa weil die Person auf dem Rezept nicht zu erkennen war –, entscheidest du das im <b>Persönlichen Assistenten</b> unter „Zu tun“ › „Zu entscheiden“ › „Rezepte: Für wen – zu welchem Artikel?“. Unter „Rezept zuordnen“ steht hier nur noch die Zeile mit <b>Für wen? Im Berater entscheiden</b> – der Tipp springt direkt zu diesem Rezept. Dort wählst du den Artikel (die Person steht dabei) und die Menge. Einen neuen Artikel legst du weiter hier an. Ohne den Assistenten bleibt alles wie bisher in der Karte.`,
       `<b>Eingelöste Rezepte</b>: Markierst du im peBs Assistenten ein Rezept als eingelöst, bucht es sich hier selbst in den Bestand – passend zu Medikament, Stärke und Person. Ist das nicht eindeutig (z. B. dasselbe Medikament für zwei Personen), steht es oben unter „Rezept zuordnen“: Artikel wählen, Menge prüfen, „Buchen“.`,
@@ -3995,14 +3996,112 @@ class PebsMedikamenteKarte extends HTMLElement {
     return `<div class="e-gruppe"><b>${titel}:</b>${this._antwortKnoepfe(`g:${k}`, ziel)}${zu}${this._zeitFormHtml(`g:${k}`)}</div>`;
   }
 
-  /* Ab 1.35: Tag und Uhrzeit eines Wechsels – „Gewechselt um …“ (Heute) und „Zeit ändern“ (Verlauf). */
+  /* Ab 1.35: „Gewechselt um …“ am Artikel und in „Heute“. Schon Eingetragenes ändert man im Verlauf (_vFormHtml). */
   _wFormHtml(k) {
     const f = this._wForm;
     if (!f || f.k !== k) return "";
-    const neu = k.startsWith("a:");
-    return `<div class="e-zeitform w-zeitform" data-anker="wform:${esc(k)}"><label>${neu ? "Gewechselt am" : "Wirklich gewechselt am"}<input class="feld" type="datetime-local" data-feld="wechselzeit" data-pebs-x="aus" max="${esc(lokalZeit())}" value="${esc(f.zeit)}"></label>
-      <button class="knopf klein" data-aktion="wzeit-speichern"><ha-icon icon="mdi:content-save"></ha-icon>${neu ? "Eintragen" : "Speichern"}</button><button class="knopf klein flach" data-aktion="wzeit-zu">Abbrechen</button>
-      <div class="dezent">${neu ? "Bucht den Wechsel mit dieser Zeit; der nächste Wechsel zählt ab dann." : "Ändert nur den Zeitpunkt – der Bestand bleibt, wie er ist. Der nächste Wechsel zählt ab dem letzten Wechsel."}</div></div>`;
+    return `<div class="e-zeitform w-zeitform" data-anker="wform:${esc(k)}"><label>Gewechselt am<input class="feld" type="datetime-local" data-feld="wechselzeit" data-pebs-x="aus" max="${esc(lokalZeit())}" value="${esc(f.zeit)}"></label>
+      <button class="knopf klein" data-aktion="wzeit-speichern"><ha-icon icon="mdi:content-save"></ha-icon>Eintragen</button><button class="knopf klein flach" data-aktion="wzeit-zu">Abbrechen</button>
+      <div class="dezent">Bucht den Wechsel mit dieser Zeit; der nächste Wechsel zählt ab dann.</div></div>`;
+  }
+
+  // ------------------------------------------------------------------ Zeile im Verlauf ändern (ab 1.41)
+
+  /* Jede Zeile im Verlauf öffnet beim Antippen ihr Formular – Buchungen (Verlauf › Bestand, Artikel) und Einträge aus
+     „Einnahmen & Verbrauch“. Hier die Angaben dafür, aus einer Buchung b oder einem Eintrag x des Protokolls. */
+  _eintragAngaben(x) {
+    const plan = x.ein || (x.typ === "einnahme" && String(x.key).includes("|") ? x : null); // Einnahme laut Plan
+    const art = plan ? "plan" : x.typ === "einnahme" || (x.art === "verbraucht" && x.um) ? "eingenommen" : x.art || x.wie;
+    const ganz = art === "taeglich" || art === "sensor";
+    const zeit = plan ? plan.um || plan.zp : ganz ? x.tag || x.datum || x.wirklich : x.wirklich || x.um;
+    return {
+      k: plan ? x.einnahme || x.key : x.id || x.key, art, artikel: x.artikel, name: x.name, person: x.person || "", einheit: x.einheit || "",
+      status: plan ? plan.status : "", zeit: ganz ? String(zeit || "").slice(0, 10) : zeit ? lokalZeit(zeit) : "",
+      menge: zahlText(Math.abs(Number(plan ? plan.menge : x.menge) || 0)), bestand: art === "korrektur" ? zahlText(x.bestand) : "",
+      grund: (plan ? plan.grund : x.grund) || "", notiz: (plan ? plan.notiz : x.notiz) || "", verfall: x.verfall || "", zu: x.zu || "",
+      gebucht: plan ? "" : x.gebucht || x.z || "", sensor: (x.zeit_aus || x.wann_art) === "sensor", geplant: plan ? plan.zp : "",
+    };
+  }
+
+  /* Attribute der Zeile: ganze Zeile antippbar, Doppelpfeil rechts. zeile = eindeutig je Liste. */
+  _eintragKopf(zeile, x) {
+    return x.aenderbar ? ` data-aktion="eintrag" data-zeile="${esc(zeile)}" role="button" tabindex="0" title="Ändern oder löschen"${PebsKlappen.kopf(this._vForm?.zeile === zeile)}` : "";
+  }
+
+  /* Wechsel, zu denen ein Verbrauch gehören kann (gleiche Person, höchstens 4 Tage entfernt) – zuerst der Artikel, mit
+     dem er laut „Bearbeiten“ verbraucht wird, dann der zeitlich nächste. */
+  _wechselNahe(artikelId, person, zeit) {
+    const t = new Date(zeit || Date.now()).getTime();
+    const geber = this._a(artikelId)?.verbrauch?.art === "folge" ? this._a(artikelId).verbrauch.artikel : "";
+    const weit = (b) => Math.abs(new Date(b.wirklich || b.wann || b.z).getTime() - t);
+    return (this._d?.buchungen || []).filter((b) => b.art === "wechsel" && !b.storniert && b.artikel !== artikelId && (b.person || "") === (person || "") && weit(b) < 4 * 86400000)
+      .sort((x, y) => Number(y.artikel === geber) - Number(x.artikel === geber) || weit(x) - weit(y)).slice(0, 4);
+  }
+
+  _wechselChips(liste, aktion, gewaehlt) {
+    if (!liste.length) return "";
+    return `<div class="v-zu"><span class="dezent">Zusammen mit dem Wechsel von:</span>${liste.map((b) => `<button class="chip person-chip${gewaehlt === b.id ? " an" : ""}" data-aktion="${aktion}" data-id="${esc(b.id)}" data-zeit="${esc(b.wirklich || b.wann || b.z)}" title="Übernimmt Tag und Uhrzeit dieses Wechsels"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(b.name)} · ${esc(zeitText(b.wirklich || b.wann || b.z))}</button>`).join("")}</div>`;
+  }
+
+  _vFormHtml(zeile) {
+    const f = this._vForm;
+    if (!f || f.zeile !== zeile) return "";
+    const { a, w } = f;
+    const fuss = PebsKlappen.fuss(`data-aktion="eintrag" data-zeile="${esc(zeile)}"`);
+    const rahmen = (innen) => `<div class="kform v-form" data-anker="vform:${esc(zeile)}">${innen}${fuss}</div>`;
+    const plan = a.art === "plan";
+    const ganz = a.art === "taeglich" || a.art === "sensor";
+    if (f.loeschen) {
+      return rahmen(`<div class="v-frage"><b>Diesen Eintrag löschen?</b> ${esc(a.name)}${a.zeit ? ` · ${esc(ganz ? this._tagText(a.zeit) : zeitText(a.zeit))}` : ""}<div class="dezent">Der Bestand wird ausgeglichen; wurde danach gezählt, bleibt der gezählte Bestand.${a.art === "wechsel" ? " Was mit diesem Wechsel abgebucht wurde (z. B. Insulin), kommt mit zurück." : ""}</div></div>
+        <div class="knoepfe"><button class="knopf klein rot-voll" data-aktion="eintrag-weg" data-zeile="${esc(zeile)}"><ha-icon icon="mdi:delete"></ha-icon>Ja, löschen</button><button class="knopf klein flach" data-aktion="eintrag-doch">Doch nicht</button></div>`);
+    }
+    const status = plan ? `<div class="personen v-status">${[["genommen", "Genommen", "mdi:check"], ["nicht", "Nicht genommen", "mdi:close"], ["auto", "Nicht bestätigt", "mdi:help"]].map(([s, n, i]) => `<button class="chip person-chip${w.status === s ? " an" : ""}" data-aktion="eintrag-status" data-wert="${s}"><ha-icon icon="${i}"></ha-icon>${n}</button>`).join("")}</div>` : "";
+    const wann = { plan: "Genommen am", eingenommen: "Genommen am", wechsel: "Gewechselt am", verbraucht: "Verbraucht am", folge: "Verbraucht am", korrektur: "Gezählt am" }[a.art] || "Am";
+    const zeit = plan && w.status !== "genommen" ? "" : ganz ? `<label>Tag<input class="feld" type="date" data-feld="vf:zeit" data-pebs-x="aus" max="${esc(lokalZeit().slice(0, 10))}" value="${esc(w.zeit)}"></label>`
+      : `<label>${wann}<input class="feld wann" type="datetime-local" data-feld="vf:zeit" data-pebs-x="aus" max="${esc(lokalZeit())}" value="${esc(w.zeit)}"></label>`;
+    const menge = a.art === "korrektur" ? `<label>Gezählter Bestand<input class="feld kurz" type="text" inputmode="decimal" data-feld="vf:bestand" value="${esc(w.bestand)}"></label><span class="dezent">${esc(a.einheit)}</span>`
+      : `<label>Menge<input class="feld kurz" type="text" inputmode="decimal" data-feld="vf:menge" value="${esc(w.menge)}"></label><span class="dezent">${esc(a.einheit)}</span>`;
+    const verfall = ["zugang", "scan", "rezept", "rezept_hand"].includes(a.art) ? `<label>Verfall<input class="feld" type="date" data-feld="vf:verfall" value="${esc(w.verfall)}"></label>` : "";
+    const zu = ["verbraucht", "folge"].includes(a.art) ? this._wechselChips(this._wechselNahe(a.artikel, a.person, a.zeit), "eintrag-zu", w.zu) : "";
+    const grund = plan || a.art === "eingenommen" ? `<div class="formzeile grund"><span class="dezent">Grund</span>${this._grundWahl("vf:grund", w.grund, f.grundNeu)}</div>` : "";
+    const anders = a.gebucht && Math.abs(new Date(a.gebucht) - new Date(a.zeit)) > 90000 && !ganz;
+    const info = [
+      plan && a.geplant ? `Geplant war ${zeitText(a.geplant)}.` : "",
+      anders ? `Eingetragen: ${zeitText(a.gebucht)}.` : "",
+      a.sensor ? "Die Zeit hat der Sensor gemeldet; änderst du sie, gilt deine." : "",
+      a.art === "korrektur" ? "Änderst du den gezählten Bestand, ziehen die späteren Buchungen mit." : "Tag und Uhrzeit ändern nur den Zeitpunkt. Änderst du die Menge, zieht der Bestand mit – außer es wurde danach gezählt.",
+    ].filter(Boolean).join(" ");
+    return rahmen(`${status}<div class="formzeile">${zeit}${menge}${verfall}</div>${zu}${grund}
+      <div class="formzeile v-notiz"><label>Notiz<input class="feld" type="text" maxlength="120" data-feld="vf:notiz" value="${esc(w.notiz)}" placeholder="freiwillig"></label></div>
+      <div class="dezent">${esc(info)}</div>
+      <div class="knoepfe"><button class="knopf klein" data-aktion="eintrag-speichern" data-zeile="${esc(zeile)}"><ha-icon icon="mdi:content-save"></ha-icon>Speichern</button>${plan ? "" : `<button class="knopf klein flach leise" data-aktion="eintrag-loeschen"><ha-icon icon="mdi:delete-outline"></ha-icon>Löschen</button>`}</div>`);
+  }
+
+  /* Nur was sich geändert hat, geht an den Dienst. null = nichts geändert */
+  _eintragDaten() {
+    const { a, w } = this._vForm;
+    const d = {};
+    if (a.art === "plan" && w.status !== a.status) d.status = w.status;
+    if (w.zu && w.zu !== a.zu) d.zu = w.zu;
+    else if (w.zeit !== a.zeit && (a.art !== "plan" || w.status === "genommen")) d.am = w.zeit;
+    if (a.art === "korrektur") { if (w.bestand !== a.bestand) d.bestand = zahlLesen(w.bestand) ?? w.bestand; }
+    else if (w.menge !== a.menge) d.menge = zahlLesen(w.menge) ?? 0;
+    for (const k of ["grund", "notiz", "verfall"]) if (w[k] !== a[k]) d[k] = w[k];
+    return Object.keys(d).length ? { eintrag: a.k, ...d } : null;
+  }
+
+  /* Nach dem Speichern: Die Zeile steht vielleicht an einem anderen Tag – hinrollen und kurz hervorheben. */
+  _eintragZeigen(zeile) {
+    const el = [...this.shadowRoot.querySelectorAll('[data-aktion="eintrag"]:not(.pebs-klapp-fuss)')].find((x) => x.dataset.zeile === zeile);
+    if (!el) return;
+    PebsPosition.zeigen(el);
+    el.classList.add("v-neu");
+    setTimeout(() => el.classList.remove("v-neu"), 2600);
+  }
+
+  /* Meldung unten am Bildschirm (Home Assistant) – im Verlauf ist die Zeile oben in der Karte meist nicht im Bild. */
+  _hinweisUnten(text) {
+    if (text) this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: text }, bubbles: true, composed: true }));
   }
 
   _zeitFormHtml(k) {
@@ -4300,9 +4399,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       this._cgmArtikel() ? `<b>Etikett im peBs Assistenten hochladen</b> (neu in 1.16): Ein Foto vom Etikett trägt sich von selbst beim Sensor ein, der bis zu 24 Stunden vor oder nach dem Foto gesetzt wurde – LOT, Haltbarkeit, REF, GTIN und Sensor-Code. Ist der Sensor noch nicht gesetzt, wartet das Foto auf ihn. Nur leere Felder werden gefüllt, der Bestand ändert sich nicht (er zählt Lieferungen minus gesetzte Sensoren). Passt kein Sensor, fragt der Assistent unter „Zu entscheiden“, zu welchem es gehört. Zurücknehmen: dort am Dokument unter „Verarbeitet und weitergeleitet an“ „Nicht dieser Sensor“.` : "",
       this._cgmArtikel() ? `Die Mails von Dexcom und DHL gibt der peBs Assistent hierher weiter (Dienst pebs_medikamente.dexcom_mails_uebernehmen).` : "",
       this._cgmArtikel() ? "<b>Zahl am Reiter „Reklamationen“ (neu in 1.27):</b> Die Zahl nennt die offenen Reklamationen (offen, Ersatz zugesagt, bestellt oder unterwegs). Seit 1.27.1 ist sie orange und zählt im Menü bei „Gesundheit“ mit – abschalten lässt sich das hinter dem Zahnrad unter „Im Menü mitzählen“." : "",
-      this._cgmArtikel() ? "<b>Sensoren am CGM-Artikel (neu in 1.26):</b> Klappst du den CGM-Artikel auf (der, dessen Bestand aus den Lieferungen kommt), stehen darunter die <b>Sensoren</b> – die neuesten fünf, mit „Alle … zeigen“ alle. Jede Zeile zeigt, wann der Sensor gesetzt wurde, Modell und LOT, ob er läuft, wie lange er gehalten hat und ob er reklamiert ist. <b>Antippen</b> öffnet das gewohnte Sensor-Formular (gesetzt, endet, LOT, REF, verwendbar bis, hergestellt, GTIN, Transmitter, „Reklamiert“, Verlauf). <b>Sensor von Hand</b> trägt einen Sensor ein, den die Karte nicht selbst erkannt hat; <b>Lieferungen</b> und <b>Reklamationen</b> springen dorthin. " : "",
+      this._cgmArtikel() ? "<b>Sensoren am CGM-Artikel (neu in 1.26):</b> Klappst du den CGM-Artikel auf (der, dessen Bestand aus den Lieferungen kommt), stehen darunter die <b>Sensoren</b> – die neuesten fünf, mit „Alle … zeigen“ alle. Jede Zeile zeigt, wann der Sensor gesetzt wurde, Modell und LOT, ob er läuft, wie lange er gehalten hat und ob er reklamiert ist. <b>Antippen</b> öffnet das gewohnte Sensor-Formular (gesetzt, endet, LOT, REF, verwendbar bis, hergestellt, GTIN, Transmitter, „Reklamiert“, Verlauf). <b>Sensor von Hand</b> trägt einen Sensor ein, den die Karte nicht selbst erkannt hat; <b>Lieferungen</b> klappt gleich dort auf, <b>Reklamationen</b> wechselt in den Reiter. " : "",
       "<b>Suchen und Sortieren (neu in 1.23):</b> Über der Liste steht ein <b>Suchfeld</b> – es findet nach Name, Kategorie, Zweck und PZN/EAN; beim Suchen klappen die Gruppen mit Treffern von selbst auf. Daneben wählst du die <b>Reihenfolge</b> innerhalb der Gruppen (Medikamente, Hilfsmittel &amp; Zubehör, Pausiert – die Gruppen selbst bleiben): <b>Reicht bis</b> ist die Vorgabe – oben steht, was als Nächstes ausgeht (Leeres ganz oben), also das, was du als Nächstes bestellen müsstest; Artikel ohne Reichweite (Verbrauch unbekannt, nicht bestandsgeführt) stehen unten. <b>Name A bis Z</b>, <b>Neu angelegt zuerst</b> (der zuletzt neu erfasste Artikel oben) und <b>Zuletzt Bestand hinzugefügt</b> (letzter Zugang, eingelöstes Rezept oder gescannte Packung oben; Artikel ohne Zugang unten). Die Wahl gilt, solange die Seite offen ist – beim nächsten Öffnen steht wieder „Reicht bis“.",
-      "<b>Insulin mit dem Reservoir abbuchen (neu in 1.36):</b> Unter „Bearbeiten“ gibt es beim Verbrauch <b>Mit jedem Wechsel eines anderen Artikels</b>. Beispiel: Aus einer Flasche mit 10 ml lassen sich drei Reservoire zu 3 ml füllen, der letzte Milliliter wird weggeworfen. Jeder Reservoirwechsel bucht dann 3 ml ab, jeder dritte 4 ml – ohne festen Rhythmus, genau dann, wenn wirklich gewechselt wurde. Wo die angebrochene Flasche steht, liest die Karte aus dem Bestand ab (97 ml = eine Flasche mit 7 ml); stimmt es nicht mehr, genügt „Gezählt“. „Reicht bis“ rechnet mit dem Abstand deiner letzten Wechsel. „rückgängig“ am Wechsel holt auch das Insulin zurück. Kommt die Meldung des Wechsels erst, nachdem du den Bestand gezählt hast, wird nichts doppelt abgezogen.",
+      "<b>Insulin mit dem Reservoir abbuchen (neu in 1.36):</b> Unter „Bearbeiten“ gibt es beim Verbrauch <b>Mit jedem Wechsel eines anderen Artikels</b>. Beispiel: Aus einer Flasche mit 10 ml lassen sich drei Reservoire zu 3 ml füllen, der letzte Milliliter wird weggeworfen. Jeder Reservoirwechsel bucht dann 3 ml ab, jeder dritte 4 ml – ohne festen Rhythmus, genau dann, wenn wirklich gewechselt wurde. Wo die angebrochene Flasche steht, liest die Karte aus dem Bestand ab (97 ml = eine Flasche mit 7 ml); stimmt es nicht mehr, genügt „Gezählt“. „Reicht bis“ rechnet mit dem Abstand deiner letzten Wechsel. Löschst du den Wechsel im Verlauf (Zeile antippen), kommt auch das Insulin zurück. Kommt die Meldung des Wechsels erst, nachdem du den Bestand gezählt hast, wird nichts doppelt abgezogen.",
       "<b>Packungen und Flaschen statt Milliliter (neu in 1.22):</b> Besteht eine Packung aus mehreren Teilen – zum Beispiel 5 Flaschen zu je 10 ml –, trägst du das einmal unter „Bearbeiten“ bei <b>Packung besteht aus</b> ein: Anzahl, Name (Flaschen, Ampullen, Pens, Patronen …) und Inhalt je Teil. Die Packungsgröße rechnet die Karte daraus selbst aus (5 × 10 ml = 50 ml). Danach fragen <b>+ Zugang</b> und <b>Gezählt</b> nach <b>Packungen</b> und <b>Flaschen</b> statt nach Millilitern: 3 Packungen sind 15 Flaschen und damit 150 ml. Du kannst beides mischen (2 Packungen + 3 Flaschen) und für eine angebrochene Flasche den Rest in ml dazuschreiben; unter den Feldern steht sofort, was daraus wird. Der Bestand selbst bleibt in ml, und abgebucht wird weiter in ml – unter der Zahl steht zusätzlich, wie viele Flaschen das sind. Anzahl je Packung und Inhalt je Flasche lassen sich unter „Bearbeiten“ jederzeit ändern; der Bestand in ml bleibt dabei unverändert, nur die Umrechnung ist neu. Felder leeren = wieder ohne Unterteilung.",
       "<b>Nicht bestandsgeführt (neu in 1.20):</b> Für Artikel, die du in der Liste haben willst, ohne ihren Bestand zu zählen. Artikel aufklappen und <b>Nicht bestandsgeführt</b> antippen – oder unter „Bearbeiten“ den Haken „Nicht bestandsgeführt“ setzen (geht auch gleich beim Anlegen). Dann zeigt der Artikel keine Zahl mehr, es gibt kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, und er taucht nie unter „Nachbestellen“ auf – auch nicht als Meldung aufs Handy und nicht in der orangen Zahl. Einnahmeplan, Erinnerungen, „Genommen“ und „Gewechselt“ laufen ganz normal weiter; „Eingenommen“ hält eine Einnahme als Vermerk fest. Eingelöste Rezepte und Packungsfotos werden für so einen Artikel nicht gebucht. <b>Bestand wieder führen</b> (oder Haken raus) stellt alles zurück: Der Bestand von vorher ist noch da, für die Zeit dazwischen wird nichts nachgebucht – am besten einmal „Gezählt“ antippen und die echte Zahl eintragen.",
       "<b>Volle Breite (neu in 1.19):</b> Die Karte nutzt immer die ganze Breite des Fensters – am Handy, am Tablet und am Rechner. Sie ist nicht mehr auf eine feste Breite begrenzt und steht nicht mehr schmal in der Mitte.",
@@ -4317,12 +4416,12 @@ class PebsMedikamenteKarte extends HTMLElement {
       `<b>Verbrauch</b> je Artikel: <i>Einnahmeplan</i> (Uhrzeiten, Menge, Wochentage, optional von–bis), <i>fest pro Tag</i> (z. B. 6 Teststreifen – abgebucht zu Beginn jedes Tages), <i>Wechsel alle paar Tage</i> (Sensor, Infusionsset), <i>aus einem Sensor</i> (z. B. Insulin: Tagesmenge oder Durchschnitt pro Tag aus Home Assistant, plus Zuschlag für Füllen und Verwurf – abgebucht nach Tagesende) oder <i>nach Bedarf</i> (nur von Hand; die Reichweite schätzt die Karte aus dem Verlauf).`,
       `Daraus: <b>reicht bis</b> und <b>nachbestellen ab</b> (Vorlauf in den Einstellungen, je Artikel änderbar). <span class="orange">nachbestellen</span>, <span class="rot">knapp</span> (wenige Tage) und <span class="rot">leer</span> melden sich auch per Push – „Ist bestellt“ stoppt die Erinnerung bis zum nächsten Zugang.`,
       `<b>Auf- und Zuklappen (neu in 1.40):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil, reagiert auf ganzer Breite und hat am Ende die Zeile „Zuklappen“. „Zugang“ unter Nachbestellen, „Alle im Verlauf“, „Lieferungen“ und „… nachbestellen“ oben öffnen sich gleich dort, wo du tippst – ohne Sprung in einen anderen Reiter.`,
-      `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b>, <b>Gewechselt</b>. Buchungen von Hand lassen sich 7 Tage lang zurücknehmen.`,
+      `Aufklappen: <b>+ Zugang</b> (Packungen × Packungsgröße oder Menge, mit Verfall), <b>Gezählt</b> (genaue Zahl eintragen – die Differenz wird gebucht), <b>Verbraucht</b> (seit 1.41 mit Tag und Uhrzeit, auf Wunsch zusammen mit einem Wechsel), <b>Gewechselt</b>. Falsch eingetragen? Die Zeile unter „Letzte Buchungen“ antippen: ändern oder löschen, ohne Frist.`,
       `<b>Bestand aus Sensor</b>: Ein Artikel kann seinen Bestand aus einer anderen Integration lesen – etwa die CGM-Sensoren aus den Lieferungen (sensor.dexcom_bestand, Ende des aktuellen Sensors aus sensor.dexcom_sensor_ende). Dann zeigt die Karte ihn nur an; gebucht wird dort.`,
       `<b>Packung scannen</b> (oben): Foto vom quadratischen Code auf der Packung. Gelesen werden PZN, Verfall, Charge und Seriennummer – dieselbe Packung lässt sich nur einmal buchen. Passt die PZN zu einem Artikel, reicht „Buchen“.`,
       this._d?.assistent && `<b>Neuer Artikel nur mit EAN (neu in 1.8):</b> Vitamine und andere Nahrungsergänzung haben meist keine PZN. Trag dann die Ziffern unter dem Strichcode als <b>EAN</b> ein – Leerzeichen stören nicht –, der Rest geht wie bei der PZN. Passt die Prüfziffer nicht, wird trotzdem gespeichert: Claude sucht dann auch nach einer verlesenen Ziffer (0/8, 1/7) und berichtigt die EAN, wenn das Produkt eindeutig ist. Du kannst inzwischen schon „Bearbeiten“ öffnen, z. B. für den Einnahmeplan: Gespeichert wird nur, was du dort änderst. Die Nummer mit „X00…“ von Amazon ist keine EAN. „Packung scannen“ liest auch den EAN-Strichcode, wenn der Browser das kann.`,
       this._d?.assistent && `<b>Neuer Artikel nur mit PZN (neu in 1.4):</b> „+ Artikel“, die 8 Ziffern der PZN eintragen, Person wählen, „Speichern“ – mehr nicht. Claude sucht im Internet Bezeichnung, Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet und trägt sie ein (meist nach ein bis drei Minuten, sonst mit dem nächsten geplanten Lauf). Als Bestand zählt eine volle Packung, wenn du nichts einträgst. Danach steht „bitte prüfen“ am Artikel: mit der Packung vergleichen, „Stimmt so“ – und den Einnahmeplan unter „Bearbeiten“ ergänzen, den kann Claude nicht wissen.`,
-      this._d?.assistent && `<b>Packung fotografieren und hochladen (neu in 1.4):</b> Lädst du im peBs Assistenten Fotos von Packungen oder Etiketten hoch, liest Claude Name, Inhalt, Haltbarkeit, Charge und PZN. Danach steht die Packung dort unter „Zu tun“ › „Zu entscheiden“: zum passenden Artikel buchen oder als neuen Artikel anlegen, mit Person und Menge zum Prüfen. Mehrere Fotos derselben Packung (innerhalb einer Stunde) werden ein Vorschlag. Gebucht wird erst, wenn du bestätigst. Oben springt „Packungsfotos bestätigen“ dorthin; zurücknehmen geht 7 Tage lang im Verlauf.`,
+      this._d?.assistent && `<b>Packung fotografieren und hochladen (neu in 1.4):</b> Lädst du im peBs Assistenten Fotos von Packungen oder Etiketten hoch, liest Claude Name, Inhalt, Haltbarkeit, Charge und PZN. Danach steht die Packung dort unter „Zu tun“ › „Zu entscheiden“: zum passenden Artikel buchen oder als neuen Artikel anlegen, mit Person und Menge zum Prüfen. Mehrere Fotos derselben Packung (innerhalb einer Stunde) werden ein Vorschlag. Gebucht wird erst, wenn du bestätigst. Oben springt „Packungsfotos bestätigen“ dorthin; zurücknehmen: die Zeile im Verlauf antippen, dann „Löschen“.`,
       this._d?.assistent && `<b>Claude nachschlagen</b> (aufgeklappt): Claude sucht über den peBs Assistenten Packungsgröße, Wirkstoff, Stärke und Anwendungsgebiet – die Antwort steht unter dem Artikel, „Angaben übernehmen“ trägt sie ein.`,
     ]);
   }
@@ -4398,7 +4497,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     k.push(knopf("form", "mdi:delete-outline", "Entfernen", ' data-wert="entfernen"', "flach leise"));
     const infos = this._infoZeilen(a).map(([n, w]) => `<div class="i-name">${esc(n)}</div><div class="i-wert">${esc(w)}</div>`).join("");
     const buchungen = (this._d.buchungen || []).filter((b) => b.artikel === a.id).slice(0, 6);
-    const bliste = buchungen.length ? `<div class="unterkopf">Letzte Buchungen</div><div class="buchungen">${buchungen.map((b) => this._buchungHtml(b, false)).join("")}</div>
+    const bliste = buchungen.length ? `<div class="unterkopf">Letzte Buchungen</div><div class="buchungen">${buchungen.map((b) => this._buchungHtml(b, false, "d")).join("")}</div>
       <button class="link" data-aktion="verlauf-artikel" data-id="${a.id}">Alle im Verlauf</button>` : "";
     const wg = PebsWeitergeben.knoepfe(this, { id: `art:${a.id}`, titel: `${a.name}${a.person_name ? ` (${a.person_name})` : ""}`, text: this._artikelText(a), quelle: HERKUNFT, tags: ["Medikamente"] });
     return `<div class="details">
@@ -4497,7 +4596,9 @@ class PebsMedikamenteKarte extends HTMLElement {
     }
     if (art === "verbraucht") {
       return `<div class="kform" data-anker="form:${a.id}"><div class="unterkopf">Verbraucht</div><div class="formzeile">
-        <label>Menge<input class="feld kurz" type="text" inputmode="decimal" data-feld="v_menge" value="${f("v_menge", "1")}"></label><span class="dezent">${esc(a.einheit || "")}</span></div>
+        <label>Menge<input class="feld kurz" type="text" inputmode="decimal" data-feld="v_menge" value="${f("v_menge", a.verbrauch?.art === "folge" ? zahlText(a.verbrauch.menge) : "1")}"></label><span class="dezent">${esc(a.einheit || "")}</span>
+        <label>Wann<input class="feld wann" type="datetime-local" data-feld="v_am" data-pebs-x="aus" max="${esc(lokalZeit())}" value="${f("v_am", lokalZeit())}"></label></div>
+        ${this._wechselChips(this._wechselNahe(a.id, a.person, ""), "verbraucht-zu", this._form.v_zu)}
         <div class="knoepfe"><button class="knopf klein" data-aktion="verbraucht" data-id="${a.id}"><ha-icon icon="mdi:minus"></ha-icon>Abbuchen</button>${abbrechen}</div></div>`;
     }
     if (art === "kopieren") {
@@ -4513,14 +4614,17 @@ class PebsMedikamenteKarte extends HTMLElement {
     return "";
   }
 
-  _buchungHtml(b, mitName = true) {
+  /* ort: in welcher Liste die Zeile steht (v = Verlauf, d = Artikel, a = „Alle im Verlauf“) – dieselbe Buchung kann
+     zweimal zu sehen sein, aufgehen soll nur die angetippte. */
+  _buchungHtml(b, mitName = true, ort = "v") {
     const art = BUCHUNG[b.art] || b.art;
     const storniert = b.storniert ? " storniert" : "";
     const name = mitName ? `<b>${esc(b.name)}</b>${b.person ? ` · ${esc(this._personName(b.person))}` : ""} · ` : "";
-    const zurueck = (b.aenderbar ? `<button class="link" data-aktion="wzeit-form" data-k="b:${esc(b.id)}" data-zeit="${esc(b.wann || b.z)}" title="Tag und Uhrzeit dieses Wechsels berichtigen"><ha-icon icon="mdi:clock-edit-outline"></ha-icon>Zeit ändern</button> ` : "")
-      + (b.rueckgaengig ? `<button class="link" data-aktion="rueckgaengig" data-id="${esc(b.id)}" title="Buchung zurücknehmen">rückgängig</button>` : "");
     const text = b.um && b.text ? b.text : !b.text || b.text === art ? art : b.text.startsWith(art) ? b.text : `${art} – ${b.text}`;
-    return `<div class="buchung${storniert}"><div class="b-zeit">${esc(zeitText(b.z))}</div><div class="b-text">${name}${esc(text)}${b.storniert ? " (zurückgenommen)" : ""} ${zurueck}</div><div class="b-menge ${Number(b.menge) < 0 ? "" : "gruen"}">${b.ohne ? "" : vorzeichen(b.menge)}${esc(mengeText(Math.abs(b.menge), b.einheit))}<small>${b.ohne ? "ohne Bestand" : `→ ${esc(zahlText(b.bestand))}`}</small></div>${b.aenderbar ? this._wFormHtml(`b:${b.id}`) : ""}</div>`;
+    const eigen = b.ein ? [b.ein.grund, b.ein.notiz] : [b.notiz];
+    const notiz = eigen.filter((x) => x && !text.includes(x)).map((x) => ` · ${esc(x)}`).join("");
+    const zeile = `${ort}:${b.id}`;
+    return `<div class="buchung${storniert}"${this._eintragKopf(zeile, b)}><div class="b-zeit">${esc(zeitText(b.wirklich || b.z))}</div><div class="b-text">${name}${esc(text)}${notiz}${b.storniert ? " (zurückgenommen)" : ""}</div><div class="b-menge ${Number(b.menge) < 0 ? "" : "gruen"}">${b.ohne ? "" : vorzeichen(b.menge)}${esc(mengeText(Math.abs(b.menge), b.einheit))}<small>${b.vor_zaehlung ? "schon gezählt" : b.ohne ? "ohne Bestand" : `→ ${esc(zahlText(b.bestand))}`}</small></div></div>${this._vFormHtml(zeile)}`;
   }
 
   // ------------------------------------------------------------------ Reiter „Nachbestellen“
@@ -4571,11 +4675,14 @@ class PebsMedikamenteKarte extends HTMLElement {
       <div class="buchungen verlauf-liste">${this._verlaufListe()}</div>`
       + this._hilfe("verlauf", "So funktioniert's", [
         `<b>Einnahmen &amp; Verbrauch (neu in 1.23):</b> Hier steht jetzt alles zusammen, Tag für Tag: die Einnahmen der Medikamente und der Verbrauch der Verbrauchsartikel – wann ein <b>Infusionsset</b>, Reservoir oder Sensor <b>gewechselt</b> wurde (mit Uhrzeit), wie viel <b>Insulin</b> an einem Tag gebraucht wurde (aus dem Sensor), die Tagesmengen (z. B. Teststreifen), was du von Hand als „Verbraucht“ eingetragen hast und wann ein <b>Dexcom-Sensor gesetzt</b> oder ein Transmitter gestartet wurde. Mit <b>Alles / Einnahmen / Verbrauch &amp; Wechsel</b> grenzt du ein, darunter mit dem Zeitraum; die Suche findet auch „Wechsel“ oder „Sensor“. Ein automatischer Wechsel „laut Plan“ ist nur angenommen – „Gewechselt“ im Reiter „Heute“ trägt die echte Uhrzeit ein. Der Verbrauch bleibt ab jetzt wie die Einnahmen rund 3 Jahre gespeichert (bisher 400 Tage). Nicht bestandsgeführte Artikel haben hier nur Wechsel von Hand mit Bestand und „Eingenommen“ – für sie wird nichts abgebucht, also gibt es auch keinen Verbrauch.`,
-        `<b>Zeit eines Wechsels ändern (neu in 1.35):</b> Bei jedem Wechsel (Infusionsset, Reservoir, Sensor …) steht <b>Zeit ändern</b> – in „Bestand“ und in „Einnahmen &amp; Verbrauch“. Es öffnet ein Feld für Tag und Uhrzeit; gespeichert wird nur der Zeitpunkt, der <b>Bestand bleibt</b>. War es der letzte Wechsel, zählt der nächste ab der neuen Zeit. Das geht ohne Frist, auch nach mehr als 7 Tagen. „aus Sensor“ neben der Uhrzeit heißt: Die Zeit hat der Sensor gemeldet (am Artikel unter „Bearbeiten“ › „Wechsel aus Sensor“).`,
+        `<b>Jede Zeile ändern (neu in 1.41):</b> Tippe eine Zeile an (Doppelpfeil rechts) – in „Einnahmen &amp; Verbrauch“, in „Bestand“ und bei „Letzte Buchungen“ am Artikel. Darunter öffnet sich das Formular: <b>Tag und Uhrzeit</b>, <b>Menge</b>, <b>Notiz</b>, bei Einnahmen dazu <b>Genommen / Nicht genommen / Nicht bestätigt</b> und der <b>Grund</b>, bei Zugängen der <b>Verfall</b>, bei „Gezählt“ der <b>gezählte Bestand</b>. „Löschen“ entfernt den Eintrag nach einer Rückfrage. Das geht ohne Frist für alles, was hier steht. Eine Einnahme laut Plan lässt sich nicht löschen – „Nicht genommen“ nimmt sie zurück.`,
+        `<b>Was passiert mit dem Bestand? (neu in 1.41)</b> Tag und Uhrzeit ändern nur den Zeitpunkt, der <b>Bestand bleibt</b>. Änderst du die <b>Menge</b> oder löschst du, zieht der Bestand mit, auch der „Bestand danach“ der späteren Zeilen. Ausnahme: Hast du danach <b>gezählt</b>, bleibt der gezählte Bestand, denn du hast ja gesehen, was da ist. Unten am Bildschirm steht nach dem Speichern, wie hoch der Bestand jetzt ist.`,
+        `<b>Verbrauch zu einem Wechsel (neu in 1.41):</b> Gehört z. B. das Insulin zu einem Reservoirwechsel, tippst du im Formular unter <b>Zusammen mit dem Wechsel von</b> den Wechsel an: Der Verbrauch bekommt dessen Tag und Uhrzeit und gehört dann dazu. Verschiebst du den Wechsel, geht er mit; löschst du den Wechsel, kommt die Menge zurück. Dasselbe gibt es gleich beim Eintragen unter „Verbraucht“ am Artikel.`,
+        `<b>Wechsel:</b> War es der letzte Wechsel, zählt der nächste ab der neuen Zeit. „aus Sensor“ neben der Uhrzeit heißt: Die Zeit hat der Sensor gemeldet (am Artikel unter „Bearbeiten“ › „Wechsel aus Sensor“). Änderst du sie, gilt deine. <b>Dexcom-Sensoren</b> und Transmitter öffnen beim Antippen ihr eigenes Formular.`,
         `<b>Einnahmen (neu in 1.9):</b> je Tag, was wann genommen wurde – geplante und tatsächliche Uhrzeit. „laut Plan“ heißt: bestätigt ohne eigene Uhrzeit; „nicht bestätigt“ gilt als genommen. Oben stehen die Zeiträume mit <b>Grund</b>, z. B. von wann bis wann du ein Antibiotikum wogegen genommen hast. Gespeichert werden rund 3 Jahre; entfernst du einen Artikel, sind auch seine Einnahmen weg – „Pausieren“ behält sie.`,
-        `<b>CGM-Lieferungen (neu in 1.25):</b> Unter „Bestand“ stehen die <b>Lieferungen der CGM-Sensoren</b> (Quartalslieferungen und Ersatzsensoren aus den Mails) mitten in der Liste, nach Datum einsortiert wie jede andere Buchung – erkennbar am Lieferwagen. <b>Antippen</b> öffnet die Lieferung mit Bestellnummer, Zustellung und „Korrigieren“. „+ CGM-Lieferung“ trägt eine von Hand ein. Bei Wechseln öffnet „Zeit ändern“ ein Feld für Tag und Uhrzeit; die übrigen Buchungen haben kein Formular. Buchungen von Hand lassen sich 7 Tage lang mit „rückgängig“ zurücknehmen.`,
+        `<b>CGM-Lieferungen (neu in 1.25):</b> Unter „Bestand“ stehen die <b>Lieferungen der CGM-Sensoren</b> (Quartalslieferungen und Ersatzsensoren aus den Mails) mitten in der Liste, nach Datum einsortiert wie jede andere Buchung – erkennbar am Lieferwagen. <b>Antippen</b> öffnet die Lieferung mit Bestellnummer, Zustellung und „Korrigieren“. „+ CGM-Lieferung“ trägt eine von Hand ein. Alle anderen Zeilen öffnen beim Antippen ihr Formular direkt darunter.`,
         `<b>Bestand:</b> Jede Änderung am Bestand – Einnahmen, Zugänge, Rezepte, Tagesmengen, Wechsel, Korrekturen –, neueste zuerst; rechts die Menge und der Bestand danach.`,
-        `Buchungen von Hand (Zugang, Verbraucht, Gezählt, Wechsel, Rezept) lassen sich 7 Tage lang mit „rückgängig“ zurücknehmen. Einnahmen änderst du im Reiter „Heute“ (genommen / nicht genommen).`,
+        `<b>Datum in „Bestand“ (ab 1.41):</b> Links steht, wann es wirklich war, danach ist auch sortiert. Hast du etwas später eingetragen, steht der Zeitpunkt des Eintragens im Formular. „schon gezählt“ rechts heißt: nicht abgebucht, weil danach gezählt wurde.`,
         `Gespeichert werden die Bestandsbuchungen der letzten 400 Tage.`,
       ]);
     const neu = !ein && this._dexcomAnsicht() === "keine" ? `<div class="personen"><button class="chip" data-aktion="cgm-lieferung-neu" title="Eine CGM-Lieferung von Hand eintragen – sonst kommen sie von selbst aus den Mails"><ha-icon icon="mdi:plus"></ha-icon>CGM-Lieferung</button></div>` : "";
@@ -4586,13 +4693,13 @@ class PebsMedikamenteKarte extends HTMLElement {
     const s = norm(this._suche);
     if (this._verlaufArt === "einnahmen") return this._protokollListe(s);
     const liste = (this._d.buchungen || []).filter((b) => this._personPasst(b.person)
-      && (!s || norm(`${b.name} ${BUCHUNG[b.art] || b.art} ${b.text}`).includes(s)));
+      && (!s || norm(`${b.name} ${BUCHUNG[b.art] || b.art} ${b.text} ${b.notiz || ""} ${b.ein ? `${b.ein.grund} ${b.ein.notiz}` : ""}`).includes(s)));
     // ab 1.25.0: CGM-Lieferungen aus dem Dexcom-Teil stehen in derselben Liste, nach Datum einsortiert
     const cgm = this._cgmLieferungen().filter((x) => this._personPasst(x.person)
       && (!s || norm(`${x.name} Lieferung CGM ${x.titel} ${x.text} ${x.status}`).includes(s)));
     if (!liste.length && !cgm.length) return `<div class="leer klein">Keine Buchungen${s ? " zur Suche" : ""}.</div>`;
     const ms = (z) => { const n = new Date(z || 0).getTime(); return Number.isFinite(n) ? n : 0; };
-    const alle = [...liste.map((x) => ({ t: ms(x.z), b: x })), ...cgm.map((x) => ({ t: ms(x.zeit), l: x }))].sort((x, y) => y.t - x.t);
+    const alle = [...liste.map((x) => ({ t: ms(x.wirklich || x.z), b: x })), ...cgm.map((x) => ({ t: ms(x.zeit), l: x }))].sort((x, y) => y.t - x.t);
     return alle.slice(0, 200).map((x) => (x.l ? this._cgmLieferungHtml(x.l) : this._buchungHtml(x.b))).join("");
   }
 
@@ -4723,7 +4830,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (fehler) return `<div class="meldung fehler">${esc(fehler)}</div>`;
     if (!daten) return `<div class="leer klein">Wird geladen …</div>`;
     const art = this._protArt;
-    const passt = (x) => this._personPasst(x.person) && (!s || norm(`${x.name} ${x.grund} ${VERBRAUCH_WIE[x.wie] || ""} ${x.text || ""}`).includes(s));
+    const passt = (x) => this._personPasst(x.person) && (!s || norm(`${x.name} ${x.grund} ${VERBRAUCH_WIE[x.wie] || ""} ${x.text || ""} ${x.notiz || ""}`).includes(s));
     const person = (x) => (this._person === "alle" && x.person ? ` · ${esc(this._personName(x.person))}` : "");
     const anlaesse = art === "verbrauch" ? [] : (daten.anlaesse || []).filter(passt);
     const liste = (daten.eintraege || []).filter((x) => (art === "alle" || (x.typ || "einnahme") === art) && passt(x));
@@ -4740,7 +4847,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       const zeit = x.status === "nicht" ? `<span class="rot">nicht genommen</span>`
         : x.status === "auto" ? "nicht bestätigt"
           : x.um_art === "zeit" ? `<span class="gruen">${esc(this._umText(x.um, x.datum))}</span>` : `<span class="gruen">laut Plan</span>`;
-      html += `<div class="buchung ein"><div class="b-zeit">${x.plan ? `geplant ${esc(x.plan)}` : "nach Bedarf"}</div><div class="b-text"><b>${esc(x.name)}</b> · ${esc(mengeText(x.menge, x.einheit))}${person(x)}${x.grund ? ` · ${esc(x.grund)}` : ""}</div><div class="b-menge">${zeit}</div></div>`;
+      const zeile = `p:${x.key}`;
+      html += `<div class="buchung ein"${this._eintragKopf(zeile, { aenderbar: true })}><div class="b-zeit">${x.plan ? `geplant ${x.plan_tag ? `${esc(this._tagText(x.plan_tag))} ` : ""}${esc(x.plan)}` : "nach Bedarf"}</div><div class="b-text"><b>${esc(x.name)}</b> · ${esc(mengeText(x.menge, x.einheit))}${person(x)}${x.grund ? ` · ${esc(x.grund)}` : ""}${x.notiz ? ` · ${esc(x.notiz)}` : ""}</div><div class="b-menge">${zeit}</div></div>${this._vFormHtml(zeile)}`;
     }
     if (liste.length > max || daten.gekuerzt) html += `<div class="dezent">Gezeigt sind die neuesten ${Math.min(max, liste.length)} – über die Suche lässt sich eingrenzen.</div>`;
     return html;
@@ -4750,9 +4858,12 @@ class PebsMedikamenteKarte extends HTMLElement {
   _verbrauchZeile(x, person) {
     const dex = String(x.wie).startsWith("dexcom");
     const zeit = !x.uhr ? `<span class="dezent">ganzer Tag</span>` : x.auto ? `${esc(this._umText(x.um, x.datum))}<small>laut Plan</small>` : `<span class="gruen">${esc(this._umText(x.um, x.datum))}</span>${x.zeit_aus === "sensor" ? "<small>aus Sensor</small>" : ""}`;
-    const aendern = x.aenderbar ? ` <button class="link" data-aktion="wzeit-form" data-k="b:${esc(x.key)}" data-zeit="${esc(x.um)}" title="Tag und Uhrzeit dieses Wechsels berichtigen"><ha-icon icon="mdi:clock-edit-outline"></ha-icon>Zeit ändern</button>` : "";
     const menge = dex ? "" : ` · ${esc(mengeText(x.menge, x.einheit))}`;
-    return `<div class="buchung ein verbrauch"><div class="b-zeit"><ha-icon icon="${dex ? "mdi:access-point" : ["wechsel", "folge"].includes(x.wie) ? "mdi:swap-horizontal" : "mdi:chart-timeline-variant"}"></ha-icon>${esc(VERBRAUCH_WIE[x.wie] || "Verbrauch")}</div><div class="b-text"><b>${esc(x.name)}</b>${menge}${person}${x.ohne ? " · ohne Bestand" : ""}${aendern}</div><div class="b-menge">${zeit}</div>${x.aenderbar ? this._wFormHtml(`b:${x.key}`) : ""}</div>`;
+    const zeile = `p:${x.key}`;
+    // Dexcom-Sensoren und Transmitter stehen im Dexcom-Teil: Antippen öffnet ihr Formular (dort auch Datum und Uhrzeit)
+    const kopf = dex ? ` data-aktion="cgm-${x.wie === "dexcom_sensor" ? "sensor" : "transmitter"}" data-id="${esc(String(x.key).slice(3))}" role="button" tabindex="0" title="Öffnen und ändern"` : this._eintragKopf(zeile, x);
+    const notiz = x.notiz || (x.wie === "folge" ? x.text : "");
+    return `<div class="buchung ein verbrauch${dex ? " cgm-lief" : ""}"${kopf}><div class="b-zeit"><ha-icon icon="${dex ? "mdi:access-point" : ["wechsel", "folge"].includes(x.wie) ? "mdi:swap-horizontal" : "mdi:chart-timeline-variant"}"></ha-icon>${esc(VERBRAUCH_WIE[x.wie] || "Verbrauch")}</div><div class="b-text"><b>${esc(x.name)}</b>${menge}${person}${notiz ? ` · ${esc(notiz)}` : ""}${x.vor_zaehlung ? " · schon gezählt" : x.ohne ? " · ohne Bestand" : ""}${dex ? ` <span class="link">öffnen</span>` : ""}</div><div class="b-menge">${zeit}</div></div>${dex ? "" : this._vFormHtml(zeile)}`;
   }
 
   /* Tag immer mit Datum (und Jahr, wenn es nicht das laufende ist) */
@@ -5079,6 +5190,29 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (f === "planzeit") { if (this._planForm) this._planForm.zeit = wert; return; }
     if (f === "einnahmezeit") { if (this._zeitForm) this._zeitForm.zeit = wert; return; }
     if (f === "wechselzeit") { if (this._wForm) this._wForm.zeit = wert; return; }
+    if (f.startsWith("vf:")) { // ab 1.41: Zeile im Verlauf
+      const v = this._vForm;
+      if (!v) return;
+      const k = f.slice(3);
+      if (k === "grund_wahl") {
+        if (!change) return;
+        v.grundNeu = wert === GRUND_NEU;
+        v.w.grund = v.grundNeu ? "" : wert;
+        this._render();
+        if (v.grundNeu) this.shadowRoot.querySelector('[data-feld="vf:grund"]')?.focus();
+        return;
+      }
+      v.w[k] = wert;
+      if (k === "zeit" && v.w.zu !== v.a.zu) { // eigene Zeit statt der des Wechsels – ohne Neuzeichnen
+        v.w.zu = v.a.zu;
+        this.shadowRoot.querySelectorAll('[data-aktion="eintrag-zu"]').forEach((x) => x.classList.toggle("an", x.dataset.id === v.w.zu));
+      }
+      return;
+    }
+    if (f === "v_am" && this._form.v_zu) {
+      this._form.v_zu = "";
+      this.shadowRoot.querySelectorAll('[data-aktion="verbraucht-zu"]').forEach((x) => x.classList.remove("an"));
+    }
     if (f === "v_grund_wahl") {
       if (!change) return;
       this._form.v_grund_neu = wert === GRUND_NEU;
@@ -5124,6 +5258,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const el = ev.target.closest?.("[data-aktion]");
     if (!el || el.disabled) return;
     const a = el.dataset.aktion;
+    if (a === "nichts") return; // Inhalt eines aufgeklappten Bereichs – Felder (z. B. Datum) sollen normal reagieren
     if (el.tagName === "SUMMARY") {
       // Aufklappen selbst übernimmt der Browser; nur den Zustand merken
       if (a === "gestern") this._gesternAuf = !el.parentElement.open;
@@ -5167,6 +5302,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "tab":
         if (el.dataset.wert === "einstellungen") { PebsLeiste.oeffnen(this, "einst"); PebsPosition.zeigen(this.shadowRoot.getElementById("pl"), { ganz: false }); return; }
         this._tab = el.dataset.wert;
+        this._vForm = null;
         this._render();
         if (this._tab === "verlauf" && this._verlaufArt === "einnahmen") await this._protLaden();
         return;
@@ -5317,8 +5453,59 @@ class PebsMedikamenteKarte extends HTMLElement {
         await this._mitKnopf(el, "buchen", { artikel: id, art: "bestand", menge: zahlLesen(this._form.b_menge ?? art.bestand) }, { ok: "✓ Übernommen" }, () => { this._formAuf = null; });
         return;
       case "verbraucht":
-        await this._mitKnopf(el, "buchen", { artikel: id, art: "verbraucht", menge: zahlLesen(this._form.v_menge ?? "1") || 1 }, { ok: "✓ Abgebucht" }, () => { this._formAuf = null; });
+        await this._mitKnopf(el, "buchen", { artikel: id, art: "verbraucht", menge: zahlLesen(this._form.v_menge ?? (art.verbrauch?.art === "folge" ? art.verbrauch.menge : "1")) || 1,
+          ...(this._form.v_zu ? { zu: this._form.v_zu } : this._form.v_am ? { am: this._form.v_am } : {}) }, { ok: "✓ Abgebucht" }, () => { this._formAuf = null; this._form.v_zu = ""; this._form.v_am = undefined; });
         return;
+      case "verbraucht-zu": // Tag und Uhrzeit eines Wechsels übernehmen
+        this._form.v_zu = this._form.v_zu === id ? "" : id;
+        this._form.v_am = this._form.v_zu ? lokalZeit(el.dataset.zeit) : undefined;
+        this._render();
+        return;
+      case "eintrag": {
+        const zeile = el.dataset.zeile;
+        if (this._vForm?.zeile === zeile) { this._vForm = null; this._render(); return; }
+        const kennung = zeile.slice(2);
+        const x = zeile.startsWith("p:") ? (this._prot.daten?.eintraege || []).find((y) => y.key === kennung) : (this._d.buchungen || []).find((y) => y.id === kennung);
+        if (!x) return;
+        const angaben = this._eintragAngaben(x);
+        this._vForm = { zeile, a: angaben, w: { ...angaben }, grundNeu: false, loeschen: false };
+        this._render();
+        PebsPosition.zeigen(this.shadowRoot.querySelector(".v-form"), { ganz: true });
+        return;
+      }
+      case "eintrag-status":
+        if (this._vForm) { this._vForm.w.status = el.dataset.wert; this._render(); }
+        return;
+      case "eintrag-zu": {
+        const v = this._vForm;
+        if (!v) return;
+        const weg = v.w.zu === id && v.a.zu !== id;
+        v.w.zu = weg ? v.a.zu : id;
+        v.w.zeit = weg ? v.a.zeit : lokalZeit(el.dataset.zeit);
+        this._render();
+        return;
+      }
+      case "eintrag-loeschen":
+      case "eintrag-doch":
+        if (this._vForm) { this._vForm.loeschen = a === "eintrag-loeschen"; this._render(); }
+        return;
+      case "eintrag-speichern":
+      case "eintrag-weg": {
+        const v = this._vForm;
+        if (!v) return;
+        const daten = a === "eintrag-weg" ? { eintrag: v.a.k, loeschen: true } : this._eintragDaten();
+        if (!daten) { this._vForm = null; this._render(); this._hinweisUnten("Nichts geändert."); return; }
+        const r = await this._mitKnopf(el, "eintrag_aendern", daten, { ok: a === "eintrag-weg" ? "✓ Gelöscht" : "✓ Gespeichert" }, (antwort) => {
+          this._vForm = null;
+          this._hinweisUnten(antwort.hinweis);
+          antwort.hinweis = "";
+        });
+        if (r?.ok) {
+          if (this._tab === "verlauf" && this._verlaufArt === "einnahmen") await this._protLaden();
+          this._eintragZeigen(v.zeile);
+        }
+        return;
+      }
       case "kopieren": {
         const person = this._form.k_person === "-" ? "" : this._form.k_person;
         await this._mitKnopf(el, "artikel", { aktion: "kopieren", id, person }, { ok: "✓ Angelegt" }, (r) => { this._formAuf = null; this._auf = r.id; this._meldung("Angelegt – Bestand 0: „+ Zugang“ oder „Gezählt“ eintragen."); });
@@ -5394,10 +5581,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "wzeit-speichern": {
         const f = this._wForm;
         if (!f?.zeit) { this._meldung("Bitte Tag und Uhrzeit eintragen.", true); return; }
-        const kennung = f.k.slice(2);
-        const fertig = () => { this._wForm = null; if (this._tab === "verlauf") this._protLaden(); };
-        if (f.k.startsWith("a:")) await this._mitKnopf(el, "wechsel", { artikel: kennung, am: f.zeit }, { ok: "✓ Eingetragen" }, fertig);
-        else await this._mitKnopf(el, "wechsel_aendern", { buchung: kennung, am: f.zeit }, { ok: "✓ Gespeichert" }, fertig);
+        await this._mitKnopf(el, "wechsel", { artikel: f.k.slice(2), am: f.zeit }, { ok: "✓ Eingetragen" }, () => { this._wForm = null; });
         return;
       }
       case "zeit-speichern": {
@@ -5421,6 +5605,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       }
       case "verlauf-art":
         this._verlaufArt = el.dataset.wert;
+        this._vForm = null;
         this._render();
         if (this._verlaufArt === "einnahmen") await this._protLaden();
         return;
@@ -5455,6 +5640,9 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "cgm-sensor":
         this._dexcomEl?.pebsSensorOeffnen?.(id);
         return;
+      case "cgm-transmitter":
+        this._dexcomEl?.pebsTransmitterOeffnen?.(id);
+        return;
       case "cgm-sensor-neu":
         this._dexcomEl?.pebsSensorNeu?.();
         return;
@@ -5472,11 +5660,8 @@ class PebsMedikamenteKarte extends HTMLElement {
       case "cgm-lieferungen":
         PebsEinblenden.fuer(this).umschalten(el, () => `<div class="buchungen">${this._cgmLieferungen().filter((x) => this._personPasst(x.person)).map((x) => this._cgmLieferungHtml(x)).join("") || `<div class="leer klein">Keine Lieferungen.</div>`}</div>`);
         return;
-      case "rueckgaengig":
-        await this._mitKnopf(el, "rueckgaengig", { buchung: id }, { laeuft: "…", ok: "✓ Zurückgenommen" });
-        return;
       case "verlauf-artikel":
-        PebsEinblenden.fuer(this).umschalten(el, () => `<div class="buchungen">${(this._d.buchungen || []).filter((b) => (b.artikel ? b.artikel === id : b.name === art?.name && b.person === art?.person)).slice(0, 200).map((b) => this._buchungHtml(b)).join("") || `<div class="leer klein">Keine Buchungen.</div>`}</div>`);
+        PebsEinblenden.fuer(this).umschalten(el, () => `<div class="buchungen">${(this._d.buchungen || []).filter((b) => (b.artikel ? b.artikel === id : b.name === art?.name && b.person === art?.person)).slice(0, 200).map((b) => this._buchungHtml(b, true, "a")).join("") || `<div class="leer klein">Keine Buchungen.</div>`}</div>`);
         return;
       case "pruefen-buchen": {
         const daten = { id, aktion: "buchen", artikel: this._form[`pr:${id}:artikel`] ?? (this._d.pruefen.find((p) => p.id === id)?.vorschlag?.artikel || "") };
@@ -5696,6 +5881,13 @@ class PebsMedikamenteKarte extends HTMLElement {
       details.gestern > summary::-webkit-details-marker { display: none; }
       .buchungen { display: flex; flex-direction: column; }
       .buchung { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: baseline; font-size: 12px; padding: 5px 0; border-bottom: 1px solid var(--rand); }
+      .buchung[data-aktion="eintrag"]:hover { background: color-mix(in srgb, var(--primary-color) 7%, transparent); }
+      .buchung[data-pebs-kopf="auf"] { border-bottom-color: transparent; background: color-mix(in srgb, var(--primary-color) 10%, transparent); border-radius: 8px 8px 0 0; }
+      .buchung:not([data-pebs-kopf]) { padding-right: 34px; } .details .buchung:not([data-pebs-kopf]) { padding-right: 34px; }
+      .v-form { border: 2px solid var(--primary-color); margin: 0 0 10px; cursor: default; } .v-form .formzeile { margin: 4px 0; } .v-form input.feld { font-size: 16px; } .v-form .formzeile .feld.wann { width: 235px; max-width: 100%; }
+      .v-form .v-notiz label { flex: 1 1 100%; } .v-form .v-notiz input { flex: 1; min-width: 0; } .v-form .v-status { margin: 0 0 4px; } .v-frage { font-size: 13px; }
+      .v-zu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; } .v-zu .dezent { flex-basis: 100%; }
+      .buchung.v-neu { animation: v-neu 2.6s ease-out; } @keyframes v-neu { 0%, 40% { background: color-mix(in srgb, var(--primary-color) 30%, transparent); } 100% { background: transparent; } }
       .buchung.storniert { opacity: .55; } .buchung.storniert .b-text { text-decoration: line-through; }
       .b-zeit { color: var(--ink2); } .b-text { overflow-wrap: anywhere; } .b-menge { text-align: right; white-space: nowrap; font-weight: 600; } .b-menge small { display: block; font-weight: 400; color: var(--ink2); }
       .details .buchung { grid-template-columns: 95px 1fr auto; }

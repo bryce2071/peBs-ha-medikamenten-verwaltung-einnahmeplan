@@ -536,7 +536,7 @@ class Medikamente:
             if v.get("art") != "folge" or v.get("artikel") != geber["id"] or not L.gefuehrt(a) or a.get("bestand_entity"):
                 continue
             if any(b.get("artikel") == a["id"] and b.get("art") in ("korrektur", "anfang") and not b.get("storniert")
-                   and (z := L.zeitpunkt(b.get("z"), jetzt.tzinfo)) is not None and zp < z
+                   and (z := L.eintrag_zeit(b, jetzt.tzinfo)) is not None and zp < z
                    for b in self.daten["buchungen"]):
                 continue
             menge, weg = L.folge_menge(a, float(a.get("bestand") or 0))
@@ -675,7 +675,7 @@ class Medikamente:
     # ------------------------------------------------------------ Einnahmen
 
     def _einnahme_setzen(self, key: str, status: str, *, jetzt: datetime, quelle: str,
-                         um: Any = None) -> tuple[bool, str]:
+                         um: Any = None, spanne: timedelta = timedelta(hours=36)) -> tuple[bool, str]:
         """Status einer Einnahme setzen: genommen, nicht (genommen) oder zuruecksetzen. Der Bestand folgt: ist die
         Einnahme abgebucht (fällig/genommen) und jetzt „nicht genommen“, kommt die Menge zurück – und umgekehrt.
         um = tatsächliche Uhrzeit („jetzt“, HH:MM, ISO); ohne: laut Plan bzw. jetzt, wenn die Zeit noch nicht war."""
@@ -690,7 +690,7 @@ class Medikamente:
         if um and status == "genommen":  # vor jeder Änderung prüfen
             h, mi = (int(x) for x in teile[2].split(":"))
             geplant = datetime.combine(date.fromisoformat(teile[1]), time(h, mi), tzinfo=tz)
-            zeit, fehler = L.um_lesen(um, jetzt=jetzt, geplant=geplant)
+            zeit, fehler = L.um_lesen(um, jetzt=jetzt, geplant=geplant, spanne=spanne)
             if zeit is None:
                 return False, fehler
         if e is None:
@@ -739,12 +739,15 @@ class Medikamente:
             return
         zp = L.zeitpunkt(e.get("zp"), jetzt.tzinfo) or jetzt
         menge = float(e.get("menge") or 0)
+        # ab 1.41.0 (ältere Einnahmen sind im Verlauf änderbar): Wurde nach der Einnahme gezählt, stimmt der Bestand schon
+        wann = (L.zeitpunkt(e.get("um"), jetzt.tzinfo) if abbuchen else None) or zp
+        mehr = {"ohne": True, "vor_zaehlung": True} if L.gezaehlt_seit(self.daten["buchungen"], a["id"], wann) else {}
         if abbuchen:
             self._buchen(a, -menge, "einnahme", jetzt=jetzt, quelle=quelle, einnahme=key,
-                         text=f"Einnahme {zp:%d.%m. %H:%M} genommen")
+                         text=f"Einnahme {zp:%d.%m. %H:%M} genommen", **mehr)
         else:
             self._buchen(a, menge, "nicht_genommen", jetzt=jetzt, quelle=quelle, einnahme=key,
-                         text=f"Einnahme {zp:%d.%m. %H:%M} nicht genommen")
+                         text=f"Einnahme {zp:%d.%m. %H:%M} nicht genommen", **mehr)
 
     def _gruppe_setzen(self, gruppe: str, status: str, *, jetzt: datetime, quelle: str) -> int:
         """Push „Genommen“/„Nicht genommen“: alle noch unbestätigten Einnahmen der Gruppe."""
@@ -810,7 +813,7 @@ class Medikamente:
         if ergebnis.get("ok") and name not in ("scan", "liste", "test_push", "assistent_offen", "protokoll") and \
                 not (name == "verbund_korrektur" and (daten.get("aktion") or "stand") == "stand"):
             if name in ("einnahme", "artikel", "buchen", "rueckgaengig", "einstellungen", "verbund_korrektur",
-                        "urlaub"):
+                        "urlaub", "eintrag_aendern"):
                 await self._push_aufraeumen(self._regeln_pruefen(dt_util.now()))
             self._speichern()
         return ergebnis
@@ -1057,15 +1060,29 @@ class Medikamente:
             menge = L.zahl(p.get("menge"), minimum=0, maximum=100000)
             if not menge:
                 return {"ok": False, "fehler": "Bitte die verbrauchte Menge eintragen."}
-            um, grund = None, ""
+            um, grund, mehr = None, "", {}
             if p.get("um"):  # Einnahme nach Bedarf mit Uhrzeit (ab 1.9.0)
                 um, fehler = L.um_lesen(p["um"], jetzt=jetzt)
                 if um is None:
                     return {"ok": False, "fehler": fehler}
                 grund = L.grund_merken(self.daten["gruende"], p.get("grund"), jetzt)
-                text = text or f"Eingenommen {um:%d.%m. %H:%M}" + (f" – {grund}" if grund else "")
+                text = text or L.eingenommen_text(um, grund)
+            elif p.get("am") or p.get("zu"):  # ab 1.41.0: wann es wirklich war, auf Wunsch zusammen mit einem Wechsel
+                am, wechsel, fehler = self._zeit_oder_wechsel(p, jetzt)
+                if am is None:
+                    return {"ok": False, "fehler": fehler}
+                mehr = {"wann": L.iso(am), "wann_art": "hand", "zu": wechsel["id"] if wechsel else ""}
+                if wechsel and not text and (geber := self._artikel(wechsel.get("artikel"))):
+                    text = f"Mit Wechsel von {geber['name']}"
+            zaehlung = L.gezaehlt_seit(self.daten["buchungen"], a["id"], um or (am if mehr else None))
+            if zaehlung is not None and L.gefuehrt(a):
+                mehr |= {"ohne": True, "vor_zaehlung": True}
             b = self._buchen(a, -menge, "verbraucht", jetzt=jetzt, quelle="karte", text=text or "Verbraucht",
-                             um=L.iso(um) if um else "", grund=grund)
+                             um=L.iso(um) if um else "", grund=grund, **mehr)
+            if zaehlung is not None and L.gefuehrt(a):
+                return {"ok": True, "buchung": b["id"], "bestand": a["bestand"],
+                        "hinweis": f"Eingetragen, aber nicht abgebucht: Danach wurde gezählt ({self._wann_text(zaehlung, jetzt)}) "
+                                   "– die Menge steckt schon im gezählten Bestand."}
         elif art in ("bestand", "korrektur"):
             gezaehlt_als = ""
             if art == "bestand" and any(p.get(k) not in (None, "") for k in ("packungen", "teile")):
@@ -1084,7 +1101,7 @@ class Medikamente:
             gezaehlt = f"Gezählt: {L.menge_text(vorher + delta, a.get('einheit'))}"
             if gezaehlt_als and gezaehlt_als != L.menge_text(vorher + delta, a.get("einheit")):
                 gezaehlt += f" ({gezaehlt_als})"
-            b = self._buchen(a, delta, "korrektur", jetzt=jetzt, quelle="karte",
+            b = self._buchen(a, delta, "korrektur", jetzt=jetzt, quelle="karte", gezaehlt=art == "bestand" or "",
                              text=text or (gezaehlt if art == "bestand" else "Korrektur"))
         else:
             return {"ok": False, "fehler": "Unbekannte Buchungsart (zugang, verbraucht, bestand, korrektur)."}
@@ -1140,6 +1157,159 @@ class Medikamente:
             return {"ok": False, "fehler": fehler}
         return {"ok": True, "hinweis": f"Wechsel jetzt am {am:%d.%m. %H:%M} – nächster Wechsel zählt ab dem letzten."}
 
+    # ------------------------------------------------------------ Einträge im Verlauf ändern (ab 1.41.0)
+
+    def _wann_text(self, b: dict[str, Any], jetzt: datetime) -> str:
+        zp = L.eintrag_zeit(b, jetzt.tzinfo)
+        return f"{zp:%d.%m. %H:%M}" if zp else "?"
+
+    def _zeit_oder_wechsel(self, p: dict[str, Any], jetzt: datetime) -> tuple[datetime | None, dict[str, Any] | None, str]:
+        """Zeitpunkt aus `am` oder von dem Wechsel, zu dem der Verbrauch gehört (`zu`) → (Zeit, Wechsel, Fehler)"""
+        if p.get("zu"):
+            w = next((x for x in self.daten["buchungen"] if x["id"] == str(p["zu"])), None)
+            if w is None or w.get("art") != "wechsel" or w.get("storniert"):
+                return None, None, "Diesen Wechsel gibt es nicht (mehr)."
+            return L.wechsel_zeit(w, jetzt.tzinfo), w, ""
+        am = L.zeitpunkt(p.get("am"), jetzt.tzinfo)
+        fehler = L.eintrag_zeit_pruefen(am, jetzt)
+        return (None, None, fehler) if fehler else (am, None, "")
+
+    async def _dienst_eintrag_aendern(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Eine Zeile aus dem Verlauf ändern oder löschen: Tag und Uhrzeit, Menge, Status, Grund, Notiz, Verfall. Nur
+        mitgeschickte Felder ändern sich. `eintrag` = Kennung der Buchung oder Schlüssel der Einnahme."""
+        kennung = str(p.get("eintrag") or "").strip()
+        jetzt = dt_util.now()
+        if L.schluessel_lesen(kennung) is None:
+            b = next((x for x in self.daten["buchungen"] if x["id"] == kennung), None)
+            if b is None:
+                return {"ok": False, "fehler": "Diesen Eintrag gibt es nicht (mehr)."}
+            if not b.get("einnahme"):
+                return self._buchung_aendern(b, p, jetzt)
+            kennung = b["einnahme"]  # Buchung einer Einnahme laut Plan: geändert wird die Einnahme
+        return await self._einnahme_aendern(kennung, p, jetzt)
+
+    async def _einnahme_aendern(self, key: str, p: dict[str, Any], jetzt: datetime) -> dict[str, Any]:
+        teile = L.schluessel_lesen(key)
+        a = self.daten["artikel"].get(teile[0]) if teile else None
+        e = self.daten["einnahmen"].get(key)
+        if a is None or e is None or teile is None:
+            return {"ok": False, "fehler": "Diese Einnahme gibt es nicht (mehr)."}
+        if p.get("loeschen"):
+            return {"ok": False, "fehler": "Eine Einnahme laut Plan lässt sich nicht löschen – „Nicht genommen“ nimmt sie "
+                                           "zurück, die Menge kommt dann wieder in den Bestand."}
+        status = {"auto": "zuruecksetzen"}.get(str(p.get("status") or "").strip().lower(), str(p.get("status") or "").strip().lower())
+        if status not in ("", "genommen", "nicht", "zuruecksetzen"):
+            return {"ok": False, "fehler": "Unbekannter Status (genommen, nicht, auto)."}
+        am = p.get("am") if status in ("", "genommen") else None
+        if am:
+            status = "genommen"
+            h, mi = (int(x) for x in teile[2].split(":"))
+            geplant = datetime.combine(date.fromisoformat(teile[1]), time(h, mi), tzinfo=jetzt.tzinfo)
+            zeit, fehler = L.um_lesen(am, jetzt=jetzt, geplant=geplant, spanne=L.AENDERN_SPANNE)
+            if zeit is None:
+                return {"ok": False, "fehler": fehler}
+        menge = None
+        if p.get("menge") not in (None, ""):
+            menge = L.zahl(p["menge"], minimum=0, maximum=100000)
+            if not menge:
+                return {"ok": False, "fehler": "Bitte eine Menge größer als 0 eintragen – sonst „Nicht genommen“ wählen."}
+        vorher = float(a.get("bestand") or 0)
+        if menge is not None and menge != float(e.get("menge") or 0):
+            b = next((x for x in reversed(self.daten["buchungen"]) if x.get("einnahme") == key and x.get("art") == "einnahme"
+                      and not x.get("storniert")), None)
+            if b is not None and ABGEBUCHT.get(e.get("status"), False):
+                L.menge_aendern(a, self.daten["buchungen"], b, -menge)
+                b["geaendert"] = L.iso(jetzt)
+            e["menge"] = menge
+        if status:
+            ok, fehler = self._einnahme_setzen(key, status, jetzt=jetzt, quelle="karte", um=am or None,
+                                               spanne=L.AENDERN_SPANNE)
+            if not ok:
+                return {"ok": False, "fehler": fehler}
+        if "grund" in p:
+            e["grund"] = L.grund_merken(self.daten["gruende"], p["grund"], jetzt)
+        if "notiz" in p:
+            e["notiz"] = L.txt(p["notiz"], 120)
+        e["geaendert"] = L.iso(jetzt)
+        await self._push_aufraeumen({f"{teile[1]}|{teile[2]}|{a.get('person') or '-'}"})
+        return {"ok": True, "bestand": a.get("bestand"), "hinweis": self._geaendert_text(a, vorher)}
+
+    def _geaendert_text(self, a: dict[str, Any], vorher: float, wort: str = "Geändert") -> str:
+        neu = float(a.get("bestand") or 0)
+        if not L.gefuehrt(a) or a.get("bestand_entity"):
+            return f"{wort}."
+        return f"{wort} – Bestand {'bleibt' if neu == vorher else 'jetzt'} {L.menge_text(neu, a.get('einheit'))}."
+
+    def _buchung_aendern(self, b: dict[str, Any], p: dict[str, Any], jetzt: datetime) -> dict[str, Any]:
+        a = self._artikel(b.get("artikel"))
+        art = b.get("art")
+        if a is None or b.get("storniert") or art in ("rueckgaengig", "nicht_genommen", "einnahme"):
+            return {"ok": False, "fehler": "Dieser Eintrag ist schon zurückgenommen oder gehört zu einem entfernten Artikel."}
+        vorher = float(a.get("bestand") or 0)
+        buchungen = self.daten["buchungen"]
+        if p.get("loeschen"):
+            zaehlung = L.gezaehlt_danach(buchungen, b)
+            self._zuruecknehmen(b, a, jetzt, "Gelöscht")
+            text = self._geaendert_text(a, vorher, "Gelöscht")
+            if zaehlung is not None and not b.get("ohne"):
+                text += f" Danach wurde gezählt ({self._wann_text(zaehlung, jetzt)}), deshalb bleibt der gezählte Bestand."
+            return {"ok": True, "bestand": a.get("bestand"), "hinweis": text}
+        # erst alles prüfen, dann ändern
+        neu = None
+        if p.get("bestand") not in (None, ""):
+            ziel = L.zahl(p["bestand"], minimum=0, maximum=1000000)
+            if art != "korrektur" or ziel is None:
+                return {"ok": False, "fehler": "Bitte den gezählten Bestand als Zahl eintragen."}
+            neu = round(float(b.get("menge") or 0) + ziel - float(b.get("bestand") or 0), 3)
+        elif p.get("menge") not in (None, ""):
+            m = L.zahl(p["menge"], minimum=0, maximum=1000000)
+            if not m:
+                return {"ok": False, "fehler": "Bitte eine Menge größer als 0 eintragen – zum Entfernen gibt es „Löschen“."}
+            neu = m if float(b.get("menge") or 0) > 0 else -m
+        am, wechsel, tag = None, None, ""
+        if art in ("taeglich", "sensor") and p.get("am"):  # gilt für einen ganzen Tag
+            tag = L.datum_iso(str(p["am"])[:10])
+            if not tag or tag > jetzt.date().isoformat():
+                return {"ok": False, "fehler": "Bitte einen Tag eintragen, der nicht in der Zukunft liegt."}
+        elif p.get("am") or (p.get("zu") and art in ("verbraucht", "folge")):
+            am, wechsel, fehler = self._zeit_oder_wechsel(p if art in ("verbraucht", "folge") else {"am": p.get("am")}, jetzt)
+            if am is None:
+                return {"ok": False, "fehler": fehler}
+        alt = L.eintrag_zeit(b, jetzt.tzinfo)
+        if am is not None and art == "wechsel":
+            if fehler := L.wechsel_zeit_aendern(a, buchungen, b["id"], am, jetzt):
+                return {"ok": False, "fehler": fehler}
+        elif am is not None:
+            L.eintrag_zeit_aendern(b, am, jetzt)
+        if tag:
+            b["tag"] = tag
+        if wechsel is not None:
+            b["zu"] = wechsel["id"]  # wird der Wechsel zurückgenommen oder verschoben, geht der Verbrauch mit
+        if neu is not None and neu != float(b.get("menge") or 0):
+            L.menge_aendern(a, buchungen, b, neu)
+            if p.get("bestand") not in (None, ""):
+                b["text"], b["gezaehlt"] = f"Gezählt: {L.menge_text(b['bestand'], a.get('einheit'))}", True
+            elif str(b.get("text") or "").startswith(("Zugang: ", "Anfangsbestand: ")):  # die Umrechnung stimmt nicht mehr
+                b["text"] = str(b["text"]).split(":")[0]
+        if "notiz" in p:
+            L.notiz_setzen(b, p["notiz"])
+        if "grund" in p and b.get("um"):
+            b["grund"] = L.grund_merken(self.daten["gruende"], p["grund"], jetzt)
+            if str(b.get("text") or "").startswith("Eingenommen "):
+                b["text"] = L.eingenommen_text(L.zeitpunkt(b["um"], jetzt.tzinfo), b["grund"])
+        if "verfall" in p and art in L.ZUGANG_ARTEN:
+            bisher, verfall = b.get("verfall") or "", L.datum_iso(p["verfall"])
+            b["verfall"] = verfall
+            if (a.get("verfall") or "") == bisher or (verfall and verfall < (a.get("verfall") or "")):
+                a["verfall"] = verfall
+        b["geaendert"] = L.iso(jetzt)
+        text = self._geaendert_text(a, vorher)
+        if am is not None and alt is not None and not L.gezaehlt(b) and not b.get("ohne") and L.gefuehrt(a) and \
+                (z := L.gezaehlt_seit(buchungen, a["id"], min(alt, am), max(alt, am))) is not None:
+            text += (f" Zwischen alter und neuer Zeit wurde gezählt ({self._wann_text(z, jetzt)}). Stimmt der Bestand nicht, "
+                     "am Artikel unter „Gezählt“ berichtigen.")
+        return {"ok": True, "bestand": a.get("bestand"), "hinweis": text}
+
     async def _dienst_bestellt(self, p: dict[str, Any]) -> dict[str, Any]:
         a = self._artikel(p.get("artikel"))
         if a is None:
@@ -1164,7 +1334,8 @@ class Medikamente:
             a = self._artikel(eintrag.get("artikel"))
             if b and a and not b.get("storniert"):
                 r = self._storno(b, a, jetzt=jetzt, quelle="rezept", text="Rezept wieder offen – Zugang zurück")
-                text = f"Zugang zurückgenommen: {L.menge_text(-r['menge'], a.get('einheit'))} {a['name']}"
+                text = f"Zugang zurückgenommen: {L.menge_text(-r['menge'], a.get('einheit'))} {a['name']}" if r["menge"] else \
+                    f"Zugang zurückgenommen: {a['name']} – der Bestand bleibt, weil danach gezählt wurde"
             if eintrag.get("pruefen"):
                 d["pruefen"].pop(eintrag["pruefen"], None)
             d["rezepte"].pop(rid, None)
@@ -1749,11 +1920,19 @@ class Medikamente:
 
     def _storno(self, b: dict[str, Any], a: dict[str, Any], *, jetzt: datetime, quelle: str,
                 text: str) -> dict[str, Any]:
-        menge = 0.0 if b.get("ohne") else -float(b["menge"])  # ohne Bestandsführung gebucht: Bestand blieb, bleibt
-        r = self._buchen(a, menge, "rueckgaengig", jetzt=jetzt, quelle=quelle, storno=b["id"], text=text)
+        # ohne Bestandsführung gebucht oder danach gezählt (ab 1.41.0): Bestand blieb, bleibt
+        bleibt = b.get("ohne") or L.gezaehlt_danach(self.daten["buchungen"], b) is not None
+        r = self._buchen(a, 0.0 if bleibt else -float(b["menge"]), "rueckgaengig", jetzt=jetzt, quelle=quelle, storno=b["id"],
+                         text=text)
         b["storniert"] = r["id"]
         if b.get("art") == "wechsel" and b.get("vorher") is not None:
-            a["letzter_wechsel"] = b.get("vorher") or a.get("letzter_wechsel")
+            war, letzter = L.wechsel_zeit(b, jetzt.tzinfo), L.zeitpunkt(a.get("letzter_wechsel"), jetzt.tzinfo)
+            if war is None or letzter is None or abs((war - letzter).total_seconds()) < 90:
+                a["letzter_wechsel"] = b.get("vorher") or a.get("letzter_wechsel")
+            for x in self.daten["buchungen"]:  # ein späterer Wechsel fällt beim Zurücknehmen jetzt auf den davor zurück
+                if x.get("artikel") == a["id"] and x.get("art") == "wechsel" and x.get("vorher") and \
+                        L.zeitpunkt(x["vorher"], jetzt.tzinfo) == war:
+                    x["vorher"] = b.get("vorher") or x["vorher"]
         if b.get("art") == "wechsel":  # mit abgebuchte Artikel (z. B. Insulin) kommen mit zurück
             for x in [x for x in self.daten["buchungen"] if x.get("zu") == b["id"] and not x.get("storniert")]:
                 if (andere := self._artikel(x.get("artikel"))) is not None:
@@ -1773,10 +1952,13 @@ class Medikamente:
         if a is None or b.get("storniert") or b.get("art") not in (*L.HAND_ARTEN, "anfang", "rezept", "folge") or \
                 jetzt - zp > timedelta(days=L.RUECKGAENGIG_TAGE):
             return {"ok": False, "fehler": "Diese Buchung lässt sich nicht mehr zurücknehmen."}
-        self._storno(b, a, jetzt=jetzt, quelle="karte", text=f"Zurückgenommen: {b.get('text') or b['art']}")
-        if b.get("art") == "rezept" and b.get("rezept") in d["rezepte"]:
-            d["rezepte"][b["rezept"]]["storniert"] = True
+        self._zuruecknehmen(b, a, jetzt, "Zurückgenommen")
         return {"ok": True}
+
+    def _zuruecknehmen(self, b: dict[str, Any], a: dict[str, Any], jetzt: datetime, wort: str) -> None:
+        self._storno(b, a, jetzt=jetzt, quelle="karte", text=f"{wort}: {b.get('text') or b['art']}")
+        if b.get("art") == "rezept" and b.get("rezept") in self.daten["rezepte"]:
+            self.daten["rezepte"][b["rezept"]]["storniert"] = True
 
     async def _dienst_einstellungen(self, p: dict[str, Any]) -> dict[str, Any]:
         e = self.einst
@@ -1953,7 +2135,13 @@ class Medikamente:
                 "person": (a or {}).get("person") or "",
                 "rueckgaengig": bool(a and not b.get("storniert") and zp >= grenze and
                                      b.get("art") in (*L.HAND_ARTEN, "anfang", "rezept", "folge")),
-                "aenderbar": bool(a and not b.get("storniert") and b.get("art") == "wechsel")})
+                "aenderbar": self._aenderbar(b, a), "notiz": L.notiz_lesen(b),
+                "wirklich": L.iso(L.eintrag_zeit(b, jetzt.tzinfo) or zp)})
+            if b.get("einnahme") and (e := d["einnahmen"].get(b["einnahme"])):  # ab 1.41.0: Formular der Einnahme
+                buchungen[-1]["ein"] = {"status": e.get("status") or "auto", "um": e.get("um") or "", "zp": e.get("zp") or "",
+                                        "um_art": e.get("um_art") or "", "menge": e.get("menge"),
+                                        "grund": e.get("grund") or "", "notiz": e.get("notiz") or ""}
+        buchungen.sort(key=lambda x: L.zeitpunkt(x["wirklich"], jetzt.tzinfo) or jetzt, reverse=True)
         dienste = []
         try:
             dienste = sorted(self.hass.services.async_services().get("notify", {}))
@@ -1982,6 +2170,14 @@ class Medikamente:
             "rezepte_offen": self._rezepte_offen(),
             "zaehler": self.zaehler(jetzt, artikel),
         }
+
+    def _aenderbar(self, b: dict[str, Any], a: dict[str, Any] | None) -> bool:
+        """Lässt sich diese Zeile im Verlauf ändern? (ab 1.41.0 alles, was nicht zurückgenommen ist)"""
+        if a is None or b.get("storniert") or b.get("art") == "rueckgaengig":
+            return False
+        if b.get("art") in ("einnahme", "nicht_genommen"):
+            return b.get("einnahme") in self.daten["einnahmen"]
+        return True
 
     def _dexcom_stand(self) -> dict[str, Any]:
         """Für die Karte: Reiter „CGM“ zeigen (Dexcom-Teil aktiv oder frühere Integration noch da)?"""

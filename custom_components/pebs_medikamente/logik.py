@@ -595,8 +595,9 @@ def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[st
 def buchen(a: dict[str, Any], menge: float, art: str, *, jetzt: datetime, text: str = "", quelle: str = "",
            **mehr: Any) -> dict[str, Any]:
     """Bestand ändern (menge mit Vorzeichen) und die Buchung zurückgeben. Nicht bestandsgeführte Artikel behalten
-    ihren Bestand; die Buchung steht dann nur als Vermerk im Verlauf (`ohne`)."""
-    if not gefuehrt(a):
+    ihren Bestand; die Buchung steht dann nur als Vermerk im Verlauf (`ohne`). `ohne=True` kann auch der Aufrufer
+    setzen (ab 1.41.0, `vor_zaehlung`: danach wurde gezählt, die Menge steckt schon im gezählten Bestand)."""
+    if not gefuehrt(a) or mehr.get("ohne"):
         mehr = mehr | {"ohne": True}
     else:
         a["bestand"] = round(float(a.get("bestand") or 0) + float(menge), 3)
@@ -789,7 +790,8 @@ def schluessel_lesen(key: str) -> tuple[str, str, str] | None:
     return teile[0], teile[1], teile[2]
 
 
-def um_lesen(wert: Any, *, jetzt: datetime, geplant: datetime | None = None) -> tuple[datetime | None, str]:
+def um_lesen(wert: Any, *, jetzt: datetime, geplant: datetime | None = None,
+             spanne: timedelta = timedelta(hours=36)) -> tuple[datetime | None, str]:
     """Tatsächliche Einnahmezeit: „jetzt“, „HH:MM“ (am Tag des Plans bzw. heute) oder ISO-Zeitpunkt. → (Zeit, Fehler)
     Eine Uhrzeit weit vor der geplanten (23:00 geplant, „00:30“) gilt für den Tag danach, wenn der schon war."""
     t = str(wert or "").strip()
@@ -807,7 +809,7 @@ def um_lesen(wert: Any, *, jetzt: datetime, geplant: datetime | None = None) -> 
         zp = zp.astimezone(jetzt.tzinfo)
     if zp > jetzt:
         return None, "Diese Uhrzeit liegt in der Zukunft."
-    if geplant is not None and abs(geplant - zp) > timedelta(hours=36):
+    if geplant is not None and abs(geplant - zp) > spanne:
         return None, "Diese Zeit liegt zu weit von der geplanten Einnahme weg."
     return zp, ""
 
@@ -1378,8 +1380,8 @@ def wechsel_zeit_aendern(a: dict[str, Any], buchungen: list[dict[str, Any]], buc
     b["geaendert"] = iso(jetzt)
     b["text"] = f"Gewechselt {am:%d.%m. %H:%M}" + (" (Zeit aus Sensor)" if art == "sensor" else "")
     for x in buchungen:  # damit abgebuchte Artikel (z. B. Insulin mit dem Reservoir) tragen dieselbe Zeit
-        if x.get("zu") == b["id"] and x.get("art") == "folge":
-            x["wann"] = iso(am)
+        if x.get("zu") == b["id"] and (alt is None or zeitpunkt(x.get("wann") or x.get("z"), tz) == alt):
+            x["wann"] = iso(am)  # eine von Hand geänderte eigene Zeit bleibt
     for x in buchungen:  # „rückgängig“ des nächsten Wechsels soll auf die berichtigte Zeit zurückfallen
         if x is not b and x.get("artikel") == a["id"] and x.get("art") == "wechsel" and x.get("vorher") and \
                 alt is not None and zeitpunkt(x.get("vorher"), tz) == alt:
@@ -1447,6 +1449,121 @@ def wechsel_aus_sensor(a: dict[str, Any], buchungen: list[dict[str, Any]], zp: d
         return "nichts", None
     vorher = zeitpunkt(b.get("vorher"), tz)  # vor dem Antippen, aber nach dem Wechsel davor: derselbe Wechsel
     return ("zeit", b) if vorher is None or zp > vorher + WECHSEL_GLEICH else ("nichts", None)
+
+
+# ---------------------------------------------------------------- Einträge im Verlauf ändern (ab 1.41.0)
+
+AENDERN_SPANNE = timedelta(days=7)  # so weit darf „genommen am“ von der geplanten Einnahme weg liegen
+
+
+def eintrag_zeit(b: dict[str, Any], tz: Any) -> datetime | None:
+    """Wann es wirklich war: eingenommen um, geändert bzw. angegeben, sonst der Zeitpunkt des Buchens."""
+    return zeitpunkt(b.get("um") or b.get("wann") or b.get("z"), tz)
+
+
+def gezaehlt(b: dict[str, Any]) -> bool:
+    """„Gezählt“: Diese Buchung hat den Bestand festgelegt (nicht um eine Menge verändert)."""
+    return b.get("art") == "korrektur" and not b.get("storniert") and (
+        bool(b.get("gezaehlt")) or str(b.get("text") or "").startswith("Gezählt"))
+
+
+def gezaehlt_danach(buchungen: list[dict[str, Any]], b: dict[str, Any]) -> dict[str, Any] | None:
+    """Die erste Zählung, die nach dieser Buchung eingetragen wurde – sie legt den Bestand fest, egal was davor war."""
+    gefunden = False
+    for x in buchungen:
+        if x is b:
+            gefunden = True
+        elif gefunden and x.get("artikel") == b.get("artikel") and gezaehlt(x):
+            return x
+    return None
+
+
+def gezaehlt_seit(buchungen: list[dict[str, Any]], artikel_id: str, zp: datetime | None,
+                  bis: datetime | None = None) -> dict[str, Any] | None:
+    """Die letzte Zählung nach diesem Zeitpunkt (und vor `bis`): Was davor verbraucht wurde, steckt schon darin."""
+    if zp is None:
+        return None
+    for x in reversed(buchungen):
+        if x.get("artikel") == artikel_id and gezaehlt(x) and (w := eintrag_zeit(x, zp.tzinfo)) is not None and \
+                w.replace(second=0, microsecond=0) > zp and (bis is None or w < bis):  # minutengenau wie die Eingabe
+            return x
+    return None
+
+
+def menge_aendern(a: dict[str, Any], buchungen: list[dict[str, Any]], b: dict[str, Any], neu: float) -> bool:
+    """Menge einer Buchung (mit Vorzeichen) berichtigen. Der Bestand folgt um den Unterschied, ebenso der „Bestand
+    danach“ der späteren Buchungen – bis zur nächsten Zählung: Ein gezählter Bestand bleibt, wie er gezählt wurde.
+    True = der jetzige Bestand hat sich geändert."""
+    delta = round(float(neu) - float(b.get("menge") or 0), 3)
+    b.setdefault("menge_vorher", b.get("menge"))
+    b["menge"] = round(float(neu), 3)
+    if b.get("ohne") or not gefuehrt(a) or not delta:
+        return False
+    gefunden = False
+    for x in buchungen:
+        if x is b:
+            gefunden = True
+        elif not gefunden or x.get("artikel") != a["id"]:
+            continue
+        elif gezaehlt(x):
+            x["menge"] = round(float(x.get("menge") or 0) - delta, 3)
+            return False
+        x["bestand"] = round(float(x.get("bestand") or 0) + delta, 3)
+    a["bestand"] = round(float(a.get("bestand") or 0) + delta, 3)
+    return True
+
+
+def eintrag_zeit_pruefen(am: datetime | None, jetzt: datetime) -> str:
+    if am is None:
+        return "Bitte Tag und Uhrzeit eintragen."
+    if am > jetzt + timedelta(minutes=1):
+        return "Tag und Uhrzeit dürfen nicht in der Zukunft liegen."
+    if jetzt - am > timedelta(days=EINNAHMEN_TAGE):
+        return "Das liegt zu weit zurück."
+    return ""
+
+
+def eintrag_zeit_aendern(b: dict[str, Any], am: datetime, jetzt: datetime) -> None:
+    """Tag und Uhrzeit einer Buchung (außer Wechsel: `wechsel_zeit_aendern`) – der Bestand bleibt. `z` bleibt der
+    Zeitpunkt des Buchens, `wann_vorher` die ursprüngliche Angabe."""
+    b.setdefault("wann_vorher", b.get("um") or b.get("wann") or b.get("z") or "")
+    if b.get("um"):  # „Eingenommen“ mit Uhrzeit: steht bei den Einnahmen
+        b["um"] = iso(am)
+        if str(b.get("text") or "").startswith("Eingenommen "):
+            b["text"] = eingenommen_text(am, b.get("grund"))
+    else:
+        b["wann"], b["wann_art"] = iso(am), "hand"
+    b["geaendert"] = iso(jetzt)
+
+
+def eingenommen_text(um: datetime, grund: Any) -> str:
+    return f"Eingenommen {um:%d.%m. %H:%M}" + (f" – {grund}" if grund else "")
+
+
+TEXT_FEST = {"verbraucht": "Verbraucht", "zugang": "Zugang", "scan": "Zugang", "anfang": "Anfangsbestand",
+             "korrektur": "Korrektur"}
+
+
+def notiz_lesen(b: dict[str, Any]) -> str:
+    """Notiz eines Eintrags. Bei „Verbraucht“ und „Zugang“ ist es der eigene Text der Buchung, sonst ein eigenes Feld."""
+    if b.get("notiz"):
+        return b["notiz"]
+    if b.get("art") in ("verbraucht", "zugang", "scan") and not b.get("um"):
+        text = str(b.get("text") or "")
+        return "" if text in ("Verbraucht", "Zugang") or text.startswith("Zugang: ") else text
+    return ""
+
+
+def notiz_setzen(b: dict[str, Any], wert: Any) -> None:
+    text = txt(wert, 120)
+    if b.get("art") in ("verbraucht", "zugang", "scan") and not b.get("um"):
+        b.pop("notiz", None)
+        if text or notiz_lesen(b):  # ein Text wie „Zugang: 2 Packungen“ bleibt, solange nichts eingetragen wird
+            b["text"] = text or TEXT_FEST[b["art"]]
+    elif text:
+        b["notiz"] = text
+    else:
+        b.pop("notiz", None)
 
 
 # ---------------------------------------------------------------- Sensor (z. B. Insulin)
@@ -1523,7 +1640,7 @@ def verlauf_pro_tag(buchungen: list[dict[str, Any]], artikel_id: str, jetzt: dat
             continue
         if b.get("art") not in ("verbraucht", "einnahme", "taeglich", "sensor", "wechsel"):
             continue
-        zp = zeitpunkt(b.get("z"), jetzt.tzinfo)
+        zp = zeitpunkt(b.get("um") or b.get("wann") or b.get("z"), jetzt.tzinfo)
         if zp is not None and zp >= grenze:
             werte.append((zp, -float(b["menge"])))
     if len(werte) < 2:
@@ -2274,16 +2391,24 @@ def protokoll(daten: dict[str, Any], *, tz: Any) -> list[dict[str, Any]]:
         if not k or a is None:
             continue
         status = e.get("status") or "auto"
-        aus.append({"key": key, "artikel": a["id"], "datum": k[1], "plan": k[2], "status": status,
-                    "um": (e.get("um") or "") if status == "genommen" else "", "um_art": e.get("um_art") or "",
-                    "menge": e.get("menge"), "grund": e.get("grund") or "", "z": e.get("um") or e.get("zp") or ""})
+        um = (e.get("um") or "") if status == "genommen" else ""
+        tag = k[1]
+        if um and e.get("um_art") == "zeit":  # ab 1.41.0: an einem anderen Tag genommen → steht an diesem Tag
+            zp, geplant = zeitpunkt(um, tz), zeitpunkt(f"{k[1]}T{k[2]}:00", tz)
+            if zp is not None and geplant is not None and abs(zp - geplant) > timedelta(hours=12):
+                tag = (zp.astimezone(tz) if tz is not None else zp).date().isoformat()
+        aus.append({"key": key, "artikel": a["id"], "datum": tag, "plan": k[2], "status": status,
+                    "plan_tag": k[1] if k[1] != tag else "", "um": um, "um_art": e.get("um_art") or "",
+                    "menge": e.get("menge"), "grund": e.get("grund") or "", "notiz": e.get("notiz") or "",
+                    "zp": e.get("zp") or "", "gebucht": "", "ohne": bool(e.get("ohne")),
+                    "z": e.get("um") or e.get("zp") or ""})
     for b in daten["buchungen"]:
         a = daten["artikel"].get(b.get("artikel"))
         if a is None or b.get("storniert") or b.get("art") != "verbraucht" or not b.get("um"):
             continue
         aus.append({"key": b["id"], "artikel": a["id"], "datum": b["um"][:10], "plan": "", "status": "genommen",
                     "um": b["um"], "um_art": "zeit", "menge": abs(float(b["menge"])), "grund": b.get("grund") or "",
-                    "z": b["um"]})
+                    "notiz": notiz_lesen(b), "gebucht": b.get("z") or "", "ohne": bool(b.get("ohne")), "z": b["um"]})
     for x in aus:
         a = daten["artikel"][x["artikel"]]
         x.update(name=a.get("name") or "", person=a.get("person") or "", einheit=a.get("einheit") or "",
@@ -2321,7 +2446,8 @@ def verbrauch_protokoll(daten: dict[str, Any], *, tz: Any) -> list[dict[str, Any
                     "status": "verbrauch", "typ": "verbrauch", "wie": wie, "uhr": wie in ("wechsel", "verbraucht", "folge"),
                     "um": iso(zp), "um_art": "", "menge": abs(float(b["menge"])), "grund": "",
                     "text": b.get("text") or "", "auto": b.get("quelle") == "automatisch" and not b.get("wann"),
-                    "aenderbar": wie == "wechsel", "zeit_aus": b.get("wann_art") or "",
+                    "aenderbar": True, "zeit_aus": b.get("wann_art") or "", "notiz": notiz_lesen(b),
+                    "gebucht": b.get("z") or "", "zu": b.get("zu") or "", "vor_zaehlung": bool(b.get("vor_zaehlung")),
                     "ohne": bool(b.get("ohne")), "z": z if not tag else f"{tag}T23:59:59",
                     "name": a.get("name") or "", "person": a.get("person") or "", "einheit": a.get("einheit") or ""})
     return protokoll_sortiert(aus, tz)

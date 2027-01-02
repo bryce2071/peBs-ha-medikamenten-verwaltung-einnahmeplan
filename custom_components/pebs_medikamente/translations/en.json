@@ -158,6 +158,13 @@
         "buchen": "Book",
         "verwerfen": "Discard"
       }
+    },
+    "eintrag_status": {
+      "options": {
+        "genommen": "Taken",
+        "nicht": "Not taken",
+        "auto": "Not confirmed"
+      }
     }
   },
   "services": {
@@ -350,6 +357,14 @@
         "grund": {
           "name": "Reason",
           "description": "Reason for the intake (only with a time), e.g. headache."
+        },
+        "am": {
+          "name": "At",
+          "description": "For “verbraucht”: when it really happened (default: now)."
+        },
+        "zu": {
+          "name": "With replacement",
+          "description": "For “verbraucht”: ID of the replacement booking this usage belongs to – takes over its time."
         }
       }
     },
@@ -408,6 +423,52 @@
         "am": {
           "name": "At",
           "description": "Date and time of the replacement."
+        }
+      }
+    },
+    "eintrag_aendern": {
+      "name": "Change history entry",
+      "description": "Changes or deletes one line of the history (intake, usage, replacement, addition, count). Only given fields change; stock follows the amount.",
+      "fields": {
+        "eintrag": {
+          "name": "Entry",
+          "description": "ID of the booking or key of the intake."
+        },
+        "am": {
+          "name": "At",
+          "description": "Date and time it really happened. Stock does not change."
+        },
+        "zu": {
+          "name": "With replacement",
+          "description": "Usage only: ID of the replacement booking it belongs to – takes over its time."
+        },
+        "menge": {
+          "name": "Amount",
+          "description": "Correct amount in the unit of the item, without sign."
+        },
+        "bestand": {
+          "name": "Counted stock",
+          "description": "Counts only: the correct counted stock."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Planned intakes only: genommen (taken), nicht (not taken) or auto (not confirmed)."
+        },
+        "grund": {
+          "name": "Reason",
+          "description": "Reason for the intake."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Your own note for the entry."
+        },
+        "verfall": {
+          "name": "Expiry",
+          "description": "Additions only: expiry date of the package."
+        },
+        "loeschen": {
+          "name": "Delete",
+          "description": "Delete the entry; the amount is balanced in stock."
         }
       }
     },

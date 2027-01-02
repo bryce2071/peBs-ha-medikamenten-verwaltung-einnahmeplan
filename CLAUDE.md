@@ -607,9 +607,9 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
   Sensor-Buchung bestätigt nur (`wechsel_von_hand` kennt `quelle: sensor`) und lässt deren Zeit stehen. Nicht
   bestandsgeführte und verknüpfte Artikel: nur `letzter_wechsel`. Die Meldung des Diabetes-Systems kommt oft erst 1–17
   Stunden nach dem Wechsel in Home Assistant an – deshalb nie auf „sofort“ bauen.
-- Karte: `_wForm` {k: `a:<Artikel>` („Gewechselt um …“ in „Heute“) oder `b:<Buchung>` („Zeit ändern“ in beiden
-  Verlauf-Listen), zeit}, `_wFormHtml`, Aktionen `wzeit-form|wzeit-zu|wzeit-speichern`, Feld `wechselzeit`.
-  `ergebnis()["buchungen"][].aenderbar` und `protokoll` › `aenderbar`, `zeit_aus`. Erklärt zugeklappt in „Heute“ und „Verlauf“.
+- Karte: `_wForm` {k: `a:<Artikel>` („Gewechselt um …“ in „Heute“ und am Artikel), zeit}, `_wFormHtml`, Aktionen
+  `wzeit-form|wzeit-zu|wzeit-speichern`, Feld `wechselzeit`. Das frühere „Zeit ändern“ an der Zeile im Verlauf gibt es seit
+  1.41.0 nicht mehr – dort öffnet jede Zeile ihr Formular (unten, „Jede Zeile im Verlauf ändern“); der Dienst bleibt.
 - Tests: `tests/test_wechsel_zeit.py`. Geprüft am 2.1.2027 im Test-Browser (echtes Chrome): Formular in „Heute“, in
   Verlauf › Bestand und in „Einnahmen & Verbrauch“, die Dienstaufrufe stimmen.
 
@@ -677,3 +677,36 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
 - Baustein `PebsEinblenden` („An Ort und Stelle aufklappen“, gleich in allen Karten): `PebsEinblenden.fuer(this)` mit `.aktionen` (wer
   bekommt den Doppelpfeil) und `.orte`; beim Antippen `.umschalten(el, () => html)`, nach jedem Zeichnen und vor dem Anbinden der
   Klicks `.zeichnen()`, beim Wechsel des Reiters `.leeren()`.
+
+## Jede Zeile im Verlauf ändern (ab 1.41.0)
+
+- Wunsch des Nutzers (2.1.2027, Bildschirmfoto „Einnahmen & Verbrauch“: ein nachts eingetragener Insulin-Verbrauch stand am
+  falschen Tag statt beim Reservoirwechsel): Alle Buchungen müssen änderbar sein – Datum „und was auch immer noch dazugehört“.
+- Dienst `eintrag_aendern` (eintrag = Kennung der Buchung oder Schlüssel der Einnahme; am, zu, menge, bestand, status, grund,
+  notiz, verfall, loeschen). Nur mitgeschickte Felder ändern sich. `kern._dienst_eintrag_aendern` → `_einnahme_aendern`
+  (laut Plan; auch über ihre Buchungen `einnahme`/`nicht_genommen`) oder `_buchung_aendern`. Erst alles prüfen, dann ändern.
+- Regeln für den Bestand (gelten auch für neue Stellen):
+  - Tag und Uhrzeit ändern nie den Bestand. Liegt zwischen alter und neuer Zeit eine Zählung, sagt es die Antwort.
+  - Menge: `logik.menge_aendern` zieht den Bestand und den „Bestand danach“ der späteren Buchungen mit – bis zur nächsten
+    Zählung (`gezaehlt`): Die nimmt den Unterschied in ihrer Menge auf, der gezählte Bestand bleibt.
+  - Löschen = `_zuruecknehmen` → `_storno`, ohne die 7 Tage von `rueckgaengig`. Wurde danach gezählt (`gezaehlt_danach`),
+    bucht das Zurücknehmen nichts (gilt seit 1.41.0 für jedes `_storno`). Ein älterer Wechsel lässt `letzter_wechsel` stehen.
+  - Wird etwas mit einer Zeit vor der letzten Zählung eingetragen (`buchen` › verbraucht mit `am`/`um`, Status einer älteren
+    Einnahme), steckt es schon im gezählten Bestand: Buchung mit `ohne` und `vor_zaehlung` („schon gezählt“), nichts
+    abgebucht – dieselbe Regel wie bei `_folge_buchen`. Zählungen tragen `gezaehlt: True`, ältere erkennt man am Text „Gezählt“.
+- Zeiten: `logik.eintrag_zeit` = `um` oder `wann` oder `z`; `z` bleibt der Zeitpunkt des Buchens. `ergebnis()["buchungen"]` ist
+  danach sortiert (`wirklich`), Verlauf › Bestand zeigt und sortiert ebenso. Eine Einnahme laut Plan darf bis zu 7 Tage
+  (`AENDERN_SPANNE`) neben dem Plan liegen; ab 12 Stunden Abstand steht sie am wirklichen Tag (`plan_tag` = geplanter Tag).
+- Verbrauch zu einem Wechsel: `zu` = Kennung der Wechsel-Buchung, auch für „Verbraucht“ von Hand (nicht nur `folge`). Er geht
+  mit, wenn der Wechsel verschoben oder gelöscht wird; eine danach von Hand geänderte eigene Zeit bleibt stehen.
+- Notiz: bei „Verbraucht“ und „Zugang“ der Text der Buchung, sonst Feld `notiz` (`notiz_lesen`, `notiz_setzen`).
+- Karte: `_vForm` {zeile, a: Angaben, w: Eingaben, grundNeu, loeschen}; `_eintragAngaben` (aus Buchung oder Protokoll-Eintrag),
+  `_eintragKopf` (Zeile antippbar mit Doppelpfeil), `_vFormHtml`, `_eintragDaten` (nur Geändertes), Felder `vf:<name>`, Aktionen
+  `eintrag|eintrag-status|eintrag-zu|eintrag-loeschen|eintrag-doch|eintrag-weg|eintrag-speichern`. Kennung der Zeile mit
+  Vorsatz je Liste (`p:` Einnahmen & Verbrauch, `v:` Bestand, `d:` am Artikel, `a:` „Alle im Verlauf“), damit nur die angetippte
+  aufgeht. Nach dem Speichern rollt die Karte zur Zeile (sie kann an einem anderen Tag stehen) und hebt sie kurz hervor; der
+  Hinweis zum Bestand kommt unten am Bildschirm (`hass-notification`). Dexcom-Sensoren und Transmitter öffnen ihr eigenes
+  Fenster (`pebsSensorOeffnen`, `pebsTransmitterOeffnen`).
+- „Verbraucht“ am Artikel hat seitdem „Wann“ und „Zusammen mit dem Wechsel von“ (`v_am`, `v_zu`).
+- Tests: `tests/test_eintrag_aendern.py`. Geprüft am 2.1.2027 im Test-Browser (echtes Chrome, echte Dienste der Integration,
+  erfundene Daten, Tablet- und Handybreite): Verbrauch auf den Wechsel legen, Einnahme ändern, löschen, zuklappen, am Artikel.

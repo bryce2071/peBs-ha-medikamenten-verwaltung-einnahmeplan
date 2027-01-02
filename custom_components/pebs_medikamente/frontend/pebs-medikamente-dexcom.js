@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.40.1";
+const DXK_VERSION = "1.41.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -5008,6 +5008,13 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const s = ((this._daten && this._daten.sensoren) || []).find((x) => x.id === id);
       if (s) this._dialogSensor(s);
       return !!s;
+    }
+
+    // ab 1.41.0: Transmitter aus dem Verlauf der Medikamente-Karte öffnen
+    pebsTransmitterOeffnen(id) {
+      const x = this._daten && transmitterById(this._daten, id);
+      if (x) this._dialogTransmitter(id);
+      return !!x;
     }
 
     pebsSensorNeu() {
