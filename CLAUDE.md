@@ -222,6 +222,17 @@
 - `PebsPosition` ab 1.15.2 (28.12.2026) wieder gleich wie in allen peBs-Karten (aus peBs Einkäufe): kennt „Weitere zeigen“-Knöpfe: Mit dem Attribut `data-pebs-weiter` am Knopf (bei Umschaltern nur zugeklappt) hält er fest, was über dem Knopf steht, und neue Zeilen wachsen nach unten.
 - Baustein „Weitergeben“ ab 1.15.2 (28.12.2026) wieder gleich wie in den übrigen peBs-Karten: zusätzlich `reiterVon` und `claudeOffen`/`claudeAnzahl`/`claudeJeReiter`/`claudeZahl` zum Zählen der Fragen an Claude (hier noch nicht genutzt).
 
+## Mit zwei Fingern zoomen (ab 1.38, gemeinsamer Baustein)
+
+- Wunsch des Nutzers vom 2.1.2027: jede angezeigte oder geöffnete Datei (PDF, Bild, Foto) mit zwei Fingern größer und kleiner
+  ziehen – Regel für alle peBs-Karten, auch für neue Stellen, die eine Datei zeigen.
+- Baustein `PebsZoom` (steht vor „✕ zum Leeren“, Beschreibung in seinem Kopf) – gleich in Geräteverwaltung, Garantieablaufliste,
+  Krankenkassenleistungen, Fahrtenbuch, Hausanalyse, Medikamente (Dexcom-Teil) und News; Änderungen überall mitziehen. Der
+  peBs Assistent hat seit 1.120.0 ein eigenes Verfahren (`_fingerZoom`) mit gleichem Verhalten: 50 bis 500 %, knapp neben
+  100 % rastet es ein, die Stelle zwischen den Fingern bleibt stehen.
+- Hier: Etikett-Foto im Dialog des Dexcom-Teils (`pebs-medikamente-dexcom.js`) im Rahmen `.pebs-zb`.
+- Erklärt zugeklappt unter „Wichtig zu wissen“ (Punkt „Mit zwei Fingern zoomen“).
+
 ## ✕ zum Leeren (gemeinsamer Baustein)
 
 - Regel für alle peBs-Karten (Wunsch des Nutzers vom 8.12.2026): in jedem Eingabe- und Suchfeld ein ✕ zum Löschen des

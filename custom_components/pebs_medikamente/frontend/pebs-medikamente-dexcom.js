@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.37.0";
+const DXK_VERSION = "1.38.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -435,6 +435,7 @@ export function hilfeHtml(m, key, titel, punkte, nachsatz = "") {
 export function hilfeAllgemeinHtml(m) {
   const assistent = ((m.daten && m.daten.gmail) || {}).quelle === "assistent";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    "<b>Mit zwei Fingern zoomen (neu in 1.38):</b> Das Foto eines Etiketts („Foto ansehen“) lässt sich mit zwei Fingern größer und kleiner ziehen; die Stelle zwischen den Fingern bleibt stehen, mit einem Finger schiebst du den Ausschnitt. Am Rechner: Strg + Mausrad. Gezoomt wird nur die Datei in ihrem Rahmen, nicht die ganze Seite.",
     "<b>Einstellungen in Feldern (neu in 1.34):</b> Was die CGM-Karte zeigt, änderst du so: Dashboard bearbeiten (Stift oben rechts), dann bei der Karte „Bearbeiten“. Alles steht dort in Feldern, ohne Code.",
     "<b>Entscheiden im Persönlichen Assistenten (neu in 1.30):</b> Kommt eine DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail, steht die Frage „Was war in der Sendung?“ jetzt im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ („Dexcom: Was war in der Sendung?“): <b>Inhalt eintragen …</b> fragt nach Art, Anzahl und Modell, <b>Zählt nicht</b> blendet die Sendung aus. Gefragt wird nur nach Sendungen der letzten 60 Tage (neu in 1.30.1) – ältere ändern am heutigen Bestand nichts und lassen sich weiter über „Korrigieren“ eintragen. Hier hat die Sendung den Knopf <b>Im Berater entscheiden</b>, und „Lieferung ist da“ springt bei einer unklaren Sendung ebenfalls direkt dorthin. „Korrigieren“ bleibt für alles Weitere (Zustellung, Notiz, Zeitraum). Ohne den Assistenten (oder mit einer Fassung vor 1.114) bleibt alles wie bisher.",
     "Der Bestand je Modell rechnet sich so: Bestandsaufnahme (Inventur) plus Lieferungen minus gesetzte Sensoren. „Reicht bis“ schätzt, wann der letzte aufgebraucht ist.",
@@ -1005,7 +1006,7 @@ function fotoLoeschTag(s, m) {
 function fotoBereich(s, d, m) {
   if (s.foto && s.foto.id) {
     return `<div class="aktionen">${d.fotoBild ? "" : knopf("foto-ansehen", d.fotoLaedt ? "Lade Foto …" : "Foto ansehen", "", d, "mdi:image-outline")}${knopf("foto-loeschen", "Foto löschen", "rot", d)}</div>
-${d.fotoBild ? `<img class="foto" src="${esc(d.fotoBild)}" alt="Etikett-Foto">` : ""}
+${d.fotoBild ? `<div class="pebs-zb"><img class="foto" src="${esc(d.fotoBild)}" alt="Etikett-Foto"></div>` : ""}
 <div class="klein">Foto wird am ${esc(fotoLoeschTag(s, m))} automatisch gelöscht.</div>`;
   }
   return ""; // ab 1.24.0: keine Knöpfe „Etikett-Foto aufnehmen“ und „Aus Galerie“ mehr
@@ -1627,6 +1628,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary-text-color); 
 .fotostatus.warn ha-icon { color: #f0a020; }
 .fotostatus.lesen ha-icon { animation: dreh 1s linear infinite; }
 @keyframes dreh { to { transform: rotate(360deg); } }
+.pebs-zb { overflow: auto; max-width: 100%; max-height: 75vh; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
 .foto { display: block; max-width: 100%; max-height: 60vh; border-radius: 10px; margin: 6px 0; }
 details.verlauf { margin: 14px 0 4px; }
 details.verlauf summary { cursor: pointer; color: var(--secondary-text-color); font-size: .9em; }
@@ -2834,6 +2836,154 @@ PebsAuswahl.CSS = `
   button.pebs-aw-zeile[disabled] { opacity:.5; cursor:default; }
   .pebs-aw-gruppe { font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--secondary-text-color, #727272); padding:8px 8px 3px; }
 `;
+
+// ------------------------------------------------------------------ Mit zwei Fingern zoomen (gleich in allen peBs-Karten)
+// Jede angezeigte Datei (Seiten eines PDFs, Bild, Foto) lässt sich mit zwei Fingern größer und kleiner ziehen – die Stelle
+// zwischen den Fingern bleibt dabei stehen. Am Rechner dasselbe mit Strg + Mausrad bzw. der Zwei-Finger-Geste am Touchpad.
+// Gezoomt wird nur die Datei in ihrem Rahmen (der Behälter mit eigenem Rollbalken), nie die ganze Seite.
+// Einbinden: PebsZoom.anbinden(shadowRoot, { wahl, stand, ende, min, max }) – mehrfaches Anbinden schadet nicht.
+//   wahl   CSS-Auswahl der Behälter (rollbar, enthalten <img> bzw. <canvas>), z. B. ".ent-dok-seiten"
+//   stand  (behaelter) → jetziger Zoom der Karte (1 = so breit wie der Platz); fehlt er, merkt sich der Baustein den Zoom
+//   ende   (behaelter, zoom) → nach der Geste: die Karte übernimmt den Zoom (Knöpfe, Prozent, PDF scharf neu zeichnen)
+// Während der Geste setzt der Baustein nur die Breite der Bilder/Seiten (Höhe folgt) und hält die Stelle fest; der Behälter
+// trägt solange die Klasse „pebs-zoomt“, mit Zoom über 1 die Klasse „pebs-gezoomt“ (z. B. für align-items: flex-start).
+// Im CSS der Karte für die Behälter: touch-action: pan-x pan-y (sonst zoomt mancher Browser die ganze Seite).
+// Einzelnes Foto ohne Zoom-Knöpfe: <div class="pebs-zb"><img …></div>, dazu { wahl: ".pebs-zb", min: 1 } ohne stand/ende und
+// im CSS .pebs-zb { overflow: auto; max-height: …; touch-action: pan-x pan-y; } – bei 100 % sieht es aus wie vorher.
+// PDF nach der Geste: PebsZoom.scharf(…) zeichnet die Seiten in der neuen Größe nach und tauscht sie erst aus, wenn sie
+// fertig sind (kein weißes Aufblitzen, der Ausschnitt bleibt). PebsZoom.skala(…) begrenzt die Bildpunkte je Seite.
+const PebsZoom = {
+  MIN: 0.5,
+  MAX: 5, // gleiche Grenzen wie in der Vorschau des peBs Assistenten (dort eigenes Verfahren: _fingerZoom)
+  PIXEL: 16000000, // höchstens so viele Bildpunkte je gezeichneter Seite – mehr zeigt das Gerät als leere Fläche
+  PIXEL_ALLE: 80000000, // und für alle gezeichneten Seiten zusammen (Arbeitsspeicher am Handy)
+  /* Maßstab für pdf.js: Seite v1 (Maßstab 1) in css Pixel Breite, scharf für die Pixeldichte, aber nie zu groß */
+  skala(v1, css, seiten = 1) {
+    const dichte = Math.min(window.devicePixelRatio || 1, 3);
+    const grenze = Math.min(PebsZoom.PIXEL, PebsZoom.PIXEL_ALLE / Math.max(1, seiten));
+    return Math.min((css / v1.width) * dichte, Math.sqrt(grenze / Math.max(1, v1.width * v1.height)));
+  },
+  /* Gezeichnete Seiten (canvas 1 = Seite 1 …) in ihrer jetzigen Breite scharf neu zeichnen. gilt() = false bricht ab. */
+  async scharf(pdf, behaelter, gilt, aufgaben = []) {
+    const alte = [...behaelter.querySelectorAll("canvas")];
+    for (let i = 0; i < alte.length; i++) {
+      if (!gilt()) return;
+      try {
+        const seite = await pdf.getPage(i + 1);
+        const alt = alte[i];
+        const viewport = seite.getViewport({ scale: PebsZoom.skala(seite.getViewport({ scale: 1 }), alt.offsetWidth, alte.length) });
+        const neu = document.createElement("canvas");
+        neu.width = Math.floor(viewport.width);
+        neu.height = Math.floor(viewport.height);
+        neu.className = alt.className;
+        neu.style.cssText = alt.style.cssText;
+        const aufgabe = seite.render({ canvas: neu, viewport });
+        aufgaben.push(aufgabe);
+        await aufgabe.promise;
+        if (!gilt()) return;
+        neu.style.cssText = alt.style.cssText;
+        alt.replaceWith(neu);
+      } catch (_err) { return; } // abgebrochen: die bisherigen Seiten bleiben stehen
+    }
+  },
+  anbinden(wurzel, wahlen = {}) {
+    if (!wurzel || !wahlen.wahl) return;
+    const liste = wurzel.__pebsZoom || (wurzel.__pebsZoom = []);
+    if (liste.some((w) => w.wahl === wahlen.wahl)) return;
+    liste.push(wahlen);
+    if (liste.length > 1) return; // die Hörer gibt es schon
+    let g = null; // laufende Geste
+    const finde = (ziel) => {
+      for (const w of liste) {
+        const el = ziel?.closest?.(w.wahl);
+        if (el) return { el, w };
+      }
+      return null;
+    };
+    const teile = (el) => [...el.querySelectorAll("img, canvas")].filter((t) => t.offsetWidth > 0);
+    const beginnen = (el, w, x, y) => {
+      const jetzt = Number(w.stand ? w.stand(el) : el.__pebsZ) || 1;
+      const alle = teile(el);
+      // die Stelle unter den Fingern: das Bild bzw. die Seite dort und der Punkt darin als Anteil
+      const weg = (t) => { const q = t.getBoundingClientRect(); return Math.max(q.top - y, y - q.bottom, 0); };
+      const bei = alle.length ? alle.reduce((m, t) => (weg(t) < weg(m) ? t : m)) : null;
+      const q = bei?.getBoundingClientRect();
+      return {
+        el, w, z0: jetzt, z: jetzt, bei,
+        rx: q ? (x - q.left) / q.width : 0, ry: q ? (y - q.top) / q.height : 0,
+        teile: alle.map((t) => ({ t, basis: t.offsetWidth / jetzt })),
+      };
+    };
+    const setzen = (z, x, y) => {
+      z = Math.min(g.w.max || PebsZoom.MAX, Math.max(g.w.min || PebsZoom.MIN, z));
+      g.z = z; g.x = x; g.y = y;
+      const normal = !g.w.ende && z <= 1.01; // einzelnes Foto: bei 100 % wieder genau wie vorher
+      for (const { t, basis } of g.teile) {
+        t.style.maxWidth = t.style.maxHeight = normal ? "" : "none";
+        t.style.width = normal ? "" : `${Math.round(basis * z)}px`;
+        t.style.height = normal ? "" : "auto";
+      }
+      g.el.classList.add("pebs-zoomt");
+      g.el.classList.toggle("pebs-gezoomt", z > 1.01);
+      const q = g.bei?.getBoundingClientRect();
+      if (!q) return;
+      g.el.scrollLeft += q.left + g.rx * q.width - x;
+      g.el.scrollTop += q.top + g.ry * q.height - y;
+    };
+    const beenden = () => {
+      if (!g) return;
+      if (g.x !== undefined && g.z !== 1 && Math.abs(g.z - 1) < 0.06) setzen(1, g.x, g.y); // knapp daneben: wieder volle Breite
+      const fertig = g;
+      g = null;
+      fertig.el.classList.remove("pebs-zoomt");
+      const z = Math.round(fertig.z * 100) / 100;
+      fertig.el.__pebsZ = z;
+      if (Math.abs(z - fertig.z0) < 0.005) return;
+      try { fertig.w.ende?.(fertig.el, z); } catch (_err) { /* die Ansicht bleibt, wie sie ist */ }
+    };
+    const mitte = (a, b) => [(a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2];
+    const abstand = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+
+    wurzel.addEventListener("touchstart", (ev) => {
+      if (ev.touches.length !== 2) { if (ev.touches.length > 2) beenden(); return; }
+      const f = finde(ev.target);
+      if (!f) return;
+      const [a, b] = ev.touches;
+      const [x, y] = mitte(a, b);
+      g = beginnen(f.el, f.w, x, y);
+      g.d0 = abstand(a, b);
+      if (ev.cancelable) ev.preventDefault();
+    }, { passive: false });
+    wurzel.addEventListener("touchmove", (ev) => {
+      if (!g || ev.touches.length !== 2) return;
+      if (ev.cancelable) ev.preventDefault();
+      const [a, b] = ev.touches;
+      const [x, y] = mitte(a, b);
+      setzen(g.z0 * (abstand(a, b) / g.d0), x, y);
+    }, { passive: false });
+    const los = (ev) => { if (g && ev.touches.length < 2) beenden(); };
+    wurzel.addEventListener("touchend", los);
+    wurzel.addEventListener("touchcancel", los);
+
+    // Rechner: Strg + Mausrad, Zwei-Finger-Geste am Touchpad (kommt als Mausrad mit Strg an)
+    let radZeit = 0;
+    wurzel.addEventListener("wheel", (ev) => {
+      if (!ev.ctrlKey) return;
+      const f = finde(ev.target);
+      if (!f) return;
+      ev.preventDefault();
+      if (!g || g.el !== f.el || g.rad !== true) {
+        beenden();
+        g = beginnen(f.el, f.w, ev.clientX, ev.clientY);
+        g.rad = true;
+      }
+      const schritt = Math.max(-60, Math.min(60, ev.deltaY));
+      setzen(g.z * Math.exp(-schritt / 300), ev.clientX, ev.clientY);
+      clearTimeout(radZeit);
+      radZeit = setTimeout(() => { if (g?.rad) beenden(); }, 260);
+    }, { passive: false });
+  },
+};
 
 // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
 // Jedes Eingabe- und Suchfeld (Text, Zahl, Suche, E-Mail, Telefon, Passwort, mehrzeilig) zeigt rechts ein ✕, sobald etwas
@@ -5039,6 +5189,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         host.setAttribute("data-dexcom", "dialog");
         const root = host.attachShadow({ mode: "open" });
         PebsLeeren.anbinden(root); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+        PebsZoom.anbinden(root, { wahl: ".pebs-zb", min: 1 }); // Foto mit zwei Fingern größer ziehen
         PebsAuswahl.anbinden(root, 'select[data-f="grund"]'); // helles Feld mit Liste
         PebsAz.anbinden(root); // Auswahllisten von A bis Z
         PebsAktualisieren.anbinden(root); // animierte Aktualisieren-Knöpfe
