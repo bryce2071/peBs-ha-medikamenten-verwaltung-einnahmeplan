@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.38.0";
+const DXK_VERSION = "1.39.0";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -103,6 +103,11 @@ const TEL_TECHNIK = "08007246449";
 export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+/* Groß ansehen, zoomen und drucken in der gemeinsamen Ansicht des peBs Assistenten (ab dessen 1.122.0; gleich in allen
+   peBs-Karten): Merkmal für einen Link, Knopf oder ein Bild, den Tipp fängt der Assistent ab. Ohne ihn bleibt ein Link ein
+   gewöhnlicher Link; Knöpfe nur zeigen, wenn pebsAnsehenDa(). */
+const pebsAnsehen = (o) => ` data-pebs-ansehen="${esc(JSON.stringify(o))}"`;
+const pebsAnsehenDa = () => typeof window.pebsAssistent?.ansehen === "function";
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -436,6 +441,7 @@ export function hilfeAllgemeinHtml(m) {
   const assistent = ((m.daten && m.daten.gmail) || {}).quelle === "assistent";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
     "<b>Mit zwei Fingern zoomen (neu in 1.38):</b> Das Foto eines Etiketts („Foto ansehen“) lässt sich mit zwei Fingern größer und kleiner ziehen; die Stelle zwischen den Fingern bleibt stehen, mit einem Finger schiebst du den Ausschnitt. Am Rechner: Strg + Mausrad. Gezoomt wird nur die Datei in ihrem Rahmen, nicht die ganze Seite.",
+    "<b>Groß ansehen und drucken (neu in 1.39):</b> Das Foto eines Etiketts öffnet beim Antippen groß, auch das kleine Vorschaubild beim Fotografieren. Unter dem Foto steht „Foto drucken“. Dort gibt es Plus und Minus, zwei Finger zum Zoomen und „Drucken“: Das schickt es direkt an den Drucker zu Hause (Schwarzweiß voreingestellt; Farbe, Seiten und Exemplare wählst du vorher), gespeichert wird nichts. Das Kreuz oder die Zurück-Taste schließt die Ansicht, du bist wieder an derselben Stelle. Braucht den peBs Assistenten (ab 1.122).",
     "<b>Einstellungen in Feldern (neu in 1.34):</b> Was die CGM-Karte zeigt, änderst du so: Dashboard bearbeiten (Stift oben rechts), dann bei der Karte „Bearbeiten“. Alles steht dort in Feldern, ohne Code.",
     "<b>Entscheiden im Persönlichen Assistenten (neu in 1.30):</b> Kommt eine DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail, steht die Frage „Was war in der Sendung?“ jetzt im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ („Dexcom: Was war in der Sendung?“): <b>Inhalt eintragen …</b> fragt nach Art, Anzahl und Modell, <b>Zählt nicht</b> blendet die Sendung aus. Gefragt wird nur nach Sendungen der letzten 60 Tage (neu in 1.30.1) – ältere ändern am heutigen Bestand nichts und lassen sich weiter über „Korrigieren“ eintragen. Hier hat die Sendung den Knopf <b>Im Berater entscheiden</b>, und „Lieferung ist da“ springt bei einer unklaren Sendung ebenfalls direkt dorthin. „Korrigieren“ bleibt für alles Weitere (Zustellung, Notiz, Zeitraum). Ohne den Assistenten (oder mit einer Fassung vor 1.114) bleibt alles wie bisher.",
     "Der Bestand je Modell rechnet sich so: Bestandsaufnahme (Inventur) plus Lieferungen minus gesetzte Sensoren. „Reicht bis“ schätzt, wann der letzte aufgebraucht ist.",
@@ -1006,7 +1012,7 @@ function fotoLoeschTag(s, m) {
 function fotoBereich(s, d, m) {
   if (s.foto && s.foto.id) {
     return `<div class="aktionen">${d.fotoBild ? "" : knopf("foto-ansehen", d.fotoLaedt ? "Lade Foto …" : "Foto ansehen", "", d, "mdi:image-outline")}${knopf("foto-loeschen", "Foto löschen", "rot", d)}</div>
-${d.fotoBild ? `<div class="pebs-zb"><img class="foto" src="${esc(d.fotoBild)}" alt="Etikett-Foto"></div>` : ""}
+${d.fotoBild ? `<div class="pebs-zb"><img class="foto" src="${esc(d.fotoBild)}" alt="Etikett-Foto"${pebsAnsehen({ titel: "Etikett-Foto" })}></div>${pebsAnsehenDa() ? `<div class="aktionen"><button type="button" class="btn"${pebsAnsehen({ bild: d.fotoBild, titel: "Etikett-Foto", drucken: true })}>${icon("mdi:printer-outline")}Foto drucken</button></div>` : ""}` : ""}
 <div class="klein">Foto wird am ${esc(fotoLoeschTag(s, m))} automatisch gelöscht.</div>`;
   }
   return ""; // ab 1.24.0: keine Knöpfe „Etikett-Foto aufnehmen“ und „Aus Galerie“ mehr
@@ -1016,14 +1022,14 @@ function fotoKopf(d) {
   const f = d.foto;
   if (!f) return `<div class="aktionen">${knopf("foto-nochmal", "Etikett fotografieren", "haupt", d, "mdi:camera")}${knopf("foto-galerie", "Aus Galerie", "", d, "mdi:image-outline")}</div><div class="klein">Liest LOT, REF/PN, Verfall und GTIN aus dem kleinen quadratischen Code auf dem Etikett – nah ran und scharf. Ein schon gemachtes Foto über „Aus Galerie“ wählen.</div>`;
   const ic = f.status === "ok" ? "mdi:check-circle-outline" : f.status === "lesen" ? "mdi:loading" : "mdi:alert-outline";
-  return `<div class="fotozeile"><img class="vorschau" src="${esc(f.url)}" alt="Foto"><div class="fotoinfo"><div class="fotostatus ${esc(f.status)}">${icon(ic)}<span>${esc(f.text)}</span></div>${f.fehler ? `<div class="fehler">${esc(f.fehler)}</div>` : ""}${d.txVorschlag ? knopf("tx-aus-foto", "Als Transmitter eintragen", "haupt", d, "mdi:radio-tower") : ""}${knopf("foto-nochmal", "Neues Foto", "", d, "mdi:camera-retake-outline")}${knopf("foto-galerie", "Aus Galerie", "", d, "mdi:image-outline")}</div></div>`;
+  return `<div class="fotozeile"><img class="vorschau" src="${esc(f.url)}" alt="Foto"${pebsAnsehen({ titel: "Foto" })}><div class="fotoinfo"><div class="fotostatus ${esc(f.status)}">${icon(ic)}<span>${esc(f.text)}</span></div>${f.fehler ? `<div class="fehler">${esc(f.fehler)}</div>` : ""}${d.txVorschlag ? knopf("tx-aus-foto", "Als Transmitter eintragen", "haupt", d, "mdi:radio-tower") : ""}${knopf("foto-nochmal", "Neues Foto", "", d, "mdi:camera-retake-outline")}${knopf("foto-galerie", "Aus Galerie", "", d, "mdi:image-outline")}</div></div>`;
 }
 
 function txFotoKopf(d) {
   const f = d.foto;
   if (!f) return `<div class="aktionen">${knopf("tx-foto-nochmal", "Verpackung fotografieren", "haupt", d, "mdi:camera")}${knopf("tx-foto-galerie", "Aus Galerie", "", d, "mdi:image-outline")}</div><div class="klein">Liest Seriennummer, LOT und Verfall aus den quadratischen Codes auf der Transmitter-Packung – am besten beide Codes scharf im Bild. Ein schon gemachtes Foto über „Aus Galerie“ wählen.</div>`;
   const ic = f.status === "ok" ? "mdi:check-circle-outline" : f.status === "lesen" ? "mdi:loading" : "mdi:alert-outline";
-  return `<div class="fotozeile"><img class="vorschau" src="${esc(f.url)}" alt="Foto"><div class="fotoinfo"><div class="fotostatus ${esc(f.status)}">${icon(ic)}<span>${esc(f.text)}</span></div>${knopf("tx-foto-nochmal", "Neues Foto", "", d, "mdi:camera-retake-outline")}${knopf("tx-foto-galerie", "Aus Galerie", "", d, "mdi:image-outline")}</div></div>`;
+  return `<div class="fotozeile"><img class="vorschau" src="${esc(f.url)}" alt="Foto"${pebsAnsehen({ titel: "Foto" })}><div class="fotoinfo"><div class="fotostatus ${esc(f.status)}">${icon(ic)}<span>${esc(f.text)}</span></div>${knopf("tx-foto-nochmal", "Neues Foto", "", d, "mdi:camera-retake-outline")}${knopf("tx-foto-galerie", "Aus Galerie", "", d, "mdi:image-outline")}</div></div>`;
 }
 
 function sensorForm(d, m) {

@@ -646,3 +646,14 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
 - Dexcom-Sendung: `logik.sendung_belege` (Mails von DHL, Link zur Sendungsverfolgung unter `quellen`, letzte bekannte
   Lieferungen zum Vergleich). Packungsfotos hatten ihre Fotos schon.
 - Prüfen: `pebs_assistent.fragen_pruefen` nennt Fragen ohne Belege. Tests: `test_belege_in_der_frage` (logik, kern).
+
+## Groß ansehen und drucken (ab 1.39.0, gemeinsame Ansicht im peBs Assistenten)
+
+- Wunsch des Nutzers vom 2.1.2027: „Drucken“ und Zoomen mit zwei Fingern überall, wo ein Dokument, ein Foto „oder sonst
+  irgendwas“ angezeigt oder geöffnet wird. Die Ansicht liegt einmal im peBs Assistenten (ab 1.122.0,
+  `frontend/pebs-ansehen.js`; Abschnitt „Gemeinsame Ansicht“ in dessen CLAUDE.md, Angaben in dessen README).
+- Hier nur das Merkmal `data-pebs-ansehen` (Helfer `pebsAnsehen`, `pebsAnsehenDa`, `pebsPaperless` – gleich in allen
+  peBs-Karten): Den Tipp fängt der Assistent am `document` ab, die Karte sieht ihn nicht. Ohne Assistenten bleibt alles wie
+  vorher. Stellen: Etikett-Foto und Vorschaubilder beim Fotografieren (`pebs-medikamente-dexcom.js`).
+- Neue Stellen, die eine Datei zeigen oder öffnen, ebenso bauen – nicht mit `window.open` auf eine Datei. Ausdrückliche
+  Knöpfe „In Paperless“ und „Öffnen“ bleiben.
