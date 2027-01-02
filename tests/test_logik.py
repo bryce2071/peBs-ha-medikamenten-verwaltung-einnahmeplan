@@ -286,3 +286,17 @@ def test_dexcom_sendung_im_assistenten():
     assert [x["id"] for x in L.dexcom_lieferung_eintraege(lief, {}, "2027-01-01")] == ["D4", "D1"]
     assert [x["id"] for x in L.dexcom_lieferung_eintraege(lief, {}, "2027-02-25")] == ["D4"]
     assert L.dexcom_lieferung_eintraege(lief, {}, "2027-06-01") == []
+
+
+def test_belege_in_der_frage():
+    """Ab 1.37.0: Sendung mit DHL-Mails, Link und Vergleich; Rezept mit Dokument und passenden Artikeln."""
+    lief = [{"id": "D1", "art": "unbekannt", "zugestellt_am": "2026-12-20T10:00:00+01:00", "sendungsnr": "00 1/2",
+             "dhl": [{"datum": "2026-12-19T08:00:00+01:00", "status": "unterwegs"}]},
+            {"id": "D2", "art": "quartal", "anzahl": 9, "zugestellt_am": "2026-10-01T10:00:00+02:00"}]
+    e = L.dexcom_lieferung_eintraege(lief, {})[0]
+    namen = {z["name"]: z["wert"] for z in e["tabelle"]}
+    assert namen["Mail von DHL am 19.12.2026, 08:00 Uhr"] == "unterwegs" and "9 Stück" in namen["Zum Vergleich: 01.10.2026"]
+    assert e["quellen"][0]["url"].endswith("piececode=00%201%2F2")
+    r = L.rezept_belege({"medikament": "Beispielin", "menge": "N1", "dokument": "d1", "paperless_id": "7"},
+                        [("Beispielin (Mia)", {"bestand": 3, "einheit": "Tabletten"})])
+    assert r["dokument"] == "d1" and r["paperless_id"] == 7 and len(r["tabelle"]) == 3

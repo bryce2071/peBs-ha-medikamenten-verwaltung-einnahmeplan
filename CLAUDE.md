@@ -626,3 +626,12 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
   sonst ab 26 h). Nicht „zwei Meldungen kurz hintereinander = zwei Wechsel“ einbauen.
 - Abruf von YourLoops alle 5 min; der Dienst `yourloops.meldungen` hätte die ganze Liste der Wechsel, falls der Sensor (nur der
   letzte) je nicht reicht. Der Nutzer will das nicht automatisch, sondern trägt Ausnahmen selbst ein (2.1.2027).
+
+## Jede Frage bringt ihre Belege mit (ab 1.37.0, Regel für alle peBs-Integrationen)
+
+- Nutzer, 2.1.2027: Jede Frage im Persönlichen Assistenten muss alles direkt dabeihaben, was man zum Beantworten braucht.
+- Rezept: `logik.rezept_belege` (Dokument, Tabelle „Vom Rezept“ mit Medikament, Menge, Person, Dosierung und den passenden
+  Artikeln mit Bestand). Das Dokument schickt peBs Assistent ab 1.119.0 im Dienst `rezept` mit (`dokument`, `paperless_id`).
+- Dexcom-Sendung: `logik.sendung_belege` (Mails von DHL, Link zur Sendungsverfolgung unter `quellen`, letzte bekannte
+  Lieferungen zum Vergleich). Packungsfotos hatten ihre Fotos schon.
+- Prüfen: `pebs_assistent.fragen_pruefen` nennt Fragen ohne Belege. Tests: `test_belege_in_der_frage` (logik, kern).

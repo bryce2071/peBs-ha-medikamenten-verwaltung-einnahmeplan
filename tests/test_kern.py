@@ -382,8 +382,10 @@ async def test_rezept_fuer_wen_im_assistenten(hass):
     kern = await einrichten(hass)
     a1 = await tablette(hass)
     a2 = (await dienst(hass, "artikel", aktion="kopieren", id=a1, person="person.mia"))["id"]
-    pr = (await dienst(hass, "rezept", id="r5", status="eingeloest", medikament="Beispielin 5 mg", menge="100 St"))["pruefen"]
+    pr = (await dienst(hass, "rezept", id="r5", status="eingeloest", medikament="Beispielin 5 mg", menge="100 St",
+                       dokument="d77", paperless_id=7))["pruefen"]
     g = next(x for x in (await dienst(hass, "assistent_offen"))["gruppen"] if x["key"] == "rezepte")
+    assert g["eintraege"][0]["dokument"] == "d77" and g["eintraege"][0]["tabelle"]  # ab 1.37.0
     assert [e["id"] for e in g["eintraege"]] == [pr]
     e = g["eintraege"][0]
     assert "keine Person" in e["hinweis"]

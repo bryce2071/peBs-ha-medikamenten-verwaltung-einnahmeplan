@@ -18,6 +18,7 @@ import re
 import secrets
 import unicodedata
 from typing import Any
+from urllib.parse import quote
 
 # ---------------------------------------------------------------- Feste Werte
 
@@ -2403,6 +2404,59 @@ DEXCOM_MODELLE = ("G6", "G7", "G7 15 Tage", "ONE+")
 DEXCOM_FRAGE_TAGE = 60  # ältere Sendungen ändern am heutigen Bestand nichts – nach ihnen wird nicht mehr gefragt
 
 
+def beleg_felder(p: dict[str, Any]) -> dict[str, Any]:
+    """Ab 1.37.0: ``dokument`` (peBs Assistent) und ``paperless_id`` aus einem Dienstaufruf – nur, was stimmt."""
+    aus: dict[str, Any] = {}
+    if txt(p.get("dokument"), 40):
+        aus["dokument"] = txt(p.get("dokument"), 40)
+    if str(p.get("paperless_id") or "").isdigit() and int(p["paperless_id"]) > 0:
+        aus["paperless_id"] = int(p["paperless_id"])
+    return aus
+
+
+def rezept_belege(pr: dict[str, Any], passend: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+    """Ab 1.37.0 (Regel des Nutzers vom 2.1.2027: Jede Frage bringt alles zum Beantworten mit): was auf dem Rezept steht,
+    das Dokument dazu und die Artikel, die in Frage kommen, mit ihrem Bestand."""
+    zeilen = [(n, str(pr.get(k) or "").strip()) for n, k in
+              (("Medikament", "medikament"), ("Menge", "menge"), ("Für", "fuer"), ("PZN", "pzn"), ("Dosierung", "dosierung"))]
+    zeilen += [(f"Passt vielleicht: {name}", f"Bestand {menge_text(a.get('bestand') or 0, a.get('einheit'))}")
+               for name, a in passend[:5]]
+    return {**beleg_felder(pr), "tabelle_titel": "Vom Rezept",
+            "tabelle": [{"name": n, "wert": w} for n, w in zeilen if w]}
+
+
+DHL_STATUS = {"zugestellt": "zugestellt", "heute": "kommt heute", "gleich": "kommt gleich", "unterwegs": "unterwegs"}
+DHL_LINK = "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode="
+
+
+def _tag_zeit(wert: Any) -> str:
+    s = str(wert or "")
+    if len(s) < 10 or s[4] != "-":
+        return ""
+    return f"{s[8:10]}.{s[5:7]}.{s[0:4]}" + (f", {s[11:16]} Uhr" if len(s) >= 16 and s[11:16] != "00:00" else "")
+
+
+def sendung_belege(x: dict[str, Any], alle: Any) -> dict[str, Any]:
+    """Ab 1.37.0: was zu einer unklaren Sendung bekannt ist – Mails von DHL, Sendungsverfolgung und zum Vergleich die
+    letzten Lieferungen, von denen der Inhalt bekannt ist."""
+    zeilen = [("Versendet", _tag_zeit(x.get("versendet"))), ("Zugestellt", _tag_zeit(x.get("zugestellt_am"))),
+              ("Sendungsnummer", str(x.get("sendungsnr") or ""))]
+    for m in (x.get("dhl") or [])[-4:]:
+        zeilen.append((f"Mail von DHL am {_tag_zeit(m.get('datum'))}", DHL_STATUS.get(m.get("status"), str(m.get("status") or ""))))
+    art = dict(DEXCOM_ART)
+    frueher = sorted((y for y in alle or [] if y.get("art") in art and not y.get("aus") and y.get("id") != x.get("id")),
+                     key=lambda y: str(y.get("zugestellt_am") or y.get("versendet") or ""), reverse=True)[:4]
+    for y in frueher:
+        wann = _tag_zeit(y.get("zugestellt_am") or y.get("versendet"))[:10]
+        zeilen.append((f"Zum Vergleich{f': {wann}' if wann else ''}",
+                       art[y["art"]] + (f", {y['anzahl']} Stück" if y.get("anzahl") is not None else "")))
+    aus: dict[str, Any] = {"tabelle_titel": "Was über die Sendung bekannt ist",
+                           "tabelle": [{"name": n, "wert": w} for n, w in zeilen if w]}
+    if x.get("sendungsnr"):
+        aus["quellen"] = [{"titel": "Sendung bei DHL verfolgen", "url": DHL_LINK + quote(str(x["sendungsnr"]), safe="")}]
+    return aus
+
+
 def dexcom_lieferung_eintraege(lieferungen: Any, einstellungen: dict[str, Any] | None,
                                heute: str = "") -> list[dict[str, Any]]:
     """Unklare Sendungen (Art „unbekannt“, nicht von Hand eingetragen, nicht ausgeblendet) als Einträge für „Zu
@@ -2428,6 +2482,7 @@ def dexcom_lieferung_eintraege(lieferungen: Any, einstellungen: dict[str, Any] |
                                            f"Sendung {x['sendungsnr']}" if x.get("sendungsnr") else "") if t),
             "hinweis": "Zu dieser Sendung gab es keine Versand- oder Reklamationsmail von Dexcom. Trag ein, was darin "
                        "war, damit der Sensorbestand stimmt.",
+            **sendung_belege(x, lieferungen),
             "aktionen": [{"key": "eintragen", "name": "Inhalt eintragen …", "icon": "mdi:package-variant-closed-check",
                           "haupt": True, "formular": True},
                          {"key": "ausblenden", "name": "Zählt nicht", "icon": "mdi:eye-off-outline"}],

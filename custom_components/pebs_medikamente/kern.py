@@ -1177,6 +1177,7 @@ class Medikamente:
         rezept = {k: L.txt(p.get(k), 200) for k in ("medikament", "menge", "fuer", "pzn", "art", "dosierung")}
         if not rezept["medikament"]:
             return {"ok": False, "fehler": "Zum Rezept fehlt das Medikament."}
+        beleg = L.beleg_felder(p)  # ab 1.37.0: das Dokument, aus dem das Rezept stammt
         z = L.rezept_zuordnen(rezept, self._aktive(), self._personen())
         a = self._artikel(z["artikel"])
         if a is not None and not L.gefuehrt(a):
@@ -1198,7 +1199,7 @@ class Medikamente:
             return {"ok": True, "gebucht": True, "text": text, "artikel": a["id"]}
         pr = {"id": L.neue_id("p"), "art": "rezept", "z": L.iso(jetzt), "rezept": rid, **rezept,
               "vorschlag": {"artikel": z["artikel"], "menge": z["menge"]}, "vorschlaege": z["vorschlaege"],
-              "person": z["person"]}
+              "person": z["person"], **beleg}
         d["pruefen"][pr["id"]] = pr
         text = "In peBs Medikamente zuordnen: " + ("Menge prüfen" if a is not None else "welcher Artikel?")
         d["rezepte"][rid] = {"pruefen": pr["id"], "z": L.iso(jetzt), "text": text}
@@ -1600,6 +1601,7 @@ class Medikamente:
                 "unter": " · ".join(y for y in (pr.get("menge"), f"für {pr['fuer']}" if pr.get("fuer") else "",
                                                 "Rezept eingelöst") if y),
                 "hinweis": "\n".join(hinweise),
+                **L.rezept_belege(pr, [(self._mit_person(y), y) for y in artikel if y["id"] in (pr.get("vorschlaege") or [])]),
                 "felder": [
                     {"key": "artikel", "name": "Artikel (mit Person)", "typ": "auswahl", "pflicht": True,
                      "wert": gewaehlt or "",
