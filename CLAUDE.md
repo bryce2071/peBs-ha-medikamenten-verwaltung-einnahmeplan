@@ -710,3 +710,12 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
 - „Verbraucht“ am Artikel hat seitdem „Wann“ und „Zusammen mit dem Wechsel von“ (`v_am`, `v_zu`).
 - Tests: `tests/test_eintrag_aendern.py`. Geprüft am 2.1.2027 im Test-Browser (echtes Chrome, echte Dienste der Integration,
   erfundene Daten, Tablet- und Handybreite): Verbrauch auf den Wechsel legen, Einnahme ändern, löschen, zuklappen, am Artikel.
+
+## Rückweg aus dem peBs Assistenten (Erklärung ab 1.41.1)
+
+- Regel des Nutzers vom 2.1.2027 für alle peBs-Karten: Ein Sprung in den Berater endet genau beim Eintrag, „Zurück zu …“ und die
+  Zurück-Geste führen wieder an dieselbe Stelle hier – ist der Eintrag dort erledigt, zum nächsten.
+- Das macht allein `pebs-rueckweg.js` im Repo peBs-ha-assistent (ab 1.126.0, Abschnitt „Sprung direkt zum Eintrag“ in dessen
+  CLAUDE.md); hier ist dafür kein Code nötig. Voraussetzung: Der Knopf trägt die Kennung in einem `data-`Merkmal, und dieselbe geht
+  als `eintrag` an `oeffnen`. Neue Felder für Reiter oder Filter dort in `FELDER` aufnehmen oder in `pebsZustand()` nennen.
+- Erklärt hinter dem Fragezeichen („Sprung in den Berater – und genau dorthin zurück“); `werkzeuge/karten_pruefen.py` prüft das.

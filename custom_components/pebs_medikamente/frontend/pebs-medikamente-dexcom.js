@@ -26,7 +26,7 @@
  *   titel: ""
  *   tab: sensoren | lieferungen | reklamationen
  */
-const DXK_VERSION = "1.41.0";
+const DXK_VERSION = "1.41.1";
 const DXK_HERKUNFT = "peBs Dexcom Sensorbestand";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const NB = " ";
@@ -444,6 +444,7 @@ export function hilfeAllgemeinHtml(m) {
     "<b>Groß ansehen und drucken (neu in 1.39):</b> Das Foto eines Etiketts öffnet beim Antippen groß, auch das kleine Vorschaubild beim Fotografieren. Unter dem Foto steht „Foto drucken“. Dort gibt es Plus und Minus, zwei Finger zum Zoomen und „Drucken“: Das schickt es direkt an den Drucker zu Hause (Schwarzweiß voreingestellt; Farbe, Seiten und Exemplare wählst du vorher), gespeichert wird nichts. Das Kreuz oder die Zurück-Taste schließt die Ansicht, du bist wieder an derselben Stelle. Braucht den peBs Assistenten (ab 1.122).",
     "<b>Einstellungen in Feldern (neu in 1.34):</b> Was die CGM-Karte zeigt, änderst du so: Dashboard bearbeiten (Stift oben rechts), dann bei der Karte „Bearbeiten“. Alles steht dort in Feldern, ohne Code.",
     "<b>Entscheiden im Persönlichen Assistenten (neu in 1.30):</b> Kommt eine DHL-Sendung von Dexcom ohne Versand- oder Reklamationsmail, steht die Frage „Was war in der Sendung?“ jetzt im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ („Dexcom: Was war in der Sendung?“): <b>Inhalt eintragen …</b> fragt nach Art, Anzahl und Modell, <b>Zählt nicht</b> blendet die Sendung aus. Gefragt wird nur nach Sendungen der letzten 60 Tage (neu in 1.30.1) – ältere ändern am heutigen Bestand nichts und lassen sich weiter über „Korrigieren“ eintragen. Hier hat die Sendung den Knopf <b>Im Berater entscheiden</b>, und „Lieferung ist da“ springt bei einer unklaren Sendung ebenfalls direkt dorthin. „Korrigieren“ bleibt für alles Weitere (Zustellung, Notiz, Zeitraum). Ohne den Assistenten (oder mit einer Fassung vor 1.114) bleibt alles wie bisher.",
+    "<b>Sprung in den Berater – und genau dorthin zurück (neu mit peBs Assistent 1.126):</b> „Im Berater entscheiden“ landet genau bei der betroffenen Sendung. Sie ist umrandet und steht oben im Bild. „Zurück zum Sensorbestand“ und die Zurück-Geste führen wieder an dieselbe Stelle – mit allem, was dort aufgeklappt war. Ist der Eintrag im Berater inzwischen erledigt oder zurückgestellt, geht es hier beim nächsten weiter. Gemerkt wird das nur auf diesem Gerät.",
     "Der Bestand je Modell rechnet sich so: Bestandsaufnahme (Inventur) plus Lieferungen minus gesetzte Sensoren. „Reicht bis“ schätzt, wann der letzte aufgebraucht ist.",
     assistent
       ? "Lieferungen, Versand, DHL-Meldungen und Support-Fälle kommen vom <b>peBs Assistenten</b>: Er sieht dein Postfach alle 10 Minuten und bei jeder neuen Mail an (nur lesend) und gibt Mails von Dexcom und DHL-Mails zu Dexcom-Sendungen gleich hierher – dort stehen sie auch im Reiter „E-Mails“. Der Briefumschlag oben lässt ihn sofort nachsehen; „Alle neu einlesen“ (Zahnrad › Mails) liest alle Dexcom-Mails seit dem eingestellten Tag über ihn noch einmal."
