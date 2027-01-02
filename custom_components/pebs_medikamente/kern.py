@@ -490,9 +490,11 @@ class Medikamente:
                     pushes.append(self._wechsel_push(a))
                     geaendert = True
             for zp in L.intervall_faellig(a, jetzt):
+                b = None
                 if L.gefuehrt(a):
-                    self._buchen(a, -float(v["menge"]), "wechsel", jetzt=zp, quelle="automatisch",
-                                 text=f"Wechsel {zp:%d.%m. %H:%M} (laut Plan)")
+                    b = self._buchen(a, -float(v["menge"]), "wechsel", jetzt=zp, quelle="automatisch",
+                                     text=f"Wechsel {zp:%d.%m. %H:%M} (laut Plan)")
+                self._folge_buchen(a, zp, jetzt=zp, zu=b["id"] if b else "")
                 a["letzter_wechsel"] = L.iso(zp)
                 geaendert = True
         return geaendert
@@ -517,11 +519,30 @@ class Medikamente:
                 L.wechsel_zeit_aendern(a, self.daten["buchungen"], b["id"], zp, jetzt, art="sensor")
             elif tun == "buchen":
                 vorher = a.get("letzter_wechsel") or ""
+                b = None
                 if L.gefuehrt(a) and not a.get("bestand_entity"):
-                    self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle="sensor", vorher=vorher,
+                    b = self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle="sensor", vorher=vorher,
                                  wann=L.iso(zp), wann_art="sensor", text=f"Gewechselt {zp:%d.%m. %H:%M} (aus Sensor)")
+                self._folge_buchen(a, zp, jetzt=jetzt, zu=b["id"] if b else "")
                 a["letzter_wechsel"] = L.iso(zp)
         return aus
+
+    def _folge_buchen(self, geber: dict[str, Any], zp: datetime, *, jetzt: datetime, zu: str = "") -> None:
+        """Ein Artikel wurde gewechselt (ab 1.36.0): Artikel mit dem Verbrauch „Mit jedem Wechsel von …“ mit abbuchen,
+        z. B. 3 ml Insulin je Reservoir. Wurde der Bestand nach dem Wechsel von Hand gezählt, steckt er schon darin
+        (die Meldung des Sensors kommt oft Stunden später)."""
+        for a in self._aktive():
+            v = a.get("verbrauch") or {}
+            if v.get("art") != "folge" or v.get("artikel") != geber["id"] or not L.gefuehrt(a) or a.get("bestand_entity"):
+                continue
+            if any(b.get("artikel") == a["id"] and b.get("art") in ("korrektur", "anfang") and not b.get("storniert")
+                   and (z := L.zeitpunkt(b.get("z"), jetzt.tzinfo)) is not None and zp < z
+                   for b in self.daten["buchungen"]):
+                continue
+            menge, weg = L.folge_menge(a, float(a.get("bestand") or 0))
+            rest = f", davon {L.menge_text(weg, a.get('einheit'))} Rest weggeworfen" if weg else ""
+            self._buchen(a, -menge, "folge", jetzt=jetzt, quelle="automatisch", wann=L.iso(zp), zu=zu,
+                         text=f"Mit Wechsel von {geber['name']}{rest}")
 
     def _wechsel_push(self, a: dict[str, Any]) -> dict[str, Any]:
         name = self._person_name(a.get("person") or "")
@@ -749,9 +770,11 @@ class Medikamente:
         auto = L.wechsel_von_hand(a, self.daten["buchungen"], jetzt)
         if not L.gefuehrt(a):
             a["letzter_wechsel"] = L.iso(zp)
+            self._folge_buchen(a, zp, jetzt=jetzt)
             return "Wechsel eingetragen (nicht bestandsgeführt – nichts abgebucht)."
         if a.get("bestand_entity"):
             a["letzter_wechsel"] = L.iso(zp)
+            self._folge_buchen(a, zp, jetzt=jetzt)
             return "Wechsel eingetragen (Bestand kommt aus der anderen Integration)."
         if auto is not None:
             auto["bestaetigt"] = L.iso(jetzt)
@@ -762,9 +785,10 @@ class Medikamente:
                 return "Wechsel bestätigt – Zeit übernommen, der Bestand war schon abgebucht."
             a["letzter_wechsel"] = L.iso(zp)
             return "Wechsel bestätigt – der Bestand war schon abgebucht."
-        self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle=quelle, vorher=vorher,
-                     wann=L.iso(zp), wann_art="hand" if am is not None else "jetzt",
-                     text=f"Gewechselt {zp:%d.%m. %H:%M}")
+        b = self._buchen(a, -float(v.get("menge") or 1), "wechsel", jetzt=jetzt, quelle=quelle, vorher=vorher,
+                         wann=L.iso(zp), wann_art="hand" if am is not None else "jetzt",
+                         text=f"Gewechselt {zp:%d.%m. %H:%M}")
+        self._folge_buchen(a, zp, jetzt=jetzt, zu=b["id"])
         a["letzter_wechsel"] = L.iso(zp)
         return "Gewechselt – abgebucht."
 
@@ -786,6 +810,15 @@ class Medikamente:
     def _artikel(self, kennung: Any) -> dict[str, Any] | None:
         return self.daten["artikel"].get(str(kennung or "").strip())
 
+    def _folge_pruefen(self, a: dict[str, Any]) -> str:
+        v = a.get("verbrauch") or {}
+        if v.get("art") != "folge":
+            return ""
+        geber = self.daten["artikel"].get(v.get("artikel"))
+        if geber is None or geber["id"] == a.get("id") or (geber.get("verbrauch") or {}).get("art") != "intervall":
+            return "Bitte einen anderen Artikel auswählen, der gewechselt wird („Wechsel alle paar Tage“)."
+        return ""
+
     async def _dienst_artikel(self, p: dict[str, Any]) -> dict[str, Any]:
         aktion = str(p.get("aktion") or "anlegen").strip().lower()
         jetzt = dt_util.now()
@@ -800,6 +833,8 @@ class Medikamente:
                     return {"ok": False, "fehler": fehler}
             a, fehler, hinweise = L.artikel_pruefen(felder, None, jetzt=jetzt, personen=set(self._personen()))
             if a is None:
+                return {"ok": False, "fehler": fehler}
+            if fehler := self._folge_pruefen(a):
                 return {"ok": False, "fehler": fehler}
             if a.get("grund"):
                 a["grund"] = L.grund_merken(d["gruende"], a["grund"], jetzt)
@@ -819,6 +854,8 @@ class Medikamente:
             felder = {k: v for k, v in p.items() if k not in ("aktion", "id", "bestand")}
             neu, fehler, hinweise = L.artikel_pruefen(felder, a, jetzt=jetzt, personen=set(self._personen()))
             if neu is None:
+                return {"ok": False, "fehler": fehler}
+            if "verbrauch" in felder and (fehler := self._folge_pruefen(neu)):
                 return {"ok": False, "fehler": fehler}
             if (neu.get("nachschlagen") or {}).get("status") != "laeuft":
                 neu.pop("nachschlagen", None)  # von Hand bearbeitet – der Hinweis „bitte prüfen“ ist erledigt
@@ -1707,6 +1744,10 @@ class Medikamente:
         b["storniert"] = r["id"]
         if b.get("art") == "wechsel" and b.get("vorher") is not None:
             a["letzter_wechsel"] = b.get("vorher") or a.get("letzter_wechsel")
+        if b.get("art") == "wechsel":  # mit abgebuchte Artikel (z. B. Insulin) kommen mit zurück
+            for x in [x for x in self.daten["buchungen"] if x.get("zu") == b["id"] and not x.get("storniert")]:
+                if (andere := self._artikel(x.get("artikel"))) is not None:
+                    self._storno(x, andere, jetzt=jetzt, quelle=quelle, text=f"Zurückgenommen: {x.get('text')}")
         if b.get("seriennummer"):
             self.daten["serien"].pop(b["seriennummer"], None)
         return r
@@ -1719,7 +1760,7 @@ class Medikamente:
         a = self._artikel(b.get("artikel"))
         jetzt = dt_util.now()
         zp = L.zeitpunkt(b.get("z"), jetzt.tzinfo) or jetzt
-        if a is None or b.get("storniert") or b.get("art") not in (*L.HAND_ARTEN, "anfang", "rezept") or \
+        if a is None or b.get("storniert") or b.get("art") not in (*L.HAND_ARTEN, "anfang", "rezept", "folge") or \
                 jetzt - zp > timedelta(days=L.RUECKGAENGIG_TAGE):
             return {"ok": False, "fehler": "Diese Buchung lässt sich nicht mehr zurücknehmen."}
         self._storno(b, a, jetzt=jetzt, quelle="karte", text=f"Zurückgenommen: {b.get('text') or b['art']}")
@@ -1859,7 +1900,8 @@ class Medikamente:
         aus.update(
             person_name=self._person_name(a.get("person") or ""),
             bestand_text=L.menge_text(r["bestand"], a.get("einheit")) if r["bestand"] is not None else "–",
-            verbrauch_text=L.verbrauch_text(a), kategorie=L.ARTEN[a["art"]]["text"], icon=L.ARTEN[a["art"]]["icon"],
+            verbrauch_text=L.verbrauch_text(a, (self.daten["artikel"].get((a.get("verbrauch") or {}).get("artikel")) or {}).get(
+                "name") or ""), kategorie=L.ARTEN[a["art"]]["text"], icon=L.ARTEN[a["art"]]["icon"],
             verfall_tage=(verfall - heute).days if verfall else None,
             pro_tag_text=L.menge_text(r["pro_tag"], a.get("einheit")) if r.get("pro_tag") else "",
             sensor_heute=(a.get("sensor_tage") or {}).get(heute.isoformat()),
@@ -1900,7 +1942,7 @@ class Medikamente:
                 "name": a["name"] if a else "(entfernt)", "einheit": (a or {}).get("einheit") or "",
                 "person": (a or {}).get("person") or "",
                 "rueckgaengig": bool(a and not b.get("storniert") and zp >= grenze and
-                                     b.get("art") in (*L.HAND_ARTEN, "anfang", "rezept")),
+                                     b.get("art") in (*L.HAND_ARTEN, "anfang", "rezept", "folge")),
                 "aenderbar": bool(a and not b.get("storniert") and b.get("art") == "wechsel")})
         dienste = []
         try:

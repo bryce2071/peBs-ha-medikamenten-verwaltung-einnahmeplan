@@ -38,7 +38,7 @@ ARTEN: dict[str, dict[str, Any]] = {
 }
 VERBRAUCH = {
     "plan": "Einnahmeplan", "taeglich": "Fest pro Tag", "intervall": "Wechsel alle paar Tage",
-    "sensor": "Aus einem Sensor", "bedarf": "Nach Bedarf",
+    "sensor": "Aus einem Sensor", "folge": "Mit jedem Wechsel eines anderen Artikels", "bedarf": "Nach Bedarf",
 }
 EINHEITEN = ["Tabletten", "Kapseln", "Dragees", "Tropfen", "Hübe", "Beutel", "Zäpfchen", "ml", "IE", "Stück",
              "Streifen", "Sensoren", "Sets", "Nadeln", "Lanzetten", "Pens", "Ampullen", "Pflaster"]
@@ -77,7 +77,7 @@ REGEL_MAX_H = 24  # Abstandsregeln: höchstens so viele Stunden
 STATUS_EINNAHME = ("auto", "genommen", "nicht")
 HAND_ARTEN = ("zugang", "verbraucht", "korrektur", "wechsel", "scan", "rezept_hand")
 # ab 1.23.0: Buchungen, die im Verlauf als „Verbrauch“ stehen (Wechsel, Tagesmenge, Sensor-Verbrauch, von Hand)
-VERBRAUCH_ARTEN = ("wechsel", "taeglich", "sensor", "verbraucht")
+VERBRAUCH_ARTEN = ("wechsel", "taeglich", "sensor", "verbraucht", "folge")
 ZUGANG_ARTEN = ("zugang", "rezept", "rezept_hand", "scan")
 
 _ENTITY = re.compile(r"[a-z_]+\.[a-z0-9_]+")
@@ -388,6 +388,14 @@ def verbrauch_pruefen(roh: Any) -> tuple[dict[str, Any], str]:
         modus = "schnitt" if str(v.get("modus") or "").strip().lower() == "schnitt" else "tag"
         zuschlag = zahl(v.get("zuschlag"), minimum=0, maximum=100) or 0.0
         return {"art": art, "entity": entity, "modus": modus, "zuschlag": zuschlag}, ""
+    if art == "folge":
+        quelle = txt(v.get("artikel"), 40)
+        if not quelle:
+            return {}, "Bitte den Artikel auswählen, mit dessen Wechsel abgebucht wird (z. B. das Reservoir)."
+        menge = zahl(v.get("menge"), minimum=0, maximum=100000)
+        if not menge:
+            return {}, "Bitte die Menge je Wechsel eintragen."
+        return {"art": art, "artikel": quelle, "menge": menge, "rest_weg": wahr(v.get("rest_weg", True))}, ""
     return {"art": "bedarf"}, ""
 
 
@@ -572,7 +580,10 @@ def artikel_kopie(a: dict[str, Any], person: str, *, jetzt: datetime) -> dict[st
     roh = {k: a.get(k) for k in ("name", "art", "einheit", "packung", "konzentration", "wirkstoff", "staerke",
                                  "zweck", "pzn", "ean", "codes", "erinnern", "vorlauf", "mindestbestand", "ab", "bis",
                                  "abstand_h", "schlaf_h", "ohne_bestand", "teil", "teil_name")}
-    roh.update(person=person, verbrauch=dict(a.get("verbrauch") or {"art": "bedarf"}), bestand=0)
+    verbrauch = dict(a.get("verbrauch") or {"art": "bedarf"})
+    if verbrauch.get("art") == "folge":  # hängt am Artikel der bisherigen Person
+        verbrauch = {"art": "bedarf"}
+    roh.update(person=person, verbrauch=verbrauch, bestand=0)
     neu, _fehler, _h = artikel_pruefen(roh, None, jetzt=jetzt)
     assert neu is not None
     return neu
@@ -1208,7 +1219,7 @@ def plan_text(a: dict[str, Any]) -> str:
     return " · ".join(teile)
 
 
-def verbrauch_text(a: dict[str, Any]) -> str:
+def verbrauch_text(a: dict[str, Any], quelle_name: str = "") -> str:
     v = a.get("verbrauch") or {}
     art = v.get("art")
     e = a.get("einheit")
@@ -1223,6 +1234,9 @@ def verbrauch_text(a: dict[str, Any]) -> str:
         modus = "Tagesmenge" if v.get("modus") == "tag" else "Durchschnitt pro Tag"
         plus = f" + {zahl_text(v['zuschlag'])} %" if v.get("zuschlag") else ""
         return f"{modus} aus {v.get('entity')}{plus}"
+    if art == "folge":
+        rest = ", Rest im Teilstück zählt als verbraucht" if v.get("rest_weg") and a.get("teil") else ""
+        return f"{menge_text(v['menge'], e)} je Wechsel von {quelle_name or '(Artikel entfernt)'}{rest}"
     return "nach Bedarf"
 
 
@@ -1271,6 +1285,53 @@ def wechsel_von_hand(a: dict[str, Any], buchungen: list[dict[str, Any]], jetzt: 
     return None
 
 
+# ---------------------------------------------------------------- Mit dem Wechsel eines anderen Artikels (ab 1.36.0)
+
+def folge_menge(a: dict[str, Any], bestand: float) -> tuple[float, float]:
+    """Was ein Wechsel des anderen Artikels hier verbraucht: (abzubuchen, davon weggeworfener Rest). Beispiel: 3 ml je
+    Reservoir aus Flaschen zu 10 ml – dreimal füllen, der letzte Milliliter reicht nicht mehr und wird mit der dritten
+    Füllung abgezogen (3 + 3 + 4). Die angebrochene Flasche ergibt sich aus dem Bestand (97 ml = eine mit 7 ml)."""
+    v = a.get("verbrauch") or {}
+    menge = float(v.get("menge") or 0)
+    je = float(a.get("teil") or 0)
+    if not v.get("rest_weg") or je < menge or menge <= 0 or bestand < menge - 1e-9:
+        return round(menge, 3), 0.0
+    offen = bestand % je
+    if offen < 1e-6 or je - offen < 1e-6:
+        offen = je
+    weg = 0.0
+    if offen < menge - 1e-9:  # reicht nicht mehr für eine Füllung: wegwerfen und die nächste Flasche nehmen
+        if bestand - offen < menge - 1e-9:
+            return round(menge, 3), 0.0
+        weg, offen = offen, je
+    danach = offen - menge
+    if danach < menge - 1e-9:
+        weg += danach
+    return round(menge + weg, 3), round(weg, 3)
+
+
+def folge_anzahl(a: dict[str, Any], bestand: float) -> int:
+    """Für wie viele Wechsel der Vorrat noch reicht."""
+    menge = float((a.get("verbrauch") or {}).get("menge") or 0)
+    n = 0
+    while menge > 0 and bestand >= menge - 1e-9 and n < 2000:
+        bestand = round(bestand - folge_menge(a, bestand)[0], 3)
+        n += 1
+    return n
+
+
+def wechsel_abstand(a: dict[str, Any], buchungen: list[dict[str, Any]], tz: Any) -> float:
+    """Tage zwischen zwei Wechseln, wie sie wirklich waren (Schnitt der letzten zehn Abstände) – erst ab drei Abständen,
+    vorher der eingetragene Rhythmus."""
+    zeiten = sorted(zp for b in buchungen if b.get("artikel") == a["id"] and b.get("art") == "wechsel"
+                    and not b.get("storniert") and (zp := wechsel_zeit(b, tz)) is not None)[-11:]
+    if len(zeiten) >= 4:
+        tage = (zeiten[-1] - zeiten[0]).total_seconds() / 86400 / (len(zeiten) - 1)
+        if tage > 0.1:
+            return round(tage, 3)
+    return float((a.get("verbrauch") or {}).get("tage") or 3)
+
+
 # ---------------------------------------------------------------- Zeit eines Wechsels ändern, Wechsel aus Sensor (ab 1.35.0)
 
 def wechsel_zeit(b: dict[str, Any], tz: Any) -> datetime | None:
@@ -1314,6 +1375,9 @@ def wechsel_zeit_aendern(a: dict[str, Any], buchungen: list[dict[str, Any]], buc
     b["wann_art"] = art
     b["geaendert"] = iso(jetzt)
     b["text"] = f"Gewechselt {am:%d.%m. %H:%M}" + (" (Zeit aus Sensor)" if art == "sensor" else "")
+    for x in buchungen:  # damit abgebuchte Artikel (z. B. Insulin mit dem Reservoir) tragen dieselbe Zeit
+        if x.get("zu") == b["id"] and x.get("art") == "folge":
+            x["wann"] = iso(am)
     for x in buchungen:  # „rückgängig“ des nächsten Wechsels soll auf die berichtigte Zeit zurückfallen
         if x is not b and x.get("artikel") == a["id"] and x.get("art") == "wechsel" and x.get("vorher") and \
                 alt is not None and zeitpunkt(x.get("vorher"), tz) == alt:
@@ -1553,6 +1617,14 @@ def reichweite(a: dict[str, Any], *, jetzt: datetime, bestand: float | None = No
             aus["naechster_wechsel"] = iso(naechster_wechsel(a, jetzt, ende) or jetzt)
         return aus | {"bestand": None, "stand": "ohne", "text": STAND_TEXT["ohne"]}
     pro_tag, quelle = tagesverbrauch(a, jetzt=jetzt, sensorwert=sensorwert, buchungen=buchungen)
+    geber = ((daten or {}).get("artikel") or {}).get(v.get("artikel")) if art == "folge" else None
+    if geber is not None and (geber.get("verbrauch") or {}).get("art") != "intervall":
+        geber = None
+    abstand = wechsel_abstand(geber, buchungen or [], jetzt.tzinfo) if geber is not None else 0.0
+    if geber is not None:
+        je = float(a.get("teil") or 0)
+        fuellungen = folge_anzahl(a, je) if je and v.get("rest_weg") else 0
+        pro_tag, quelle = round((je / fuellungen if fuellungen else float(v["menge"])) / abstand, 4), "folge"
     aus.update(pro_tag=pro_tag, quelle=quelle)
     reicht_bis: date | None = None
     bis_planende = False
@@ -1567,6 +1639,11 @@ def reichweite(a: dict[str, Any], *, jetzt: datetime, bestand: float | None = No
         aus["naechster_wechsel"] = iso(naechster)
         stueck = math.floor(max(b, 0) / float(v["menge"]) + 1e-9)
         reicht_bis = (naechster + timedelta(days=float(v["tage"]) * stueck)).date()
+    elif geber is not None:
+        letzter = zeitpunkt(geber.get("letzter_wechsel"), jetzt.tzinfo) or jetzt
+        naechster = max(letzter + timedelta(days=abstand), jetzt)
+        aus["wechsel_uebrig"] = folge_anzahl(a, b)
+        reicht_bis = (naechster + timedelta(days=abstand * aus["wechsel_uebrig"])).date()
     elif art == "sensor" and pro_tag:
         heute_schon = 0.0
         if v.get("modus") == "tag":
@@ -2239,7 +2316,7 @@ def verbrauch_protokoll(daten: dict[str, Any], *, tz: Any) -> list[dict[str, Any
         if not tag and wie == "sensor":  # gebucht wird nach Tagesende – gemeint ist der Tag davor
             tag = (zp.date() - timedelta(days=1)).isoformat()
         aus.append({"key": b["id"], "artikel": a["id"], "datum": tag or zp.date().isoformat(), "plan": "",
-                    "status": "verbrauch", "typ": "verbrauch", "wie": wie, "uhr": wie in ("wechsel", "verbraucht"),
+                    "status": "verbrauch", "typ": "verbrauch", "wie": wie, "uhr": wie in ("wechsel", "verbraucht", "folge"),
                     "um": iso(zp), "um_art": "", "menge": abs(float(b["menge"])), "grund": "",
                     "text": b.get("text") or "", "auto": b.get("quelle") == "automatisch" and not b.get("wann"),
                     "aenderbar": wie == "wechsel", "zeit_aus": b.get("wann_art") or "",

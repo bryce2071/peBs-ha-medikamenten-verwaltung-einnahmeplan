@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.35.1";
+const VERSION = "1.36.0";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -43,7 +43,7 @@ const STAND = {
 const BUCHUNG = {
   anfang: "Anfangsbestand", einnahme: "Einnahme", nicht_genommen: "Nicht genommen", zugang: "Zugang", rezept: "Rezept",
   verbraucht: "Verbraucht", korrektur: "Korrektur", wechsel: "Wechsel", taeglich: "Tagesmenge", sensor: "Sensor",
-  rueckgaengig: "Rückgängig", scan: "Zugang",
+  rueckgaengig: "Rückgängig", scan: "Zugang", folge: "Mit Wechsel",
 };
 const EINNAHME = {
   geplant: { text: "geplant", klasse: "", icon: "mdi:clock-outline" },
@@ -94,7 +94,7 @@ const GRUND_NEU = "+neu"; // Auswahl „Neuer Grund …“
 const PROTOKOLL_TAGE = [[7, "7 Tage"], [30, "30 Tage"], [90, "90 Tage"], [365, "1 Jahr"], [1100, "alle"]];
 /* Verlauf › Einnahmen & Verbrauch (ab 1.23): was gezeigt wird, und wie eine Verbrauchszeile links heißt. */
 const PROTOKOLL_ART = [["alle", "Alles", "mdi:format-list-bulleted"], ["einnahme", "Einnahmen", "mdi:pill"], ["verbrauch", "Verbrauch & Wechsel", "mdi:swap-horizontal"]];
-const VERBRAUCH_WIE = { wechsel: "Wechsel", taeglich: "Tagesmenge", sensor: "Verbrauch am Tag", verbraucht: "Verbraucht", dexcom_sensor: "Sensor gesetzt", dexcom_transmitter: "Transmitter gestartet" };
+const VERBRAUCH_WIE = { wechsel: "Wechsel", taeglich: "Tagesmenge", sensor: "Verbrauch am Tag", verbraucht: "Verbraucht", folge: "Mit Wechsel", dexcom_sensor: "Sensor gesetzt", dexcom_transmitter: "Transmitter gestartet" };
 /* Bestand sortieren (ab 1.23) – innerhalb der Gruppen. Erste Zeile = Vorgabe: was als Nächstes ausgeht, steht oben. */
 const BESTAND_SORT = [["reicht", "Reicht bis – was zuerst ausgeht"], ["az", "Name A bis Z"], ["neu", "Neu angelegt zuerst"], ["zugang", "Zuletzt Bestand hinzugefügt"]];
 const bestandSortiert = (liste, art) => {
@@ -4089,6 +4089,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       this._cgmArtikel() ? "<b>Zahl am Reiter „Reklamationen“ (neu in 1.27):</b> Die Zahl nennt die offenen Reklamationen (offen, Ersatz zugesagt, bestellt oder unterwegs). Seit 1.27.1 ist sie orange und zählt im Menü bei „Gesundheit“ mit – abschalten lässt sich das hinter dem Zahnrad unter „Im Menü mitzählen“." : "",
       this._cgmArtikel() ? "<b>Sensoren am CGM-Artikel (neu in 1.26):</b> Klappst du den CGM-Artikel auf (der, dessen Bestand aus den Lieferungen kommt), stehen darunter die <b>Sensoren</b> – die neuesten fünf, mit „Alle … zeigen“ alle. Jede Zeile zeigt, wann der Sensor gesetzt wurde, Modell und LOT, ob er läuft, wie lange er gehalten hat und ob er reklamiert ist. <b>Antippen</b> öffnet das gewohnte Sensor-Formular (gesetzt, endet, LOT, REF, verwendbar bis, hergestellt, GTIN, Transmitter, „Reklamiert“, Verlauf). <b>Sensor von Hand</b> trägt einen Sensor ein, den die Karte nicht selbst erkannt hat; <b>Lieferungen</b> und <b>Reklamationen</b> springen dorthin. " : "",
       "<b>Suchen und Sortieren (neu in 1.23):</b> Über der Liste steht ein <b>Suchfeld</b> – es findet nach Name, Kategorie, Zweck und PZN/EAN; beim Suchen klappen die Gruppen mit Treffern von selbst auf. Daneben wählst du die <b>Reihenfolge</b> innerhalb der Gruppen (Medikamente, Hilfsmittel &amp; Zubehör, Pausiert – die Gruppen selbst bleiben): <b>Reicht bis</b> ist die Vorgabe – oben steht, was als Nächstes ausgeht (Leeres ganz oben), also das, was du als Nächstes bestellen müsstest; Artikel ohne Reichweite (Verbrauch unbekannt, nicht bestandsgeführt) stehen unten. <b>Name A bis Z</b>, <b>Neu angelegt zuerst</b> (der zuletzt neu erfasste Artikel oben) und <b>Zuletzt Bestand hinzugefügt</b> (letzter Zugang, eingelöstes Rezept oder gescannte Packung oben; Artikel ohne Zugang unten). Die Wahl gilt, solange die Seite offen ist – beim nächsten Öffnen steht wieder „Reicht bis“.",
+      "<b>Insulin mit dem Reservoir abbuchen (neu in 1.36):</b> Unter „Bearbeiten“ gibt es beim Verbrauch <b>Mit jedem Wechsel eines anderen Artikels</b>. Beispiel: Aus einer Flasche mit 10 ml lassen sich drei Reservoire zu 3 ml füllen, der letzte Milliliter wird weggeworfen. Jeder Reservoirwechsel bucht dann 3 ml ab, jeder dritte 4 ml – ohne festen Rhythmus, genau dann, wenn wirklich gewechselt wurde. Wo die angebrochene Flasche steht, liest die Karte aus dem Bestand ab (97 ml = eine Flasche mit 7 ml); stimmt es nicht mehr, genügt „Gezählt“. „Reicht bis“ rechnet mit dem Abstand deiner letzten Wechsel. „rückgängig“ am Wechsel holt auch das Insulin zurück. Kommt die Meldung des Wechsels erst, nachdem du den Bestand gezählt hast, wird nichts doppelt abgezogen.",
       "<b>Packungen und Flaschen statt Milliliter (neu in 1.22):</b> Besteht eine Packung aus mehreren Teilen – zum Beispiel 5 Flaschen zu je 10 ml –, trägst du das einmal unter „Bearbeiten“ bei <b>Packung besteht aus</b> ein: Anzahl, Name (Flaschen, Ampullen, Pens, Patronen …) und Inhalt je Teil. Die Packungsgröße rechnet die Karte daraus selbst aus (5 × 10 ml = 50 ml). Danach fragen <b>+ Zugang</b> und <b>Gezählt</b> nach <b>Packungen</b> und <b>Flaschen</b> statt nach Millilitern: 3 Packungen sind 15 Flaschen und damit 150 ml. Du kannst beides mischen (2 Packungen + 3 Flaschen) und für eine angebrochene Flasche den Rest in ml dazuschreiben; unter den Feldern steht sofort, was daraus wird. Der Bestand selbst bleibt in ml, und abgebucht wird weiter in ml – unter der Zahl steht zusätzlich, wie viele Flaschen das sind. Anzahl je Packung und Inhalt je Flasche lassen sich unter „Bearbeiten“ jederzeit ändern; der Bestand in ml bleibt dabei unverändert, nur die Umrechnung ist neu. Felder leeren = wieder ohne Unterteilung.",
       "<b>Nicht bestandsgeführt (neu in 1.20):</b> Für Artikel, die du in der Liste haben willst, ohne ihren Bestand zu zählen. Artikel aufklappen und <b>Nicht bestandsgeführt</b> antippen – oder unter „Bearbeiten“ den Haken „Nicht bestandsgeführt“ setzen (geht auch gleich beim Anlegen). Dann zeigt der Artikel keine Zahl mehr, es gibt kein „Zugang“, „Gezählt“ und „Verbraucht“, nichts wird abgebucht, und er taucht nie unter „Nachbestellen“ auf – auch nicht als Meldung aufs Handy und nicht in der orangen Zahl. Einnahmeplan, Erinnerungen, „Genommen“ und „Gewechselt“ laufen ganz normal weiter; „Eingenommen“ hält eine Einnahme als Vermerk fest. Eingelöste Rezepte und Packungsfotos werden für so einen Artikel nicht gebucht. <b>Bestand wieder führen</b> (oder Haken raus) stellt alles zurück: Der Bestand von vorher ist noch da, für die Zeit dazwischen wird nichts nachgebucht – am besten einmal „Gezählt“ antippen und die echte Zahl eintragen.",
       "<b>Volle Breite (neu in 1.19):</b> Die Karte nutzt immer die ganze Breite des Fensters – am Handy, am Tablet und am Rechner. Sie ist nicht mehr auf eine feste Breite begrenzt und steht nicht mehr schmal in der Mitte.",
@@ -4135,6 +4136,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (v.art === "sensor" && a.sensor_heute) z.push(["Heute bisher", mengeText(a.sensor_heute, a.einheit)]);
     if (a.reicht_bis) z.push(["Reicht bis", `${datumText(a.reicht_bis)}${a.nachbestellen_ab ? ` · nachbestellen ab ${datumText(a.nachbestellen_ab)}` : ""}`]);
     if (a.naechster_wechsel) z.push(["Nächster Wechsel", zeitText(a.naechster_wechsel)]);
+    if (a.wechsel_uebrig !== undefined && !a.ohne_bestand) z.push(["Reicht noch für", `${a.wechsel_uebrig} Wechsel`]);
     if (v.art === "intervall" && a.letzter_wechsel) z.push(["Letzter Wechsel", zeitText(a.letzter_wechsel)]);
     if (a.teil && !a.ohne_bestand && a.bestand > 0 && a.bestand_teile?.text) z.push(["Vorrat", `${mengeText(a.bestand, a.einheit)} = ${a.bestand_teile.text}${a.bestand_teile.text_packungen ? ` (${a.bestand_teile.text_packungen})` : ""}`]);
     if (a.packung) z.push(["Packung", mengeText(a.packung, a.einheit) + (a.teil && a.teile_je_packung ? ` = ${teilText(a, a.teile_je_packung)} zu je ${mengeText(a.teil, a.einheit)}` : "")]);
@@ -4536,7 +4538,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     const zeit = !x.uhr ? `<span class="dezent">ganzer Tag</span>` : x.auto ? `${esc(this._umText(x.um, x.datum))}<small>laut Plan</small>` : `<span class="gruen">${esc(this._umText(x.um, x.datum))}</span>${x.zeit_aus === "sensor" ? "<small>aus Sensor</small>" : ""}`;
     const aendern = x.aenderbar ? ` <button class="link" data-aktion="wzeit-form" data-k="b:${esc(x.key)}" data-zeit="${esc(x.um)}" title="Tag und Uhrzeit dieses Wechsels berichtigen"><ha-icon icon="mdi:clock-edit-outline"></ha-icon>Zeit ändern</button>` : "";
     const menge = dex ? "" : ` · ${esc(mengeText(x.menge, x.einheit))}`;
-    return `<div class="buchung ein verbrauch"><div class="b-zeit"><ha-icon icon="${dex ? "mdi:access-point" : x.wie === "wechsel" ? "mdi:swap-horizontal" : "mdi:chart-timeline-variant"}"></ha-icon>${esc(VERBRAUCH_WIE[x.wie] || "Verbrauch")}</div><div class="b-text"><b>${esc(x.name)}</b>${menge}${person}${x.ohne ? " · ohne Bestand" : ""}${aendern}</div><div class="b-menge">${zeit}</div>${x.aenderbar ? this._wFormHtml(`b:${x.key}`) : ""}</div>`;
+    return `<div class="buchung ein verbrauch"><div class="b-zeit"><ha-icon icon="${dex ? "mdi:access-point" : ["wechsel", "folge"].includes(x.wie) ? "mdi:swap-horizontal" : "mdi:chart-timeline-variant"}"></ha-icon>${esc(VERBRAUCH_WIE[x.wie] || "Verbrauch")}</div><div class="b-text"><b>${esc(x.name)}</b>${menge}${person}${x.ohne ? " · ohne Bestand" : ""}${aendern}</div><div class="b-menge">${zeit}</div>${x.aenderbar ? this._wFormHtml(`b:${x.key}`) : ""}</div>`;
   }
 
   /* Tag immer mit Datum (und Jahr, wenn es nicht das laufende ist) */
@@ -4666,7 +4668,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     return {
       id: null, standard: kat.einheit || "Tabletten",
       werte: { name: "", person: personDefault, art: kat.id || "medikament", einheit: kat.einheit || "Tabletten", packung: "", teil: "", teil_anzahl: "", teil_name: (kat.id || vorgabe.art) === "insulin" ? "Flaschen" : "Stück", konzentration: "", bestand: "",
-        verbrauch_art: kat.verbrauch || "plan", v_menge: "", i_tage: kat.tage ? String(kat.tage) : "3", i_menge: "1", i_automatisch: true, i_ende: "", i_wechsel: "", letzter_wechsel: lokalZeit(),
+        verbrauch_art: kat.verbrauch || "plan", v_menge: "", i_tage: kat.tage ? String(kat.tage) : "3", i_menge: "1", i_automatisch: true, i_ende: "", i_wechsel: "", f_artikel: "", f_menge: "", f_rest: true, letzter_wechsel: lokalZeit(),
         s_entity: "", s_modus: "tag", s_zuschlag: "", ab: "", bis: "", abstand_h: "", schlaf_h: "", erinnern: true, vorlauf: "", mindestbestand: "", pzn: "", ean: "", verfall: "",
         wirkstoff: "", staerke: "", zweck: "", grund: "", notiz: "", bestand_entity: "", ohne_bestand: false, ...vorgabe },
       plan: [{ zeit: "08:00", menge: "1", tage: [] }],
@@ -4680,7 +4682,7 @@ class PebsMedikamenteKarte extends HTMLElement {
       id: a.id, standard: a.einheit,
       werte: { name: a.name, person: a.person || "", art: a.art, einheit: a.einheit || "", packung: leer(a.packung), teil: a.teil ? zahlText(a.teil) : "", teil_anzahl: a.teil && a.packung ? zahlText(rund3(a.packung / a.teil)) : "", teil_name: a.teil_roh || a.teil_name || (a.art === "insulin" ? "Flaschen" : "Stück"), konzentration: leer(a.konzentration), bestand: "",
         verbrauch_art: v.art || "bedarf", v_menge: v.art === "taeglich" ? leer(v.menge) : "", i_tage: leer(v.tage || 3), i_menge: leer(v.menge || 1),
-        i_automatisch: v.automatisch !== false, i_ende: v.ende_entity || "", i_wechsel: v.wechsel_entity || "", letzter_wechsel: a.letzter_wechsel ? lokalZeit(a.letzter_wechsel) : "",
+        i_automatisch: v.automatisch !== false, i_ende: v.ende_entity || "", i_wechsel: v.wechsel_entity || "", f_artikel: v.art === "folge" ? v.artikel || "" : "", f_menge: v.art === "folge" ? zahlText(v.menge) : "", f_rest: v.art === "folge" ? !!v.rest_weg : true, letzter_wechsel: a.letzter_wechsel ? lokalZeit(a.letzter_wechsel) : "",
         s_entity: v.entity || "", s_modus: v.modus || "tag", s_zuschlag: leer(v.zuschlag || ""), ab: a.ab || "", bis: a.bis || "", abstand_h: a.abstand_h ? zahlText(a.abstand_h) : "", schlaf_h: a.schlaf_h ? zahlText(a.schlaf_h) : "", erinnern: a.erinnern !== false,
         vorlauf: leer(a.vorlauf), mindestbestand: leer(a.mindestbestand), pzn: (a.pzn || []).join(", "), ean: (a.ean || []).join(", "), verfall: a.verfall || "", wirkstoff: a.wirkstoff || "",
         staerke: a.staerke || "", zweck: a.zweck || "", grund: a.grund || "", notiz: a.notiz || "", bestand_entity: a.bestand_entity || "", ohne_bestand: !!a.ohne_bestand },
@@ -4722,6 +4724,11 @@ class PebsMedikamenteKarte extends HTMLElement {
         + zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:i_automatisch"${w.i_automatisch ? " checked" : ""}>${w.ohne_bestand ? "automatisch weiterzählen, wenn der Wechsel fällig ist" : "automatisch abbuchen, wenn der Wechsel fällig ist"}</label>`)
         + zeile("Ende aus Sensor", `${feld("i_ende", "text", ' list="pm-zeiten" placeholder="optional, z. B. sensor.dexcom_sensor_ende"')}<datalist id="pm-zeiten">${zeiten.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`, "Zeitpunkt, an dem der aktuelle endet – dann zählt der statt „zuletzt gewechselt“")
         + zeile("Wechsel aus Sensor", `${feld("i_wechsel", "text", ' list="pm-zeiten" placeholder="optional, z. B. sensor.yourloops_reservoir_gewechselt"')}`, "Sensor, der meldet, wann zuletzt gewechselt wurde – der Wechsel wird dann von selbst mit dieser Zeit eingetragen und abgebucht; „Gewechselt“ bestätigt ihn nur");
+    } else if (w.verbrauch_art === "folge") {
+      const geber = this._artikel().filter((x) => x.verbrauch?.art === "intervall" && x.id !== e.id);
+      v = zeile("Gewechselt wird", sel("f_artikel", [["", "Bitte auswählen …"], ...geber.map((x) => [x.id, `${x.name}${x.person_name ? ` (${x.person_name})` : ""}`])]), "z. B. das Reservoir: Jeder Wechsel dort – aus dem Sensor oder mit „Gewechselt“ – bucht hier mit ab")
+        + zeile("Je Wechsel", `<span class="formzeile">${feld("f_menge", "text", ' inputmode="decimal" placeholder="z. B. 3"')}<span class="dezent">${esc(w.einheit)}</span></span>`)
+        + zeile("", `<label class="schalter"><input type="checkbox" data-feld="e:f_rest"${w.f_rest ? " checked" : ""}>Rest mit abbuchen, wenn er für den nächsten Wechsel nicht mehr reicht</label>`, "braucht „Packung besteht aus“, z. B. Flaschen zu je 10 ml: 3 + 3 + 4 ml, der letzte Milliliter wird weggeworfen");
     } else if (w.verbrauch_art === "sensor") {
       const zahlen = this._entities((id) => (id.startsWith("sensor.") || id.startsWith("input_number.")) && !Number.isNaN(Number(this._hass.states[id].state)));
       v = zeile("Sensor", `${feld("s_entity", "text", ' list="pm-sensoren" placeholder="z. B. sensor.…_insulin_heute"')}<datalist id="pm-sensoren">${zahlen.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`)
@@ -4778,6 +4785,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     if (w.verbrauch_art === "plan") verbrauch.plan = e.plan.map((z) => ({ zeit: z.zeit, menge: zahlLesen(z.menge), tage: z.tage }));
     if (w.verbrauch_art === "taeglich") verbrauch.menge = zahlLesen(w.v_menge);
     if (w.verbrauch_art === "intervall") Object.assign(verbrauch, { tage: zahlLesen(w.i_tage), menge: zahlLesen(w.i_menge) || 1, automatisch: !!w.i_automatisch, ende_entity: w.i_ende.trim(), wechsel_entity: (w.i_wechsel || "").trim() });
+    if (w.verbrauch_art === "folge") Object.assign(verbrauch, { artikel: w.f_artikel, menge: zahlLesen(w.f_menge), rest_weg: !!w.f_rest });
     if (w.verbrauch_art === "sensor") Object.assign(verbrauch, { entity: w.s_entity.trim(), modus: w.s_modus, zuschlag: zahlLesen(w.s_zuschlag) || 0 });
     const daten = {
       name: w.name, person: w.person, art: w.art, einheit: w.einheit, packung: zahlLesen(w.teil) && zahlLesen(w.teil_anzahl) ? rund3(zahlLesen(w.teil) * zahlLesen(w.teil_anzahl)) : zahlLesen(w.packung), teil: zahlLesen(w.teil), teil_name: w.teil_name || "", konzentration: zahlLesen(w.konzentration),

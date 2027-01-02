@@ -596,3 +596,22 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
   `ergebnis()["buchungen"][].aenderbar` und `protokoll` › `aenderbar`, `zeit_aus`. Erklärt zugeklappt in „Heute“ und „Verlauf“.
 - Tests: `tests/test_wechsel_zeit.py`. Geprüft am 2.1.2027 im Test-Browser (echtes Chrome): Formular in „Heute“, in
   Verlauf › Bestand und in „Einnahmen & Verbrauch“, die Dienstaufrufe stimmen.
+
+## Verbrauch „Mit jedem Wechsel eines anderen Artikels“ (ab 1.36.0)
+
+- Wunsch des Nutzers (2.1.2027): Insulin nicht nach Rhythmus („10 ml alle 3 Tage“) rechnen, sondern je Reservoirwechsel 3 ml.
+  Eine Flasche mit 10 ml reicht für drei Reservoire, der letzte Milliliter bleibt zum luftfreien Aufziehen drin und wird
+  weggeworfen – also 3 + 3 + 4 ml.
+- `verbrauch` = {art: `folge`, artikel: Kennung des gewechselten Artikels (muss `intervall` haben, `_folge_pruefen`), menge,
+  rest_weg}. `logik.folge_menge` rechnet je Wechsel (Abzug, weggeworfener Rest) allein aus Bestand und Teilstückgröße (`teil`):
+  Die angebrochene Flasche ist `bestand % teil`, es gibt keinen eigenen Zähler – „Gezählt“ stellt also auch das richtig.
+- Gebucht wird in `kern._folge_buchen`, aufgerufen an jeder Stelle, an der ein Wechsel neu entsteht (Sensor, „Gewechselt“, Push,
+  laut Plan) – beim bloßen Bestätigen oder Zeit-Ändern nicht. Buchung `art: folge`, `wann` = Wechselzeit, `zu` = Kennung der
+  Wechsel-Buchung: `_storno` des Wechsels nimmt sie mit zurück, `wechsel_zeit_aendern` zieht `wann` mit. Neue Stellen, die
+  Wechsel buchen, müssen `_folge_buchen` ebenfalls aufrufen.
+- Wurde der Bestand nach dem Wechsel gezählt (`korrektur`/`anfang` mit `z` nach der Wechselzeit), wird nicht noch einmal
+  abgezogen – die Sensor-Meldung kommt oft Stunden später.
+- Reichweite: `folge_anzahl` (so viele Wechsel reicht der Vorrat, `wechsel_uebrig`) × `wechsel_abstand` (Schnitt der letzten zehn
+  echten Abstände, ab drei Abständen; vorher der Rhythmus). „Wechsel fällig“ gibt es für solche Artikel nicht.
+- Kopie für eine andere Person: Verbrauch wird „nach Bedarf“. Alle aktiven Artikel mit demselben Geber buchen ab – eine zweite
+  Insulinpackung als eigener Artikel deshalb pausieren. Tests: `tests/test_folge.py`.

@@ -22,6 +22,8 @@ Alle Einstellungen der Karte lassen sich ab 1.34.0 im Karten-Editor von Home Ass
 
 Ab 1.35.0 lässt sich die Zeit eines Wechsels (Infusionsset, Reservoir, Sensor …) nachträglich berichtigen: „Gewechselt um …“ im Reiter „Heute“, „Zeit ändern“ im Verlauf – der Bestand bleibt dabei unverändert. Mit „Wechsel aus Sensor“ am Artikel trägt sich ein Wechsel von selbst ein, sobald ein Zeitstempel-Sensor ihn meldet (Dienst `pebs_medikamente.wechsel_aendern`).
 
+Ab 1.36.0 gibt es den Verbrauch „Mit jedem Wechsel eines anderen Artikels“: Jeder Reservoirwechsel bucht z. B. 3 ml Insulin ab, ein Flaschenrest, der für keine Füllung mehr reicht, wird mit abgezogen.
+
 ## Funktionen
 
 - **Je Person ein eigener Bestand.** Nimmt jemand anderes dasselbe Mittel, ist das ein eigener Artikel („Für andere
