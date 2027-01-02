@@ -16,7 +16,7 @@
  * Adresse mit ?pebs_med=heute|bestand|nachbestellen|verlauf|einstellungen öffnet den Reiter (Tipp auf eine Nachricht).
  * Optionen: tab, person (person.… = nur diese Person), titel.
  */
-const VERSION = "1.41.1";
+const VERSION = "1.41.2";
 const DOMAIN = "pebs_medikamente";
 const HERKUNFT = "peBs Medikamente";
 const TABS = [
@@ -1875,6 +1875,49 @@ PebsAuswahl.CSS = `
   .pebs-aw-gruppe { font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--secondary-text-color, #727272); padding:8px 8px 3px; }
 `;
 
+// ------------------------------------------------------------------ Reiterleiste halten (gleich in allen peBs-Karten damit)
+// Passt die Reiterleiste nicht ganz ins Bild, rollt sie waagerecht. Zeichnet die Karte alles neu, ist die Leiste ein neues
+// Element und stünde wieder am Anfang – der gerade angetippte Reiter wäre nicht mehr zu sehen. Der Baustein merkt sich, wie
+// weit sie gerollt ist, und setzt das vor dem nächsten Bild wieder ein. Nach einem Wechsel des Reiters (auch durch einen
+// Sprung) rollt er nur so weit, dass der gewählte ganz zu sehen ist.
+// Einbinden: PebsReiter.anbinden(this.shadowRoot) direkt nach attachShadow; mehrfaches Anbinden schadet nicht.
+const PebsReiter = {
+  gebunden: new WeakSet(),
+
+  anbinden(wurzel, auswahl = ".tabs") {
+    if (!wurzel || PebsReiter.gebunden.has(wurzel) || typeof MutationObserver === "undefined" || typeof wurzel.addEventListener !== "function") return;
+    PebsReiter.gebunden.add(wurzel);
+    let leiste = null; // die Leiste, die gerade im Bild ist
+    let links = 0; // wie weit sie gerollt ist
+    let reiter = ""; // der gewählte Reiter
+    let bild = 0;
+    const halten = (nochmal = true) => {
+      const l = wurzel.querySelector(auswahl);
+      if (!l) return;
+      const an = l.querySelector('.an, .aktiv, [aria-selected="true"]');
+      const name = an ? an.dataset.tab || an.dataset.wert || an.dataset.aktion || an.textContent : "";
+      if (l === leiste && name === reiter) return;
+      if (!l.clientWidth) { // ha-card zeigt ihren Inhalt erst im nächsten Schritt
+        if (nochmal && !bild) bild = requestAnimationFrame(() => { bild = 0; halten(false); });
+        return;
+      }
+      if (l !== leiste) { leiste = l; l.scrollLeft = links; }
+      if (name !== reiter) {
+        reiter = name;
+        const r = l.getBoundingClientRect(), a = an?.getBoundingClientRect();
+        if (a && a.left < r.left + 12) l.scrollLeft -= r.left + 12 - a.left;
+        else if (a && a.right > r.right - 12) l.scrollLeft += a.right - r.right + 12;
+      }
+      links = l.scrollLeft;
+    };
+    try {
+      wurzel.addEventListener("scroll", (ev) => { if (ev.target === leiste) links = leiste.scrollLeft; }, { passive: true, capture: true });
+      new MutationObserver(() => halten()).observe(wurzel, { childList: true, subtree: true });
+    } catch (_e) { /* Tests ohne echtes DOM: ohne Halt */ }
+  },
+};
+// ------------------------------------------------------------------ Ende „Reiterleiste halten“
+
 // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
 // Jedes Eingabe- und Suchfeld (Text, Zahl, Suche, E-Mail, Telefon, Passwort, mehrzeilig) zeigt rechts ein ✕, sobald etwas
 // drinsteht: in Suchfeldern immer, in den anderen Feldern, solange man darin schreibt (am Rechner auch beim Darüberfahren).
@@ -3379,6 +3422,7 @@ class PebsMedikamenteKarte extends HTMLElement {
     PebsPosition.anbinden(this.shadowRoot);
     this._mk = new PebsMarkieren(this.shadowRoot);
     PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+    PebsReiter.anbinden(this.shadowRoot); // Reiterleiste bleibt beim Neuzeichnen, wo sie ist
     PebsAuswahl.anbinden(this.shadowRoot, 'select[data-feld="e:art"], select[data-feld="e:teil_name"], select[data-feld$="grund_wahl"]'); // helles Feld mit Liste
     PebsAz.anbinden(this.shadowRoot); // Auswahllisten von A bis Z
     PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
@@ -4923,7 +4967,7 @@ class PebsMedikamenteKarte extends HTMLElement {
         `<b>Zugriff</b>: Gesundheitsdaten – auf Wunsch sehen nur Administratoren Karte und Daten. Automationen und andere peBs-Integrationen (z. B. der peBs Assistent beim Einlösen eines Rezepts) dürfen weiter buchen.`,
         `Sensoren für eigene Automationen: <code>sensor.pebs_medikamente_nachbestellen</code>, <code>sensor.pebs_medikamente_naechste_einnahme</code>, <code>sensor.pebs_medikamente_zu_pruefen</code>.`,
         `<b>Dexcom</b> (früher die Integration peBs Dexcom Sensorbestand): Postfach bzw. peBs Assistent für die Lieferungs-Mails, Sensorende aus der CGM-Integration, G6-Transmitter, Handy für Dexcom-Meldungen und die Seite „Dexcom“ stellst du unter Einstellungen › Geräte &amp; Dienste › peBs Medikamente › Konfigurieren › Dexcom ein. Solange die frühere Integration noch eingerichtet ist, wartet der Dexcom-Teil; entfernst du sie, übernimmt er sofort mit denselben Daten und Sensoren.`,
-        `<b>Ansicht bleibt stehen (neu in 1.2):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.`,
+        `<b>Ansicht bleibt stehen (neu in 1.2):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest. <b>Neu in 1.41.2:</b> Passt die Leiste mit den Reitern nicht ganz ins Bild, bleibt auch sie, wo du sie hingeschoben hast – vorher sprang sie beim Antippen an den Anfang zurück.`,
       ])}
     </div>`;
   }
