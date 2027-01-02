@@ -579,13 +579,18 @@ Wunsch des Nutzers vom 1.1.2027: die Frage „Für wen?“ überall im Persönli
   Ältere Buchungen haben es nicht: `wechsel_angetippt` wertet dann `wann` ≈ `z` (90 s) als „nur angetippt“.
 - Wechsel aus Sensor: `verbrauch.wechsel_entity` (Zeitstempel-Sensor „zuletzt gewechselt“; Feld „Wechsel aus Sensor“ unter
   „Bearbeiten“, leer = alles wie bisher). `kern._wechsel_sensor` im Minutentakt → `logik.wechsel_aus_sensor`:
-  mehr als ein halbes Intervall nach dem letzten Wechsel → neuer Wechsel, abbuchen (`quelle: sensor`, `wann` = gemeldete
-  Zeit); innerhalb eines halben Intervalls → derselbe Wechsel: nur die Zeit berichtigen, und nur wenn sie bloß angetippt
-  oder „laut Plan“ war (eine selbst eingetragene Zeit bleibt); älter → nichts. Jede gemeldete Zeit wird genau einmal
+  Ab 1.35.1 zählt allein die gemeldete Zeit, nie das Intervall (Wunsch des Nutzers vom 2.1.2027: der Rhythmus verschiebt
+  sich ständig; 1.35.0 übersah Wechsel, die weniger als ein halbes Intervall nach dem letzten lagen). Stammt der letzte
+  Wechsel vom Sensor: jede Meldung mehr als `WECHSEL_GLEICH` (30 min) später → abbuchen (`quelle: sensor`, `wann` =
+  gemeldete Zeit). War er nur angetippt: Meldung zwischen dem Wechsel davor (`vorher`) und 1 h nach dem Tipp
+  (`WECHSEL_TIPP_VORHER`) → derselbe Wechsel, nur die Zeit berichtigen; später → neu. Selbst eingetragene Zeit bleibt.
+  Nur bei „laut Plan“ angenommenen Wechseln gilt noch das halbe Intervall. Der Sensor kennt nur den letzten Wechsel: zwei
+  Wechsel zwischen zwei Abrufen ergeben eine Buchung (in der Hilfe erklärt). Das Intervall steuert sonst nur „Wechsel
+  fällig“ und die Reichweite. Jede gemeldete Zeit wird genau einmal
   verarbeitet (`a["sensor_wechsel"]`), ein zurückgenommener Wechsel kommt also nicht wieder. „Gewechselt“ nach einer
   Sensor-Buchung bestätigt nur (`wechsel_von_hand` kennt `quelle: sensor`) und lässt deren Zeit stehen. Nicht
   bestandsgeführte und verknüpfte Artikel: nur `letzter_wechsel`. Die Meldung des Diabetes-Systems kommt oft erst 1–17
-  Stunden nach dem Wechsel in Home Assistant an – deshalb nie auf „sofort“ bauen und das halbe Intervall als Fenster lassen.
+  Stunden nach dem Wechsel in Home Assistant an – deshalb nie auf „sofort“ bauen.
 - Karte: `_wForm` {k: `a:<Artikel>` („Gewechselt um …“ in „Heute“) oder `b:<Buchung>` („Zeit ändern“ in beiden
   Verlauf-Listen), zeit}, `_wFormHtml`, Aktionen `wzeit-form|wzeit-zu|wzeit-speichern`, Feld `wechselzeit`.
   `ergebnis()["buchungen"][].aenderbar` und `protokoll` › `aenderbar`, `zeit_aus`. Erklärt zugeklappt in „Heute“ und „Verlauf“.

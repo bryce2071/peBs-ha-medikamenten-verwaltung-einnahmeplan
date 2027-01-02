@@ -111,3 +111,33 @@ async def test_sensor_laesst_selbst_eingetragene_zeit_und_alte_meldungen_in_ruhe
     hass.states.setzen(SENSOR, "unknown")
     await takt(kern, bis=zeit(10, 11))
     assert a["bestand"] == 9
+
+
+@pytest.mark.asyncio
+async def test_sensor_zaehlt_ohne_rhythmus(hass):
+    """Ab 1.35.1: vorzeitige und verspätete Wechsel zählen, kleine Berichtigungen des Sensors nicht doppelt."""
+    kern, sid = await _set(hass, wechsel_entity=SENSOR)
+    a = kern.daten["artikel"][sid]
+    ha_attrappe.UHR.stellen(zeit(10, 8))
+    await dienst(hass, "wechsel", artikel=sid)
+    bestand = 9
+    for gemeldet, neu in ((zeit(10, 7, 50), 0), (zeit(10, 20), 1), (zeit(10, 20, 10), 0), (zeit(11, 9), 1),
+                          (zeit(18, 9), 1), (zeit(11, 9), 0)):
+        hass.states.setzen(SENSOR, gemeldet.isoformat())
+        await takt(kern, bis=max(ha_attrappe.UHR.now(), gemeldet.replace(minute=55)))
+        bestand -= neu
+        assert a["bestand"] == bestand, gemeldet
+    assert a["letzter_wechsel"].startswith("2026-12-18T09:00")
+
+
+@pytest.mark.asyncio
+async def test_sehr_spaeter_tipp_ist_derselbe_wechsel(hass):
+    kern, sid = await _set(hass, wechsel_entity=SENSOR)
+    a = kern.daten["artikel"][sid]
+    ha_attrappe.UHR.stellen(zeit(10, 8))
+    await dienst(hass, "wechsel", artikel=sid)
+    ha_attrappe.UHR.stellen(zeit(15, 8))
+    await dienst(hass, "wechsel", artikel=sid)  # zwei Tage zu spät getippt
+    hass.states.setzen(SENSOR, zeit(13, 9).isoformat())
+    await takt(kern, bis=zeit(15, 9))
+    assert a["bestand"] == 8 and a["letzter_wechsel"].startswith("2026-12-13T09:00")

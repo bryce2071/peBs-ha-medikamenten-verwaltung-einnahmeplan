@@ -1337,12 +1337,18 @@ def wechsel_angetippt(b: dict[str, Any], tz: Any) -> bool:
     return z is not None and w is not None and abs((z - w).total_seconds()) <= 90
 
 
+WECHSEL_GLEICH = timedelta(minutes=30)  # zwei Meldungen so dicht beieinander sind derselbe Wechsel
+WECHSEL_TIPP_VORHER = timedelta(hours=1)  # „Gewechselt“ darf so lange vor dem gemeldeten Wechsel getippt worden sein
+
+
 def wechsel_aus_sensor(a: dict[str, Any], buchungen: list[dict[str, Any]], zp: datetime | None,
                        jetzt: datetime) -> tuple[str, dict[str, Any] | None]:
     """Ein Sensor meldet, wann zuletzt gewechselt wurde (z. B. Reservoir oder Katheter aus dem Diabetes-System).
-    Gibt zurück, was zu tun ist:
-    - ("buchen", None): ein neuer Wechsel – deutlich (mehr als ein halbes Intervall) nach dem letzten bekannten.
-    - ("zeit", Buchung): derselbe Wechsel ist schon gebucht, aber nur mit der Zeit des Antippens – Zeit berichtigen.
+    Es zählt allein die gemeldete Zeit, nicht das Intervall (ab 1.35.1) – auch ein vorzeitiger Wechsel nach wenigen
+    Stunden wird gebucht. Gibt zurück, was zu tun ist:
+    - ("buchen", None): ein neuer Wechsel, später als der letzte bekannte.
+    - ("zeit", Buchung): derselbe Wechsel ist schon gebucht, aber nur mit der Zeit des Antippens (oder „laut Plan“, oder
+      der Sensor hat seine Zeit leicht berichtigt) – Zeit berichtigen.
     - ("merken", None): noch kein Wechsel bekannt – nur als „zuletzt gewechselt“ übernehmen, nichts abbuchen.
     - ("nichts", None): schon bekannt, älter als der letzte Wechsel, oder die Zeit hat der Nutzer selbst eingetragen.
     Jede gemeldete Zeit wird nur einmal verarbeitet (`a["sensor_wechsel"]`) – ein zurückgenommener Wechsel kommt also
@@ -1356,18 +1362,25 @@ def wechsel_aus_sensor(a: dict[str, Any], buchungen: list[dict[str, Any]], zp: d
     letzter = zeitpunkt(a.get("letzter_wechsel"), tz)
     if letzter is None:
         return "merken", None
-    halb = timedelta(days=float(v.get("tage") or 1) / 2)
-    if zp > letzter + halb:
-        return "buchen", None
-    if zp < letzter - halb or abs((zp - letzter).total_seconds()) < 1:
-        return "nichts", None
     b = wechsel_letzte(buchungen, a["id"], tz)
-    if b is None:
-        return "merken", None
-    w = wechsel_zeit(b, tz)
-    if w is None or abs((w - letzter).total_seconds()) >= 90 or not wechsel_angetippt(b, tz):
+    w = wechsel_zeit(b, tz) if b is not None else None
+    if b is None or w is None or abs((w - letzter).total_seconds()) >= 90:  # „zuletzt gewechselt“ von Hand gesetzt
+        return ("buchen" if zp > letzter + WECHSEL_TIPP_VORHER else "nichts"), None
+    if b.get("quelle") == "automatisch" and not b.get("wann"):  # nur laut Plan angenommen: nächstgelegener Wechsel
+        halb = timedelta(days=float(v.get("tage") or 1) / 2)
+        if zp > w + halb:
+            return "buchen", None
+        return ("zeit", b) if zp >= w - halb else ("nichts", None)
+    if b.get("wann_art") == "sensor":  # letzter Wechsel stammt schon vom Sensor: jede spätere Meldung ist ein neuer
+        if zp > w + WECHSEL_GLEICH:
+            return "buchen", None
+        return ("zeit", b) if zp > w else ("nichts", None)
+    if zp > w + WECHSEL_TIPP_VORHER:
+        return "buchen", None
+    if not wechsel_angetippt(b, tz):
         return "nichts", None
-    return "zeit", b
+    vorher = zeitpunkt(b.get("vorher"), tz)  # vor dem Antippen, aber nach dem Wechsel davor: derselbe Wechsel
+    return ("zeit", b) if vorher is None or zp > vorher + WECHSEL_GLEICH else ("nichts", None)
 
 
 # ---------------------------------------------------------------- Sensor (z. B. Insulin)
